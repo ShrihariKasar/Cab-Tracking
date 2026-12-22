@@ -246,9 +246,14 @@ export async function getRideHistory(req: Request, res: Response, next: NextFunc
     const statusFilter = typeof req.query.status === 'string' ? req.query.status : '';
     const startDate = typeof req.query.startDate === 'string' ? req.query.startDate : '';
     const endDate = typeof req.query.endDate === 'string' ? req.query.endDate : '';
+    const driverIdFilter = typeof req.query.driverId === 'string' ? req.query.driverId : '';
 
     const conditions: string[] = [];
     const params: unknown[] = [];
+    if (driverIdFilter) {
+      params.push(driverIdFilter);
+      conditions.push(`r.driver_id = $${params.length}`);
+    }
     if (statusFilter === 'RIDE_STARTED' || statusFilter === 'RIDE_ENDED') {
       params.push(statusFilter);
       conditions.push(`r.status = $${params.length}`);

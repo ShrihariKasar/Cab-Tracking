@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '../../components/AppIcon';
 import { FloatingBottomSheet } from '../../components/FloatingBottomSheet';
@@ -14,8 +14,10 @@ import { fetchRoadRoute, type LatLngPoint } from '../../utils/routing';
 interface DriverLocationPayload {
   driverId: string;
   driverName: string;
+  mobileNumber?: string | null;
   vehicleRegistration?: string | null;
   vehicleModel?: string | null;
+  vehicleColour?: string | null;
   latitude?: number | null;
   longitude?: number | null;
   capturedAt?: string | null;
@@ -39,6 +41,16 @@ export const AdminLiveMapScreen: React.FC<{ driverId: string; onBack: () => void
   const insets = useSafeAreaInsets();
   const { horizontalPadding, height, isSmallPhone, scaleFont } = useResponsive();
   const [info, setInfo] = useState<DriverLocationPayload | null>(null);
+  const [pastRides, setPastRides] = useState<
+    Array<{
+      id: string;
+      status: string;
+      startTime: string;
+      endTime?: string | null;
+      pickupAddress?: string | null;
+      destinationAddress?: string | null;
+    }>
+  >([]);
   const [routeCoords, setRouteCoords] = useState<LatLngPoint[]>([]);
   const [stale, setStale] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -55,6 +67,11 @@ export const AdminLiveMapScreen: React.FC<{ driverId: string; onBack: () => void
       .catch((err) => {
         setLoadError(err?.response?.data?.message || 'Unable to load driver location.');
       });
+
+    api
+      .get('/rides/history', { params: { driverId } })
+      .then((res) => setPastRides(res.data?.data || []))
+      .catch(() => {});
 
     let mounted = true;
     socketManager.connect().then((socket) => {
@@ -235,7 +252,35 @@ export const AdminLiveMapScreen: React.FC<{ driverId: string; onBack: () => void
               value={info?.gpsEnabled === false ? 'Unavailable' : 'Active'}
               fullWidth={isSmallPhone}
             />
+            {info?.mobileNumber ? (
+              <TouchableOpacity
+                style={[styles.metaItem, styles.metaItemFull]}
+                onPress={() => Linking.openURL(`tel:${info.mobileNumber}`).catch(() => {})}
+              >
+                <AppIcon name="phone" size={14} color={Theme.colors.primary} />
+                <View style={styles.flexText}>
+                  <Text style={styles.metaLabel}>Driver Contact (Tap to Call)</Text>
+                  <Text style={styles.metaVal}>{info.mobileNumber}</Text>
+                </View>
+              </TouchableOpacity>
+            ) : null}
           </View>
+
+          {pastRides.length > 0 ? (
+            <View style={{ marginTop: 12, gap: 6 }}>
+              <Text style={styles.metaLabel}>PAST RIDES ({pastRides.length})</Text>
+              {pastRides.slice(0, 5).map((r) => (
+                <View key={r.id} style={styles.pastRideItem}>
+                  <Text style={styles.pastRideRoute}>
+                    {(r.pickupAddress || 'GPS Start') + (r.destinationAddress ? ` → ${r.destinationAddress}` : '')}
+                  </Text>
+                  <Text style={styles.metaLabel}>
+                    {r.status === 'RIDE_STARTED' ? 'Active' : 'Completed'} • {new Date(r.startTime).toLocaleString()}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
 
           {isOfflineOrStale ? (
             <Text style={styles.staleWarn}>
@@ -315,4 +360,11 @@ const styles = StyleSheet.create({
   metaLabel: { fontSize: 11, color: Theme.colors.textSecondary },
   metaVal: { fontSize: 13, fontWeight: '700', color: Theme.colors.text },
   staleWarn: { fontSize: 12, fontWeight: '700', color: Theme.colors.error, marginTop: 10 },
+  pastRideItem: {
+    backgroundColor: Theme.colors.surfaceMuted,
+    borderRadius: 10,
+    padding: 8,
+    gap: 2,
+  },
+  pastRideRoute: { fontSize: 12, fontWeight: '700', color: Theme.colors.text },
 });

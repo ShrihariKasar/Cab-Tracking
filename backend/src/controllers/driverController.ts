@@ -194,9 +194,9 @@ export async function getDriverLocation(req: Request, res: Response, next: NextF
     const r = await pool.query(
       `SELECT dl.driver_id AS "driverId", dl.ride_id AS "rideId", dl.latitude, dl.longitude, dl.accuracy,
               dl.captured_at AS "capturedAt", dl.last_synced_at AS "lastSyncedAt",
-              d.full_name AS "driverName", d.availability_status AS "availabilityStatus",
+              d.full_name AS "driverName", d.mobile_number AS "mobileNumber", d.availability_status AS "availabilityStatus",
               d.internet_connected AS "internetConnected", d.gps_enabled AS "gpsEnabled",
-              v.registration_number AS "vehicleRegistration", v.model AS "vehicleModel",
+              v.registration_number AS "vehicleRegistration", v.model AS "vehicleModel", v.colour AS "vehicleColour",
               r.status AS "rideStatus", r.start_time AS "rideStartTime",
               r.start_latitude AS "startLatitude", r.start_longitude AS "startLongitude",
               r.pickup_address AS "pickupAddress", r.destination_address AS "destinationAddress",

@@ -45,9 +45,10 @@ export const MONITOR_HTML = `<!doctype html>
     .summary-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; font-size: 13px; color: #52525b; }
     .summary-count { font-size: 16px; font-weight: 800; color: #111; }
 
-    .search-panel { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 12px; }
-    .filter-row { display: flex; flex-wrap: wrap; gap: 12px; }
-    .filter-row .filter-item { flex: 1; min-width: 150px; max-width: 240px; }
+    .search-panel { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px 16px; margin-bottom: 12px; display: flex; flex-direction: row; flex-wrap: nowrap; align-items: flex-end; gap: 12px; }
+    .search-box { flex: 2.2; min-width: 0; }
+    .filter-row { display: flex; flex: 1.8; flex-wrap: nowrap; gap: 10px; min-width: 0; }
+    .filter-row .filter-item { flex: 1; min-width: 0; }
 
     .table-wrap { flex: 1; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; overflow: auto; margin-bottom: 12px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
@@ -76,6 +77,8 @@ export const MONITOR_HTML = `<!doctype html>
     footer { padding: 6px 24px; font-size: 11px; color: #525252; display: flex; justify-content: space-between; background: #fff; border-top: 1px solid #e5e5e5; flex-shrink: 0; }
     @media (max-width: 768px) {
       #explorerView { padding: 12px; }
+      .search-panel { flex-direction: column; align-items: stretch; }
+      .filter-row { flex-wrap: wrap; }
       #mapView { flex-direction: column; }
       #sidebar { width: 100%; max-height: 38vh; }
       header { padding: 0 12px; }
@@ -145,7 +148,7 @@ export const MONITOR_HTML = `<!doctype html>
     </div>
 
     <div class="search-panel">
-      <div>
+      <div class="search-box">
         <label class="field-lbl" for="searchInp">Search</label>
         <input id="searchInp" class="inp" placeholder="Driver name, Mobile, Vehicle Reg, Ride ID, Address — full or partial, comma separated" />
       </div>
@@ -179,6 +182,7 @@ export const MONITOR_HTML = `<!doctype html>
 
   <main id="mapView">
     <aside id="sidebar">
+      <div id="driverDetailPanel" style="display:none;flex-direction:column;gap:10px"></div>
       <div id="driversList" style="display:flex;flex-direction:column;gap:10px"></div>
     </aside>
     <div id="map"></div>
@@ -508,7 +512,54 @@ export const MONITOR_HTML = `<!doctype html>
       }).join('');
     }
 
+    function renderDriverDetail(id) {
+      const d = drivers.find((x) => x.id === id);
+      const panel = document.getElementById('driverDetailPanel');
+      const list = document.getElementById('driversList');
+      if (!d) return;
+
+      const driverRides = allRides.filter((r) => r.driverId === id);
+      const isLive = d.rideStatus === 'RIDE_STARTED';
+      const phone = d.mobileNumber || 'N/A';
+
+      panel.innerHTML =
+        '<div style="display:flex;gap:8px">' +
+          '<button type="button" id="backToDriversBtn" class="btn btn-light btn-sm" style="flex:1">← All Drivers</button>' +
+          '<button type="button" id="backToExplorerBtn" class="btn btn-light btn-sm" style="flex:1">← Rides Explorer</button>' +
+        '</div>' +
+        '<div class="card active" style="cursor:default">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
+            '<strong style="font-size:15px">' + esc(d.fullName) + '</strong>' +
+            '<span class="pill ' + (isLive ? 'live' : '') + '">' + (isLive ? 'ACTIVE RIDE' : esc(d.availabilityStatus || 'OFFLINE')) + '</span>' +
+          '</div>' +
+          '<div class="muted" style="margin-bottom:4px"><strong>Contact:</strong> <a href="tel:' + esc(phone) + '" style="color:#111;font-weight:700;text-decoration:none">' + esc(phone) + '</a></div>' +
+          '<div class="muted" style="margin-bottom:4px"><strong>Vehicle:</strong> ' + esc(d.vehicleRegistration || 'N/A') + ' • ' + esc(d.vehicleModel || '') + (d.vehicleColour ? ' (' + esc(d.vehicleColour) + ')' : '') + '</div>' +
+          '<div class="muted"><strong>Last GPS:</strong> ' + esc(d.capturedAt ? new Date(d.capturedAt).toLocaleString() : 'Waiting...') + '</div>' +
+        '</div>' +
+        '<div style="font-size:11px;font-weight:800;color:#52525b;text-transform:uppercase;letter-spacing:0.5px;margin-top:4px">Past &amp; Active Rides (' + driverRides.length + ')</div>' +
+        (driverRides.length === 0
+          ? '<div class="muted">No rides recorded for this driver.</div>'
+          : driverRides.slice(0, 15).map((r) =>
+              '<div class="card" style="cursor:default;padding:10px">' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">' +
+                  '<span style="font-size:12px;font-weight:700">' + esc(fmtDate(r.startTime)) + ' • ' + esc(fmtTime(r.startTime)) + (r.endTime ? ' – ' + esc(fmtTime(r.endTime)) : '') + '</span>' +
+                  '<span class="state-badge ' + (r.status === 'RIDE_STARTED' ? 'state-active' : 'state-ended') + '">' + (r.status === 'RIDE_STARTED' ? 'Active' : 'Completed') + '</span>' +
+                '</div>' +
+                '<div class="muted" style="color:#111">' + esc(r.pickupAddress || 'GPS Start') + (r.destinationAddress ? ' → ' + esc(r.destinationAddress) : '') + '</div>' +
+              '</div>'
+            ).join(''));
+
+      list.style.display = 'none';
+      panel.style.display = 'flex';
+    }
+
+    function showAllDriversList() {
+      document.getElementById('driverDetailPanel').style.display = 'none';
+      document.getElementById('driversList').style.display = 'flex';
+    }
+
     function focusDriver(id) {
+      renderDriverDetail(id);
       if (markers[id]) {
         map.setView(markers[id].getLatLng(), 15);
         markers[id].openPopup();
@@ -613,6 +664,10 @@ export const MONITOR_HTML = `<!doctype html>
     document.getElementById('driversList').addEventListener('click', (e) => {
       const card = e.target.closest('[data-driver-id]');
       if (card) focusDriver(card.getAttribute('data-driver-id'));
+    });
+    document.getElementById('driverDetailPanel').addEventListener('click', (e) => {
+      if (e.target.closest('#backToDriversBtn')) showAllDriversList();
+      else if (e.target.closest('#backToExplorerBtn')) switchView('explorer');
     });
   </script>
 </body>

@@ -38,6 +38,38 @@ Corporate cab live GPS tracking application built with **React Native + TypeScri
    - **Laptop (Admin Live Map):** Open https://fleetpulse-backend-w864.onrender.com/monitor
    - **Phone (Driver GPS Tracker):** Open https://fleetpulse-backend-w864.onrender.com/driver (or use the FleetPulse mobile app) and tap **START RIDE**.
 
+## Local Running Commands
+
+### Backend API & Web Portals
+```powershell
+cd backend
+npm install
+npm run migrate
+npm run dev
+```
+
+### Mobile App (React Native)
+```powershell
+cd mobile
+npm install --legacy-peer-deps
+npm start
+# In another terminal:
+npm run android
+```
+
+### Build & Test Commands
+```powershell
+# Backend build + Vitest suite
+cd backend
+npm run build
+npm test
+
+# Mobile TypeScript check + Jest suite
+cd mobile
+npm run typecheck
+npm test
+```
+
 ## Live Field-Test Screenshots
 
 | Laptop Admin Monitor (receiving live 4G GPS from phone) | Road-Following OSRM Route (`https://fleetpulse-backend-w864.onrender.com/monitor`) |
