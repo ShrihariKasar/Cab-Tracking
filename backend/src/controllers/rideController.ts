@@ -243,15 +243,40 @@ export async function getRideHistory(req: Request, res: Response, next: NextFunc
       return res.json({ success: true, data: r.rows });
     }
 
+    const statusFilter = typeof req.query.status === 'string' ? req.query.status : '';
+    const startDate = typeof req.query.startDate === 'string' ? req.query.startDate : '';
+    const endDate = typeof req.query.endDate === 'string' ? req.query.endDate : '';
+
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+    if (statusFilter === 'RIDE_STARTED' || statusFilter === 'RIDE_ENDED') {
+      params.push(statusFilter);
+      conditions.push(`r.status = $${params.length}`);
+    }
+    if (startDate && !Number.isNaN(Date.parse(startDate))) {
+      params.push(new Date(startDate).toISOString());
+      conditions.push(`r.start_time >= $${params.length}`);
+    }
+    if (endDate && !Number.isNaN(Date.parse(endDate))) {
+      params.push(new Date(endDate).toISOString());
+      conditions.push(`r.start_time <= $${params.length}`);
+    }
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
     const r = await pool.query(
       `SELECT r.id, r.driver_id AS "driverId", r.status, r.start_time AS "startTime", r.end_time AS "endTime",
+              r.start_latitude AS "startLat", r.start_longitude AS "startLng",
               r.pickup_address AS "pickupAddress", r.destination_address AS "destinationAddress",
-              d.full_name AS "driverName", v.registration_number AS "vehicleRegistration"
+              r.destination_latitude AS "destinationLat", r.destination_longitude AS "destinationLng",
+              d.full_name AS "driverName", d.mobile_number AS "mobileNumber",
+              v.registration_number AS "vehicleRegistration", v.model AS "vehicleModel", v.colour AS "vehicleColour"
        FROM rides r
        JOIN drivers d ON d.id = r.driver_id
        LEFT JOIN vehicles v ON v.id = r.vehicle_id
+       ${whereClause}
        ORDER BY r.start_time DESC
-       LIMIT 50`
+       LIMIT 200`,
+      params
     );
     return res.json({ success: true, data: r.rows });
   } catch (err) {
