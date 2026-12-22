@@ -1,6 +1,9 @@
+import { api } from './api';
+
 export interface PlaceSuggestion {
   placeId: string;
   displayName: string;
+  category?: string;
   latitude: number;
   longitude: number;
   distanceKm?: number;
@@ -71,6 +74,22 @@ export async function searchPlaces(
   const cacheKey = `${trimmed.toLowerCase()}|${near ? `${near.latitude.toFixed(2)},${near.longitude.toFixed(2)}` : ''}`;
   const cached = searchCache.get(cacheKey);
   if (cached) return cached;
+
+  try {
+    const res = await api.get('/places/search', {
+      params: {
+        q: trimmed,
+        ...(near ? { lat: near.latitude, lon: near.longitude } : {}),
+      },
+    });
+    const serverItems = res.data?.data as PlaceSuggestion[] | undefined;
+    if (Array.isArray(serverItems) && serverItems.length > 0) {
+      searchCache.set(cacheKey, serverItems);
+      return serverItems;
+    }
+  } catch {
+    // Fall back to direct client search if backend endpoint is unavailable
+  }
 
   const bias = near ? `&lat=${near.latitude}&lon=${near.longitude}&location_bias_scale=0.5` : '';
   const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(trimmed)}&limit=10${bias}`;

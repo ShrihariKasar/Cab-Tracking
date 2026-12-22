@@ -13,6 +13,8 @@ export interface AuthUser {
   mobileNumber: string;
   fullName: string;
   photoUrl?: string | null;
+  homeAddress?: string | null;
+  officeAddress?: string | null;
   accountStatus?: 'ACTIVE' | 'SUSPENDED';
   availabilityStatus?: 'AVAILABLE' | 'ON_RIDE' | 'OFFLINE';
   vehicle?: VehicleInfo | null;
@@ -23,6 +25,8 @@ export interface DriverListItem {
   mobileNumber: string;
   fullName: string;
   photoUrl?: string | null;
+  homeAddress?: string | null;
+  officeAddress?: string | null;
   accountStatus: 'ACTIVE' | 'SUSPENDED';
   availabilityStatus: 'AVAILABLE' | 'ON_RIDE' | 'OFFLINE';
   internetConnected: boolean;

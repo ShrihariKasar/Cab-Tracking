@@ -22,6 +22,8 @@ export const DriverProfileScreen: React.FC = () => {
   const { horizontalPadding, scaleFont } = useResponsive();
   const [editing, setEditing] = useState(false);
   const [fullName, setFullName] = useState(user?.fullName || '');
+  const [homeAddress, setHomeAddress] = useState(user?.homeAddress || '');
+  const [officeAddress, setOfficeAddress] = useState(user?.officeAddress || '');
   const [regNumber, setRegNumber] = useState(user?.vehicle?.registrationNumber || '');
   const [carModel, setCarModel] = useState(user?.vehicle?.model || '');
   const [carColour, setCarColour] = useState(user?.vehicle?.colour || '');
@@ -133,6 +135,8 @@ export const DriverProfileScreen: React.FC = () => {
       const hasVehicle = regNumber.trim() && carModel.trim() && carColour.trim();
       await api.patch(`/drivers/${user.id}`, {
         fullName: fullName.trim(),
+        homeAddress: homeAddress.trim() || null,
+        officeAddress: officeAddress.trim() || null,
         ...(hasVehicle
           ? {
               vehicle: {
@@ -146,6 +150,8 @@ export const DriverProfileScreen: React.FC = () => {
       updateUser({
         ...user,
         fullName: fullName.trim(),
+        homeAddress: homeAddress.trim() || null,
+        officeAddress: officeAddress.trim() || null,
         vehicle: hasVehicle
           ? {
               id: user.vehicle?.id || 'updated',
@@ -210,6 +216,8 @@ export const DriverProfileScreen: React.FC = () => {
         {editing ? (
           <>
             <TextInput value={fullName} onChangeText={setFullName} placeholder="Full Name" style={styles.input} />
+            <TextInput value={homeAddress} onChangeText={setHomeAddress} placeholder="Home Address" style={styles.input} />
+            <TextInput value={officeAddress} onChangeText={setOfficeAddress} placeholder="Office Address" style={styles.input} />
             <TextInput
               value={regNumber}
               onChangeText={setRegNumber}

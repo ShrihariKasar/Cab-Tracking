@@ -1,0 +1,2 @@
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS home_address TEXT;
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS office_address TEXT;

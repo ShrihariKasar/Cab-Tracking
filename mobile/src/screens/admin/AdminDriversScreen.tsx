@@ -32,6 +32,61 @@ export const AdminDriversScreen: React.FC<Props> = ({ onSelectDriver }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [showRegister, setShowRegister] = useState(false);
+  const [regName, setRegName] = useState('');
+  const [regMobile, setRegMobile] = useState('');
+  const [regPass, setRegPass] = useState('');
+  const [regDob, setRegDob] = useState('');
+  const [regHomeAddress, setRegHomeAddress] = useState('');
+  const [regOfficeAddress, setRegOfficeAddress] = useState('');
+  const [regVehNo, setRegVehNo] = useState('');
+  const [regVehModel, setRegVehModel] = useState('');
+  const [regVehColour, setRegVehColour] = useState('');
+  const [regBusy, setRegBusy] = useState(false);
+
+  const handleRegisterDriver = async () => {
+    if (!regName.trim() || !regMobile.trim() || regPass.length < 6) {
+      Alert.alert('Missing Details', 'Enter full name, mobile number, and password (6+ chars).');
+      return;
+    }
+    setRegBusy(true);
+    try {
+      const hasVeh = regVehNo.trim() && regVehModel.trim() && regVehColour.trim();
+      await api.post('/drivers', {
+        fullName: regName.trim(),
+        mobileNumber: regMobile.trim(),
+        password: regPass,
+        dateOfBirth: regDob.trim() || undefined,
+        homeAddress: regHomeAddress.trim() || undefined,
+        officeAddress: regOfficeAddress.trim() || undefined,
+        ...(hasVeh
+          ? {
+              vehicle: {
+                registrationNumber: regVehNo.trim(),
+                model: regVehModel.trim(),
+                colour: regVehColour.trim(),
+              },
+            }
+          : {}),
+      });
+      Alert.alert('Driver Registered', `${regName.trim()} has been added to your fleet.`);
+      setRegName('');
+      setRegMobile('');
+      setRegPass('');
+      setRegDob('');
+      setRegHomeAddress('');
+      setRegOfficeAddress('');
+      setRegVehNo('');
+      setRegVehModel('');
+      setRegVehColour('');
+      setShowRegister(false);
+      loadDrivers();
+    } catch (err: any) {
+      Alert.alert('Registration Failed', err?.response?.data?.message || 'Unable to register driver.');
+    } finally {
+      setRegBusy(false);
+    }
+  };
 
   const loadDrivers = useCallback(async () => {
     try {
@@ -110,13 +165,54 @@ export const AdminDriversScreen: React.FC<Props> = ({ onSelectDriver }) => {
             <Text style={[styles.companyTitle, { fontSize: scaleFont(20) }]}>FleetPulse</Text>
           </View>
         </View>
-        <TouchableOpacity
-          style={styles.iconCircle}
-          onPress={() => Alert.alert('Fleet Alerts', 'Real-time ride alerts are active.')}
-        >
-          <AppIcon name="bell" size={18} color={Theme.colors.text} />
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <TouchableOpacity
+            onPress={() => setShowRegister((v) => !v)}
+            style={{
+              backgroundColor: Theme.colors.primary,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderRadius: 999,
+            }}
+          >
+            <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>
+              {showRegister ? 'Close' : '+ Driver'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.iconCircle}
+            onPress={() => Alert.alert('Fleet Alerts', 'Real-time ride alerts are active.')}
+          >
+            <AppIcon name="bell" size={18} color={Theme.colors.text} />
+          </TouchableOpacity>
+        </View>
       </View>
+
+      {showRegister ? (
+        <View style={[Theme.shadow.card, { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 14, gap: 8 }]}>
+          <Text style={{ fontSize: 15, fontWeight: '800', color: Theme.colors.text }}>Register New Driver</Text>
+          <TextInput value={regName} onChangeText={setRegName} placeholder="Full Name" placeholderTextColor={Theme.colors.textSecondary} style={{ backgroundColor: Theme.colors.surfaceMuted, borderRadius: 10, padding: 10, color: Theme.colors.text }} />
+          <TextInput value={regMobile} onChangeText={setRegMobile} placeholder="Mobile (+91...)" keyboardType="phone-pad" placeholderTextColor={Theme.colors.textSecondary} style={{ backgroundColor: Theme.colors.surfaceMuted, borderRadius: 10, padding: 10, color: Theme.colors.text }} />
+          <TextInput value={regPass} onChangeText={setRegPass} placeholder="Password (min 6 chars)" secureTextEntry placeholderTextColor={Theme.colors.textSecondary} style={{ backgroundColor: Theme.colors.surfaceMuted, borderRadius: 10, padding: 10, color: Theme.colors.text }} />
+          <TextInput value={regDob} onChangeText={setRegDob} placeholder="Date of Birth (YYYY-MM-DD, optional)" placeholderTextColor={Theme.colors.textSecondary} style={{ backgroundColor: Theme.colors.surfaceMuted, borderRadius: 10, padding: 10, color: Theme.colors.text }} />
+          <TextInput value={regHomeAddress} onChangeText={setRegHomeAddress} placeholder="Home Address (optional)" placeholderTextColor={Theme.colors.textSecondary} style={{ backgroundColor: Theme.colors.surfaceMuted, borderRadius: 10, padding: 10, color: Theme.colors.text }} />
+          <TextInput value={regOfficeAddress} onChangeText={setRegOfficeAddress} placeholder="Office Address (optional)" placeholderTextColor={Theme.colors.textSecondary} style={{ backgroundColor: Theme.colors.surfaceMuted, borderRadius: 10, padding: 10, color: Theme.colors.text }} />
+          <TextInput value={regVehNo} onChangeText={setRegVehNo} placeholder="Vehicle Reg (e.g. MH-12-AB-1234)" placeholderTextColor={Theme.colors.textSecondary} style={{ backgroundColor: Theme.colors.surfaceMuted, borderRadius: 10, padding: 10, color: Theme.colors.text }} />
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <TextInput value={regVehModel} onChangeText={setRegVehModel} placeholder="Model" placeholderTextColor={Theme.colors.textSecondary} style={{ flex: 1, backgroundColor: Theme.colors.surfaceMuted, borderRadius: 10, padding: 10, color: Theme.colors.text }} />
+            <TextInput value={regVehColour} onChangeText={setRegVehColour} placeholder="Colour" placeholderTextColor={Theme.colors.textSecondary} style={{ flex: 1, backgroundColor: Theme.colors.surfaceMuted, borderRadius: 10, padding: 10, color: Theme.colors.text }} />
+          </View>
+          <TouchableOpacity
+            onPress={handleRegisterDriver}
+            disabled={regBusy}
+            style={{ backgroundColor: Theme.colors.primary, borderRadius: 12, paddingVertical: 12, alignItems: 'center' }}
+          >
+            <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 14 }}>
+              {regBusy ? 'Registering...' : 'Create Driver Account'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {/* Live Fleet Map Preview */}
       <View style={[styles.mapPreviewCard, Theme.shadow.card]}>
@@ -293,7 +389,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#E5E5E5',
     position: 'relative',
   },
-  mapPreview: { ...StyleSheet.absoluteFillObject },
+  mapPreview: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   mapTag: { position: 'absolute', top: 10, left: 10 },
   statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   statCard: {

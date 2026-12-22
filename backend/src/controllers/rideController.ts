@@ -274,6 +274,7 @@ export async function getRideHistory(req: Request, res: Response, next: NextFunc
               r.pickup_address AS "pickupAddress", r.destination_address AS "destinationAddress",
               r.destination_latitude AS "destinationLat", r.destination_longitude AS "destinationLng",
               d.full_name AS "driverName", d.mobile_number AS "mobileNumber",
+              d.home_address AS "homeAddress", d.office_address AS "officeAddress",
               v.registration_number AS "vehicleRegistration", v.model AS "vehicleModel", v.colour AS "vehicleColour"
        FROM rides r
        JOIN drivers d ON d.id = r.driver_id

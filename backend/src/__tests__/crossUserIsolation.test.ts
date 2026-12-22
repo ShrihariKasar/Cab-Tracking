@@ -105,6 +105,12 @@ describe('Strict Cross-User Data Isolation & Zero Unauthorized Exposure', () => 
       .get('/api/compliance/marketing/suppression?email=b@example.com')
       .set('Authorization', `Bearer ${userAToken}`);
     expect(suppression.status).toBe(403);
+
+    const createDriverAsDriver = await request(app)
+      .post('/api/drivers')
+      .set('Authorization', `Bearer ${userAToken}`)
+      .send({ fullName: 'X', mobileNumber: '+15550009999', password: 'Password@123' });
+    expect(createDriverAsDriver.status).toBe(403);
   });
 
   it('scopes data export and account deletion strictly to authenticated token sub (ignoring injected IDs)', async () => {

@@ -178,6 +178,7 @@ export async function login(req: Request, res: Response, next: NextFunction) {
 
     const r = await pool.query(
       `SELECT d.id, d.mobile_number, d.full_name, d.password_hash, d.photo_url, d.account_status, d.availability_status, d.consent_status,
+              d.home_address, d.office_address,
               v.id AS vehicle_id, v.registration_number, v.model, v.colour
        FROM drivers d
        LEFT JOIN vehicles v ON v.driver_id = d.id
@@ -222,6 +223,8 @@ export async function login(req: Request, res: Response, next: NextFunction) {
           mobileNumber: driver.mobile_number,
           fullName: driver.full_name,
           photoUrl: driver.photo_url,
+          homeAddress: driver.home_address ?? null,
+          officeAddress: driver.office_address ?? null,
           accountStatus: driver.account_status,
           availabilityStatus: driver.availability_status,
           vehicle: driver.vehicle_id

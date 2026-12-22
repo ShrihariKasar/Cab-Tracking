@@ -1,6 +1,9 @@
+import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 import { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { pool } from '../database/pool.js';
+import { calculateAgeYears } from './authController.js';
 
 const locationPointSchema = z.object({
   latitude: z.number().min(-90).max(90),
@@ -20,6 +23,7 @@ export async function listDrivers(_req: Request, res: Response, next: NextFuncti
       `SELECT d.id, d.mobile_number AS "mobileNumber", d.full_name AS "fullName", d.photo_url AS "photoUrl",
               d.account_status AS "accountStatus", d.availability_status AS "availabilityStatus",
               d.internet_connected AS "internetConnected", d.gps_enabled AS "gpsEnabled",
+              d.home_address AS "homeAddress", d.office_address AS "officeAddress",
               v.registration_number AS "vehicleRegistration", v.model AS "vehicleModel", v.colour AS "vehicleColour",
               dl.latitude, dl.longitude, dl.accuracy, dl.captured_at AS "capturedAt", dl.last_synced_at AS "lastSyncedAt",
               r.id AS "activeRideId", r.status AS "rideStatus", r.start_time AS "rideStartTime",
@@ -48,6 +52,7 @@ export async function getDriverById(req: Request, res: Response, next: NextFunct
       `SELECT d.id, d.mobile_number AS "mobileNumber", d.full_name AS "fullName", d.photo_url AS "photoUrl",
               d.account_status AS "accountStatus", d.availability_status AS "availabilityStatus",
               d.internet_connected AS "internetConnected", d.gps_enabled AS "gpsEnabled",
+              d.home_address AS "homeAddress", d.office_address AS "officeAddress",
               v.id AS "vehicleId", v.registration_number AS "vehicleRegistration", v.model AS "vehicleModel", v.colour AS "vehicleColour",
               dl.latitude, dl.longitude, dl.accuracy, dl.captured_at AS "capturedAt", dl.last_synced_at AS "lastSyncedAt",
               r.id AS "activeRideId", r.status AS "rideStatus", r.start_time AS "rideStartTime",
@@ -77,6 +82,8 @@ export async function updateDriverProfile(req: Request, res: Response, next: Nex
       .object({
         fullName: z.string().min(2).max(150).optional(),
         photoUrl: z.string().url().nullable().optional(),
+        homeAddress: z.string().trim().max(300).nullable().optional(),
+        officeAddress: z.string().trim().max(300).nullable().optional(),
         internetConnected: z.boolean().optional(),
         gpsEnabled: z.boolean().optional(),
         vehicle: z
@@ -93,11 +100,21 @@ export async function updateDriverProfile(req: Request, res: Response, next: Nex
       `UPDATE drivers
        SET full_name = COALESCE($1, full_name),
            photo_url = COALESCE($2, photo_url),
-           internet_connected = COALESCE($3, internet_connected),
-           gps_enabled = COALESCE($4, gps_enabled),
+           home_address = COALESCE($3, home_address),
+           office_address = COALESCE($4, office_address),
+           internet_connected = COALESCE($5, internet_connected),
+           gps_enabled = COALESCE($6, gps_enabled),
            updated_at = NOW()
-       WHERE id = $5`,
-      [body.fullName ?? null, body.photoUrl ?? null, body.internetConnected ?? null, body.gpsEnabled ?? null, id]
+       WHERE id = $7`,
+      [
+        body.fullName ?? null,
+        body.photoUrl ?? null,
+        body.homeAddress ?? null,
+        body.officeAddress ?? null,
+        body.internetConnected ?? null,
+        body.gpsEnabled ?? null,
+        id,
+      ]
     );
 
     if (body.vehicle) {
@@ -196,6 +213,7 @@ export async function getDriverLocation(req: Request, res: Response, next: NextF
               dl.captured_at AS "capturedAt", dl.last_synced_at AS "lastSyncedAt",
               d.full_name AS "driverName", d.mobile_number AS "mobileNumber", d.availability_status AS "availabilityStatus",
               d.internet_connected AS "internetConnected", d.gps_enabled AS "gpsEnabled",
+              d.home_address AS "homeAddress", d.office_address AS "officeAddress",
               v.registration_number AS "vehicleRegistration", v.model AS "vehicleModel", v.colour AS "vehicleColour",
               r.status AS "rideStatus", r.start_time AS "rideStartTime",
               r.start_latitude AS "startLatitude", r.start_longitude AS "startLongitude",
@@ -210,6 +228,100 @@ export async function getDriverLocation(req: Request, res: Response, next: NextF
     );
     if (!r.rows[0]) return res.status(404).json({ success: false, message: 'Driver not found' });
     res.json({ success: true, data: r.rows[0] });
+  } catch (err) {
+    next(err);
+  }
+}
+
+const adminCreateDriverSchema = z.object({
+  fullName: z.string().trim().min(2).max(150),
+  mobileNumber: z.string().trim().min(6).max(32),
+  password: z.string().min(6).max(128),
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'dateOfBirth must be YYYY-MM-DD').optional(),
+  homeAddress: z.string().trim().max(300).optional(),
+  officeAddress: z.string().trim().max(300).optional(),
+  vehicle: z
+    .object({
+      registrationNumber: z.string().trim().min(2).max(32),
+      model: z.string().trim().min(1).max(100),
+      colour: z.string().trim().min(1).max(40),
+    })
+    .optional(),
+});
+
+export async function createDriverByAdmin(req: Request, res: Response, next: NextFunction) {
+  try {
+    const body = adminCreateDriverSchema.parse(req.body);
+
+    let ageYears = 25;
+    if (body.dateOfBirth) {
+      const calc = calculateAgeYears(body.dateOfBirth);
+      if (calc === null || calc < 18 || calc > 120) {
+        return res.status(400).json({
+          success: false,
+          message: 'Admin-registered drivers must have a valid date of birth (18+ years).',
+        });
+      }
+      ageYears = calc;
+    }
+
+    const existing = await pool.query(`SELECT id FROM drivers WHERE mobile_number = $1`, [body.mobileNumber]);
+    if (existing.rows[0]) {
+      return res.status(409).json({ success: false, message: 'Mobile number is already registered' });
+    }
+
+    if (body.vehicle) {
+      const existingVeh = await pool.query(
+        `SELECT id FROM vehicles WHERE registration_number = $1`,
+        [body.vehicle.registrationNumber]
+      );
+      if (existingVeh.rows[0]) {
+        return res.status(409).json({ success: false, message: 'Vehicle registration number is already assigned' });
+      }
+    }
+
+    const passwordHash = await bcrypt.hash(body.password, 10);
+    const drvRes = await pool.query(
+      `INSERT INTO drivers (mobile_number, full_name, password_hash, date_of_birth, home_address, office_address, account_status, availability_status, consent_status)
+       VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE', 'AVAILABLE', 'GRANTED')
+       RETURNING id, mobile_number AS "mobileNumber", full_name AS "fullName", home_address AS "homeAddress", office_address AS "officeAddress", account_status AS "accountStatus", availability_status AS "availabilityStatus"`,
+      [
+        body.mobileNumber,
+        body.fullName,
+        passwordHash,
+        body.dateOfBirth ?? null,
+        body.homeAddress || null,
+        body.officeAddress || null,
+      ]
+    );
+    const driver = drvRes.rows[0];
+
+    const verificationReference = `ADMIN-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+    await pool.query(
+      `INSERT INTO consent_records
+       (user_id, role, user_age_years, is_minor, verification_method, verification_reference, consent_status, granted_at)
+       VALUES ($1, 'DRIVER', $2, FALSE, 'ADMIN_PROVISIONED', $3, 'GRANTED', NOW())`,
+      [driver.id, ageYears, verificationReference]
+    );
+
+    let vehicle = null;
+    if (body.vehicle) {
+      const vehRes = await pool.query(
+        `INSERT INTO vehicles (driver_id, registration_number, model, colour)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, registration_number AS "registrationNumber", model, colour`,
+        [driver.id, body.vehicle.registrationNumber, body.vehicle.model, body.vehicle.colour]
+      );
+      vehicle = vehRes.rows[0] || null;
+    }
+
+    return res.status(201).json({
+      success: true,
+      data: {
+        ...driver,
+        vehicle,
+      },
+    });
   } catch (err) {
     next(err);
   }

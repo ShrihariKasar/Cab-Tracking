@@ -36,6 +36,8 @@ export const DriverDashboardScreen: React.FC = () => {
   const [rideStarted, setRideStarted] = useState(false);
   const [pickupAddress, setPickupAddress] = useState('');
   const [destinationAddress, setDestinationAddress] = useState('');
+  const [savedHomeAddress, setSavedHomeAddress] = useState(user?.homeAddress || '');
+  const [savedOfficeAddress, setSavedOfficeAddress] = useState(user?.officeAddress || '');
   const [startCoords, setStartCoords] = useState<{ latitude: number; longitude: number } | null>(null);
   const [destCoords, setDestCoords] = useState<{ latitude: number; longitude: number } | null>(null);
   const [routeCoords, setRouteCoords] = useState<LatLngPoint[]>([]);
@@ -80,6 +82,48 @@ export const DriverDashboardScreen: React.FC = () => {
     }
   };
 
+  const applyAddressPreset = async (target: 'pickup' | 'dest', kind: 'HOME' | 'OFFICE') => {
+    const addr = (kind === 'HOME' ? savedHomeAddress : savedOfficeAddress).trim();
+    if (!addr) {
+      Alert.alert(
+        `${kind === 'HOME' ? 'Home' : 'Office'} Address Not Set`,
+        'Ask your admin to add this address or type it manually.'
+      );
+      return;
+    }
+    setActiveField(null);
+    setSuggestions([]);
+    Keyboard?.dismiss?.();
+    if (target === 'pickup') {
+      setPickupAddress(addr);
+      return;
+    }
+    setDestinationAddress(addr);
+    const near = gps.lastCapturedLocation
+      ? { latitude: gps.lastCapturedLocation.latitude, longitude: gps.lastCapturedLocation.longitude }
+      : { latitude: lat, longitude: lng };
+    const matches = await searchPlaces(addr, near);
+    if (matches[0]) {
+      setDestCoords({ latitude: matches[0].latitude, longitude: matches[0].longitude });
+    }
+  };
+
+  const handleSwapAddresses = async () => {
+    const prevPickup = pickupAddress;
+    const prevDest = destinationAddress;
+    setPickupAddress(prevDest);
+    setDestinationAddress(prevPickup);
+    setDestCoords(null);
+    setActiveField(null);
+    setSuggestions([]);
+    if (prevPickup.trim()) {
+      const matches = await searchPlaces(prevPickup.trim(), { latitude: lat, longitude: lng });
+      if (matches[0]) {
+        setDestCoords({ latitude: matches[0].latitude, longitude: matches[0].longitude });
+      }
+    }
+  };
+
   const selectSuggestion = (item: PlaceSuggestion) => {
     if (activeField === 'pickup') {
       setPickupAddress(item.displayName);
@@ -106,6 +150,8 @@ export const DriverDashboardScreen: React.FC = () => {
         .get(`/drivers/${user.id}`)
         .then((res) => {
           const d = res.data?.data;
+          if (d?.homeAddress) setSavedHomeAddress(d.homeAddress);
+          if (d?.officeAddress) setSavedOfficeAddress(d.officeAddress);
           if (d?.rideStatus === 'RIDE_STARTED') {
             setRideStarted(true);
             if (d.pickupAddress) setPickupAddress(d.pickupAddress);
@@ -353,6 +399,23 @@ export const DriverDashboardScreen: React.FC = () => {
                 <AppIcon name="crosshair" size={18} color={Theme.colors.primary} />
               </TouchableOpacity>
             </View>
+            <View style={styles.presetRow}>
+              <TouchableOpacity onPress={() => applyAddressPreset('pickup', 'HOME')} style={styles.presetChip}>
+                <Text style={styles.presetChipText}>From: Home</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => applyAddressPreset('pickup', 'OFFICE')} style={styles.presetChip}>
+                <Text style={styles.presetChipText}>From: Office</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={handleSwapAddresses} style={styles.presetChip}>
+                <Text style={styles.presetChipText}>Swap ⇅</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => applyAddressPreset('dest', 'HOME')} style={styles.presetChip}>
+                <Text style={styles.presetChipText}>To: Home</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => applyAddressPreset('dest', 'OFFICE')} style={styles.presetChip}>
+                <Text style={styles.presetChipText}>To: Office</Text>
+              </TouchableOpacity>
+            </View>
             <TextInput
               value={destinationAddress}
               onFocus={() => setActiveField('dest')}
@@ -457,7 +520,7 @@ const styles = StyleSheet.create({
   },
   mapContainer: { flex: 1, minHeight: 140, position: 'relative' },
   mapContainerCompact: { flex: 0, height: 80, minHeight: 80 },
-  map: { ...StyleSheet.absoluteFillObject },
+  map: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   mapOverlayPills: {
     position: 'absolute',
     top: 12,
@@ -479,6 +542,16 @@ const styles = StyleSheet.create({
   syncRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12 },
   syncText: { fontSize: 12, color: Theme.colors.textSecondary, flexShrink: 1 },
   routeInputGroup: { width: '100%', gap: 8 },
+  presetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  presetChip: {
+    backgroundColor: Theme.colors.surfaceMuted,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  presetChipText: { fontSize: 11, fontWeight: '700', color: Theme.colors.text },
   pickupRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   pickupInputFlex: { flex: 1 },
   gpsNowBtn: {

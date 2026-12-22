@@ -98,6 +98,8 @@ export const MONITOR_HTML = `<!doctype html>
         <button id="tabMap" type="button" class="nav-tab">Live Map</button>
       </div>
       <div id="connBadge" class="pill">Disconnected</div>
+      <button id="openRegisterDriverBtn" type="button" class="btn btn-sm" style="display:none;background:#16a34a;color:#fff">+ Register Driver</button>
+      <button id="monLogoutBtn" type="button" class="btn btn-sm" style="display:none;background:#27272a;color:#fff;border:1px solid #3f3f46">Sign Out</button>
     </div>
   </header>
 
@@ -188,6 +190,57 @@ export const MONITOR_HTML = `<!doctype html>
     <div id="map"></div>
   </main>
 
+  <div id="registerDriverModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:2000;align-items:center;justify-content:center;padding:16px">
+    <div class="login-card" style="max-width:780px;width:100%;max-height:92vh;overflow-y:auto">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+        <h2 style="margin:0">Register New Driver</h2>
+        <button id="closeRegisterDriverBtn" type="button" class="btn btn-light btn-sm">✕</button>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px 16px;margin-bottom:14px">
+        <div>
+          <label class="field-lbl" for="regFullName">Full Name</label>
+          <input id="regFullName" class="inp" placeholder="Driver Full Name" />
+        </div>
+        <div>
+          <label class="field-lbl" for="regMobile">Mobile Number</label>
+          <input id="regMobile" class="inp" placeholder="+919876543210" />
+        </div>
+        <div>
+          <label class="field-lbl" for="regPass">Password (min 6 chars)</label>
+          <input id="regPass" type="password" class="inp" placeholder="Driver password" />
+        </div>
+        <div>
+          <label class="field-lbl" for="regDob">Date of Birth (18+)</label>
+          <input id="regDob" type="date" class="inp" />
+        </div>
+        <div>
+          <label class="field-lbl" for="regHomeAddress">Home Address</label>
+          <input id="regHomeAddress" class="inp" placeholder="Home address" />
+        </div>
+        <div>
+          <label class="field-lbl" for="regOfficeAddress">Office Address</label>
+          <input id="regOfficeAddress" class="inp" placeholder="Office address" />
+        </div>
+        <div>
+          <label class="field-lbl" for="regVehReg">Vehicle Registration</label>
+          <input id="regVehReg" class="inp" placeholder="MH-12-AB-1234" />
+        </div>
+        <div>
+          <label class="field-lbl" for="regVehModel">Model</label>
+          <input id="regVehModel" class="inp" placeholder="Swift Dzire" />
+        </div>
+        <div>
+          <label class="field-lbl" for="regVehColour">Colour</label>
+          <input id="regVehColour" class="inp" placeholder="White" />
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;align-items:center">
+        <div id="regDriverMsg" class="muted" style="flex:1"></div>
+        <button id="submitRegisterDriverBtn" type="button" class="btn" style="min-width:200px">Create Driver Account</button>
+      </div>
+    </div>
+  </div>
+
   <footer>
     <span>Analytics &amp; Session Replay: <strong id="monPrivState">Disabled (Default)</strong></span>
     <span><a href="/privacy-policy" style="color:#111;font-weight:600">Privacy Policy</a> • <a href="/terms-and-conditions" style="color:#111;font-weight:600">Terms</a> • <button id="monPrivBtn" type="button" style="background:none;border:none;color:#111;font-weight:700;cursor:pointer;text-decoration:underline;padding:0">Privacy Preferences</button></span>
@@ -220,6 +273,8 @@ export const MONITOR_HTML = `<!doctype html>
       { key: 'id', label: 'Ride ID', visible: true },
       { key: 'pickupAddress', label: 'Pickup Address', visible: true },
       { key: 'destinationAddress', label: 'Destination Address', visible: true },
+      { key: 'homeAddress', label: 'Home Address', visible: true },
+      { key: 'officeAddress', label: 'Office Address', visible: true },
       { key: 'status', label: 'State', visible: true },
       { key: 'actions', label: 'Action', visible: true }
     ];
@@ -246,6 +301,7 @@ export const MONITOR_HTML = `<!doctype html>
       const mapEl = document.getElementById('mapView');
       const tExp = document.getElementById('tabExplorer');
       const tMap = document.getElementById('tabMap');
+      try { localStorage.setItem('fp_admin_view', view); } catch (_) {}
       if (view === 'map') {
         exp.style.display = 'none';
         mapEl.style.display = 'flex';
@@ -258,6 +314,36 @@ export const MONITOR_HTML = `<!doctype html>
         tMap.classList.remove('active');
         tExp.classList.add('active');
       }
+    }
+
+    function logoutAdmin() {
+      token = '';
+      try {
+        localStorage.removeItem('fp_admin_token');
+        localStorage.removeItem('fp_admin_view');
+        localStorage.removeItem('fp_admin_driver_id');
+      } catch (_) {}
+      location.reload();
+    }
+
+    async function enterAuthenticatedMonitor(viewOverride, driverIdOverride) {
+      document.getElementById('loginSection').style.display = 'none';
+      document.getElementById('viewSwitcher').style.display = 'flex';
+      document.getElementById('openRegisterDriverBtn').style.display = 'inline-flex';
+      document.getElementById('monLogoutBtn').style.display = 'inline-flex';
+      renderColumnsMenu();
+      const targetView = viewOverride || 'explorer';
+      switchView(targetView);
+      const ok = await loadRides();
+      if (!ok) {
+        logoutAdmin();
+        return;
+      }
+      await loadDrivers();
+      if (targetView === 'map' && driverIdOverride) {
+        focusDriver(driverIdOverride);
+      }
+      connectSocket();
     }
 
     async function login() {
@@ -274,12 +360,8 @@ export const MONITOR_HTML = `<!doctype html>
         return;
       }
       token = json.data.token;
-      document.getElementById('loginSection').style.display = 'none';
-      document.getElementById('viewSwitcher').style.display = 'flex';
-      switchView('explorer');
-      renderColumnsMenu();
-      await Promise.all([loadRides(), loadDrivers()]);
-      connectSocket();
+      try { localStorage.setItem('fp_admin_token', token); } catch (_) {}
+      await enterAuthenticatedMonitor('explorer', null);
     }
 
     async function loadRides() {
@@ -290,11 +372,13 @@ export const MONITOR_HTML = `<!doctype html>
       if (eDate) params.set('endDate', eDate + 'T23:59:59.999Z');
       const qs = params.toString() ? '?' + params.toString() : '';
       const res = await fetch('/api/rides/history' + qs, { headers: { Authorization: 'Bearer ' + token } });
-      if (!res.ok) return;
+      if (res.status === 401 || res.status === 403) return false;
+      if (!res.ok) return true;
       const json = await res.json();
       allRides = json.data || [];
       populateFilterDropdowns();
       applyFilters();
+      return true;
     }
 
     function fmtDate(iso) {
@@ -333,7 +417,7 @@ export const MONITOR_HTML = `<!doctype html>
         if (stateVal && r.status !== stateVal) return false;
         if (vehVal && r.vehicleRegistration !== vehVal) return false;
         if (terms.length > 0) {
-          const hay = [r.driverName, r.mobileNumber, r.vehicleRegistration, r.vehicleModel, r.id, r.pickupAddress, r.destinationAddress]
+          const hay = [r.driverName, r.mobileNumber, r.vehicleRegistration, r.vehicleModel, r.id, r.pickupAddress, r.destinationAddress, r.homeAddress, r.officeAddress]
             .filter(Boolean).join(' ').toLowerCase();
           if (!terms.some((t) => hay.includes(t))) return false;
         }
@@ -382,6 +466,8 @@ export const MONITOR_HTML = `<!doctype html>
           id: '<span class="mono">' + esc(shortId) + '</span><button type="button" class="copy-btn" data-copy-id="' + esc(r.id) + '">Copy</button>',
           pickupAddress: '<div class="addr-cell">' + esc(r.pickupAddress || 'Current GPS Location') + '</div>',
           destinationAddress: '<div class="addr-cell">' + esc(r.destinationAddress || '—') + '</div>',
+          homeAddress: '<div class="addr-cell">' + esc(r.homeAddress || '—') + '</div>',
+          officeAddress: '<div class="addr-cell">' + esc(r.officeAddress || '—') + '</div>',
           status: r.status === 'RIDE_STARTED'
             ? '<span class="state-badge state-active">Active</span>'
             : '<span class="state-badge state-ended">Completed</span>',
@@ -392,11 +478,11 @@ export const MONITOR_HTML = `<!doctype html>
     }
 
     function downloadCsv() {
-      const headers = ['Ride ID', 'Driver Name', 'Mobile', 'Vehicle', 'Ride Date', 'Start Time', 'End Time', 'Pickup Address', 'Destination Address', 'State'];
+      const headers = ['Ride ID', 'Driver Name', 'Mobile', 'Vehicle', 'Ride Date', 'Start Time', 'End Time', 'Pickup Address', 'Destination Address', 'Home Address', 'Office Address', 'State'];
       const rows = filteredRides.map((r) => [
         r.id, r.driverName, r.mobileNumber || '', r.vehicleRegistration || '',
         fmtDate(r.startTime), fmtTime(r.startTime), fmtTime(r.endTime),
-        r.pickupAddress || '', r.destinationAddress || '',
+        r.pickupAddress || '', r.destinationAddress || '', r.homeAddress || '', r.officeAddress || '',
         r.status === 'RIDE_STARTED' ? 'Active' : 'Completed'
       ]);
       const csv = [headers, ...rows].map((row) =>
@@ -533,6 +619,8 @@ export const MONITOR_HTML = `<!doctype html>
             '<span class="pill ' + (isLive ? 'live' : '') + '">' + (isLive ? 'ACTIVE RIDE' : esc(d.availabilityStatus || 'OFFLINE')) + '</span>' +
           '</div>' +
           '<div class="muted" style="margin-bottom:4px"><strong>Contact:</strong> <a href="tel:' + esc(phone) + '" style="color:#111;font-weight:700;text-decoration:none">' + esc(phone) + '</a></div>' +
+          (d.homeAddress ? '<div class="muted" style="margin-bottom:4px"><strong>Home:</strong> ' + esc(d.homeAddress) + '</div>' : '') +
+          (d.officeAddress ? '<div class="muted" style="margin-bottom:4px"><strong>Office:</strong> ' + esc(d.officeAddress) + '</div>' : '') +
           '<div class="muted" style="margin-bottom:4px"><strong>Vehicle:</strong> ' + esc(d.vehicleRegistration || 'N/A') + ' • ' + esc(d.vehicleModel || '') + (d.vehicleColour ? ' (' + esc(d.vehicleColour) + ')' : '') + '</div>' +
           '<div class="muted"><strong>Last GPS:</strong> ' + esc(d.capturedAt ? new Date(d.capturedAt).toLocaleString() : 'Waiting...') + '</div>' +
         '</div>' +
@@ -554,11 +642,13 @@ export const MONITOR_HTML = `<!doctype html>
     }
 
     function showAllDriversList() {
+      try { localStorage.removeItem('fp_admin_driver_id'); } catch (_) {}
       document.getElementById('driverDetailPanel').style.display = 'none';
       document.getElementById('driversList').style.display = 'flex';
     }
 
     function focusDriver(id) {
+      try { localStorage.setItem('fp_admin_driver_id', id); } catch (_) {}
       renderDriverDetail(id);
       if (markers[id]) {
         map.setView(markers[id].getLatLng(), 15);
@@ -607,6 +697,7 @@ export const MONITOR_HTML = `<!doctype html>
     }
 
     document.getElementById('monLoginBtn').addEventListener('click', login);
+    document.getElementById('monLogoutBtn').addEventListener('click', logoutAdmin);
     document.getElementById('monPrivBtn').addEventListener('click', toggleMonitorPrivacy);
     document.getElementById('tabExplorer').addEventListener('click', () => switchView('explorer'));
     document.getElementById('tabMap').addEventListener('click', () => switchView('map'));
@@ -669,6 +760,73 @@ export const MONITOR_HTML = `<!doctype html>
       if (e.target.closest('#backToDriversBtn')) showAllDriversList();
       else if (e.target.closest('#backToExplorerBtn')) switchView('explorer');
     });
+
+    document.getElementById('openRegisterDriverBtn').addEventListener('click', () => {
+      document.getElementById('regDriverMsg').textContent = '';
+      document.getElementById('registerDriverModal').style.display = 'flex';
+    });
+    document.getElementById('closeRegisterDriverBtn').addEventListener('click', () => {
+      document.getElementById('registerDriverModal').style.display = 'none';
+    });
+    document.getElementById('submitRegisterDriverBtn').addEventListener('click', async () => {
+      const msgEl = document.getElementById('regDriverMsg');
+      const fullName = document.getElementById('regFullName').value.trim();
+      const mobileNumber = document.getElementById('regMobile').value.trim();
+      const password = document.getElementById('regPass').value;
+      const dateOfBirth = document.getElementById('regDob').value.trim();
+      const homeAddress = document.getElementById('regHomeAddress').value.trim();
+      const officeAddress = document.getElementById('regOfficeAddress').value.trim();
+      const regNo = document.getElementById('regVehReg').value.trim();
+      const model = document.getElementById('regVehModel').value.trim();
+      const colour = document.getElementById('regVehColour').value.trim();
+      msgEl.style.color = '#dc2626';
+      if (!fullName || !mobileNumber || password.length < 6) {
+        msgEl.textContent = 'Full name, mobile number, and password (6+ chars) are required.';
+        return;
+      }
+      const payload = { fullName, mobileNumber, password };
+      if (dateOfBirth) payload.dateOfBirth = dateOfBirth;
+      if (homeAddress) payload.homeAddress = homeAddress;
+      if (officeAddress) payload.officeAddress = officeAddress;
+      if (regNo && model && colour) {
+        payload.vehicle = { registrationNumber: regNo, model, colour };
+      }
+      const res = await fetch('/api/drivers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        msgEl.textContent = json.message || 'Failed to register driver.';
+        return;
+      }
+      msgEl.style.color = '#16a34a';
+      msgEl.textContent = 'Driver registered successfully!';
+      document.getElementById('regFullName').value = '';
+      document.getElementById('regMobile').value = '';
+      document.getElementById('regPass').value = '';
+      document.getElementById('regDob').value = '';
+      document.getElementById('regHomeAddress').value = '';
+      document.getElementById('regOfficeAddress').value = '';
+      document.getElementById('regVehReg').value = '';
+      document.getElementById('regVehModel').value = '';
+      document.getElementById('regVehColour').value = '';
+      await loadDrivers();
+      setTimeout(() => { document.getElementById('registerDriverModal').style.display = 'none'; }, 700);
+    });
+
+    (function restoreAdminSession() {
+      try {
+        const savedToken = localStorage.getItem('fp_admin_token');
+        if (savedToken) {
+          token = savedToken;
+          const savedView = localStorage.getItem('fp_admin_view') || 'explorer';
+          const savedDriver = localStorage.getItem('fp_admin_driver_id') || null;
+          enterAuthenticatedMonitor(savedView, savedDriver);
+        }
+      } catch (_) {}
+    })();
   </script>
 </body>
 </html>`;
