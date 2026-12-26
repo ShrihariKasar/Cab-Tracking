@@ -1,7 +1,9 @@
 from django.http import HttpResponse, JsonResponse
 from django.urls import path, re_path
-from . import views_auth, views_complaints, views_compliance, views_customer, views_drivers, views_fixed_routes, views_monitor, views_places, views_rides, views_schedules, views_sos
+from . import views_auth, views_complaints, views_compliance, views_customer, views_dispatch, views_drivers, views_fixed_routes, views_monitor, views_places, views_rides, views_schedules, views_sos
+from .auth import require_admin, require_auth
 from .db import fetch_one
+from .infra import backup_database, get_metrics_snapshot
 
 
 def favicon_view(_request):
@@ -20,6 +22,21 @@ def health_check(_request):
         return JsonResponse({"ok": True, "db": "connected"})
     except Exception as exc:
         return JsonResponse({"ok": False, "db": "error", "message": str(exc)}, status=500)
+
+
+@require_auth
+@require_admin
+def health_metrics(_request):
+    return JsonResponse({"success": True, "data": get_metrics_snapshot()})
+
+
+@require_auth
+@require_admin
+def trigger_backup(request):
+    if request.method != "POST":
+        return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
+    path_out = backup_database()
+    return JsonResponse({"success": True, "data": {"backupPath": path_out}})
 
 
 urlpatterns = [
@@ -87,4 +104,12 @@ urlpatterns = [
     path("api/sos/<str:token>/live", views_sos.sos_live_tracking),
     path("api/complaints", views_complaints.complaints_collection),
     path("api/admin/complaints/<str:complaint_id>", views_complaints.resolve_complaint),
+    path("api/dispatch/requests", views_dispatch.dispatch_requests),
+    path("api/dispatch/requests/<str:req_id>/assign", views_dispatch.assign_car_to_request),
+    path("api/dispatch/requests/<str:req_id>/status", views_dispatch.update_dispatch_status),
+    path("api/dispatch/assign-club", views_dispatch.assign_club_to_car),
+    path("api/dispatch/vr-call", views_dispatch.initiate_vr_call),
+    path("api/health", health_check),
+    path("api/health/metrics", health_metrics),
+    path("api/health/backup", trigger_backup),
 ]

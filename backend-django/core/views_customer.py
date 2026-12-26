@@ -2,10 +2,12 @@ import json
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
+import bcrypt
 import requests
 from django.http import JsonResponse
 from .auth import json_body, require_admin, require_auth
 from .db import execute, fetch_all, fetch_one
+from .infra import hash_password
 from .views_complaints import ensure_complaints_table
 
 _BOOKING_COLS_READY = False
@@ -50,6 +52,7 @@ SEATS_BY_TYPE = {
     "Hatchback": ["1A", "2A", "2B", "2C"],
     "SUV": ["1A", "2A", "2B", "2C", "3A", "3B"],
     "7 Seater": ["1A", "2A", "2B", "2C", "3A", "3B"],
+    "Bus": [f"{r}{c}" for r in range(1, 9) for c in ("A", "B", "C", "D")],
 }
 
 
@@ -570,7 +573,20 @@ def get_admin_overview(request):
         FROM complaints ORDER BY created_at DESC
         """
     )
-    return JsonResponse({"success": True, "data": {"customers": customers, "bookings": bookings, "switchRequests": switches, "complaints": complaints}})
+    admins_list = []
+    try:
+        admins_list = fetch_all(
+            """
+            SELECT id::text, full_name AS "fullName", mobile_number AS "mobileNumber",
+                   COALESCE(admin_role, 'ADMIN') AS "adminRole",
+                   COALESCE(company_name, 'FleetPulse') AS "companyName",
+                   is_active AS "isActive", created_at AS "createdAt"
+            FROM admins ORDER BY created_at ASC
+            """
+        )
+    except Exception:
+        admins_list = []
+    return JsonResponse({"success": True, "data": {"customers": customers, "bookings": bookings, "switchRequests": switches, "complaints": complaints, "admins": admins_list}})
 
 
 @require_auth
@@ -768,6 +784,9 @@ def admin_user_detail(request, customer_id: str):
     _ensure_customer_sos_cols()
     if request.method == "PATCH":
         body = json_body(request)
+        pw = body.get("password") or ""
+        if pw and len(pw) < 6:
+            return JsonResponse({"success": False, "message": "Password must be at least 6 characters"}, status=400)
         execute(
             """
             UPDATE customers
@@ -796,6 +815,9 @@ def admin_user_detail(request, customer_id: str):
                 customer_id,
             ],
         )
+        if pw:
+            pw_hash = hash_password(pw)
+            execute("UPDATE customers SET password_hash = %s, updated_at = NOW() WHERE id = %s", [pw_hash, customer_id])
         return JsonResponse({"success": True})
 
     if request.method == "DELETE":
@@ -881,7 +903,7 @@ def customer_reschedule_requests(request):
                 [sub, sub],
             )
             return JsonResponse({"success": True, "data": rows})
-        if role == "ADMIN":
+        if role in ("ADMIN", "MASTER_ADMIN"):
             rows = fetch_all(
                 """
                 SELECT rr.id, rr.customer_id AS "customerId", rr.driver_id AS "driverId",

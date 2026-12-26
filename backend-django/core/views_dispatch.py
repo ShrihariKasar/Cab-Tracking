@@ -1,0 +1,599 @@
+import json
+import secrets
+from datetime import datetime, timezone
+import requests as http_requests
+from django.http import JsonResponse
+from .auth import json_body, require_admin, require_auth
+from .db import execute, fetch_all, fetch_one
+from .infra import GEOCODE_CB, cache_get, cache_set
+
+_DISPATCH_TABLE_READY = False
+
+SEATS_BY_TYPE = {
+    "Sedan": ["1A", "2A", "2B", "2C"],
+    "Hatchback": ["1A", "2A", "2B", "2C"],
+    "SUV": ["1A", "2A", "2B", "2C", "3A", "3B"],
+    "7 Seater": ["1A", "2A", "2B", "2C", "3A", "3B"],
+    "Bus": [f"{r}{c}" for r in range(1, 9) for c in ("A", "B", "C", "D")],
+}
+
+
+def ensure_dispatch_table():
+    global _DISPATCH_TABLE_READY
+    if _DISPATCH_TABLE_READY:
+        return
+    execute(
+        """
+        CREATE TABLE IF NOT EXISTS ride_requests (
+            id TEXT PRIMARY KEY,
+            customer_id TEXT NOT NULL,
+            pickup_address TEXT NOT NULL,
+            drop_address TEXT NOT NULL,
+            pickup_lat REAL,
+            pickup_lng REAL,
+            drop_lat REAL,
+            drop_lng REAL,
+            request_type TEXT NOT NULL DEFAULT 'NOW',
+            scheduled_at TEXT,
+            seats_requested INTEGER NOT NULL DEFAULT 1,
+            notes TEXT,
+            status TEXT NOT NULL DEFAULT 'PENDING',
+            driver_id TEXT,
+            vehicle_id TEXT,
+            assigned_seats TEXT DEFAULT '[]',
+            attendance_status TEXT DEFAULT 'COMING',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+    try:
+        execute("ALTER TABLE ride_requests ADD COLUMN attendance_status TEXT DEFAULT 'COMING'")
+    except Exception:
+        pass
+    _DISPATCH_TABLE_READY = True
+
+
+def _parse_seats(raw):
+    if isinstance(raw, list):
+        return raw
+    if isinstance(raw, str):
+        try:
+            p = json.loads(raw)
+            return p if isinstance(p, list) else []
+        except Exception:
+            return []
+    return []
+
+
+def _geocode_place(query: str):
+    q = (query or "").strip()
+    if not q:
+        return None, None
+    cache_key = f"geo:{q.lower()}"
+    cached = cache_get(cache_key)
+    if isinstance(cached, list) and len(cached) == 2:
+        return cached[0], cached[1]
+    if not GEOCODE_CB.allow():
+        return None, None
+    try:
+        r = http_requests.get(
+            "https://photon.komoot.io/api/",
+            params={"q": q, "limit": 1},
+            timeout=4,
+            headers={"User-Agent": "FleetPulse/1.0"},
+        )
+        feats = r.json().get("features") or []
+        if feats:
+            coords = feats[0].get("geometry", {}).get("coordinates") or []
+            if len(coords) >= 2:
+                lat, lng = float(coords[1]), float(coords[0])
+                GEOCODE_CB.record_success()
+                cache_set(cache_key, [lat, lng], ttl_seconds=86400)
+                return lat, lng
+    except Exception:
+        GEOCODE_CB.record_failure()
+    try:
+        r = http_requests.get(
+            "https://nominatim.openstreetmap.org/search",
+            params={"q": q, "format": "json", "limit": 1},
+            timeout=4,
+            headers={"User-Agent": "FleetPulse/1.0"},
+        )
+        arr = r.json() or []
+        if arr:
+            lat, lng = float(arr[0]["lat"]), float(arr[0]["lon"])
+            GEOCODE_CB.record_success()
+            cache_set(cache_key, [lat, lng], ttl_seconds=86400)
+            return lat, lng
+    except Exception:
+        GEOCODE_CB.record_failure()
+    return None, None
+
+
+def _car_stops_for_driver(driver_id: str):
+    rows = fetch_all(
+        """
+        SELECT rr.id, rr.customer_id AS "customerId", rr.pickup_address AS "pickupAddress",
+               rr.drop_address AS "dropAddress", rr.pickup_lat AS "pickupLat", rr.pickup_lng AS "pickupLng",
+               rr.drop_lat AS "dropLat", rr.drop_lng AS "dropLng", rr.request_type AS "requestType",
+               rr.scheduled_at AS "scheduledAt", rr.seats_requested AS "seatsRequested",
+               rr.assigned_seats AS "assignedSeats", rr.status, rr.notes,
+               c.full_name AS "customerName", c.mobile_number AS "customerMobile"
+        FROM ride_requests rr
+        JOIN customers c ON c.id = rr.customer_id
+        WHERE rr.driver_id = %s AND rr.status IN ('ASSIGNED', 'IN_PROGRESS')
+        ORDER BY rr.created_at ASC
+        """,
+        [driver_id],
+    )
+    stops = []
+    used_seats = []
+    for r in rows:
+        seats = _parse_seats(r.get("assignedSeats"))
+        used_seats.extend(seats)
+        r["assignedSeats"] = seats
+        stops.append({
+            "requestId": r["id"],
+            "customerName": r["customerName"],
+            "customerMobile": r["customerMobile"],
+            "seats": seats,
+            "kind": "PICKUP",
+            "label": r["pickupAddress"],
+            "lat": r["pickupLat"],
+            "lng": r["pickupLng"],
+            "scheduledAt": r["scheduledAt"],
+            "status": r["status"],
+        })
+        stops.append({
+            "requestId": r["id"],
+            "customerName": r["customerName"],
+            "customerMobile": r["customerMobile"],
+            "seats": seats,
+            "kind": "DROP",
+            "label": r["dropAddress"],
+            "lat": r["dropLat"],
+            "lng": r["dropLng"],
+            "scheduledAt": r["scheduledAt"],
+            "status": r["status"],
+        })
+    return rows, stops, used_seats
+
+
+@require_auth
+def dispatch_requests(request):
+    ensure_dispatch_table()
+    role = request.auth_user.get("role")
+    sub = request.auth_user.get("sub")
+
+    if request.method == "GET":
+        if role == "CUSTOMER":
+            rows = fetch_all(
+                """
+                SELECT rr.id, rr.pickup_address AS "pickupAddress", rr.drop_address AS "dropAddress",
+                       rr.pickup_lat AS "pickupLat", rr.pickup_lng AS "pickupLng",
+                       rr.drop_lat AS "dropLat", rr.drop_lng AS "dropLng",
+                       rr.request_type AS "requestType", rr.scheduled_at AS "scheduledAt",
+                       rr.seats_requested AS "seatsRequested", rr.notes, rr.status,
+                       COALESCE(rr.attendance_status, 'COMING') AS "attendanceStatus",
+                       rr.driver_id AS "driverId", rr.assigned_seats AS "assignedSeats",
+                       rr.created_at AS "createdAt",
+                       d.full_name AS "driverName", d.mobile_number AS "driverMobile",
+                       v.registration_number AS "vehicleRegistration", v.model AS "vehicleModel",
+                       COALESCE(v.car_type, 'Sedan') AS "carType", COALESCE(v.total_seats, 4) AS "totalSeats",
+                       dl.latitude AS "driverLat", dl.longitude AS "driverLng"
+                FROM ride_requests rr
+                LEFT JOIN drivers d ON d.id = rr.driver_id
+                LEFT JOIN vehicles v ON v.driver_id = d.id
+                LEFT JOIN driver_locations dl ON dl.driver_id = d.id
+                WHERE rr.customer_id = %s
+                ORDER BY rr.created_at DESC
+                """,
+                [sub],
+            )
+            car_cache: dict[str, tuple] = {}
+            for r in rows:
+                r["assignedSeats"] = _parse_seats(r.get("assignedSeats"))
+                did = r.get("driverId")
+                if did:
+                    if did not in car_cache:
+                        car_cache[did] = _car_stops_for_driver(did)
+                    _, car_stops, used_seats = car_cache[did]
+                    r["carStops"] = car_stops
+                    r["carFilledSeats"] = len(used_seats)
+                else:
+                    r["carStops"] = []
+                    r["carFilledSeats"] = 0
+            page = max(1, int(request.GET.get("page") or 1))
+            limit = min(100, max(1, int(request.GET.get("limit") or 50)))
+            start = (page - 1) * limit
+            return JsonResponse({"success": True, "data": rows[start : start + limit], "pagination": {"page": page, "limit": limit, "total": len(rows)}})
+
+        if role == "DRIVER":
+            reqs, car_stops, used_seats = _car_stops_for_driver(sub)
+            drv = fetch_one(
+                """
+                SELECT d.id::text, d.full_name AS "fullName", d.mobile_number AS "mobileNumber",
+                       v.registration_number AS "vehicleRegistration", v.model AS "vehicleModel",
+                       COALESCE(v.car_type, 'Sedan') AS "carType", COALESCE(v.total_seats, 4) AS "totalSeats",
+                       dl.latitude, dl.longitude
+                FROM drivers d
+                LEFT JOIN vehicles v ON v.driver_id = d.id
+                LEFT JOIN driver_locations dl ON dl.driver_id = d.id
+                WHERE d.id = %s
+                """,
+                [sub],
+            )
+            history = fetch_all(
+                """
+                SELECT rr.id, rr.customer_id AS "customerId", rr.pickup_address AS "pickupAddress", rr.drop_address AS "dropAddress",
+                       rr.request_type AS "requestType", rr.scheduled_at AS "scheduledAt",
+                       rr.seats_requested AS "seatsRequested", rr.assigned_seats AS "assignedSeats",
+                       rr.status, rr.updated_at AS "updatedAt",
+                       c.full_name AS "customerName", c.mobile_number AS "customerMobile"
+                FROM ride_requests rr
+                JOIN customers c ON c.id = rr.customer_id
+                WHERE rr.driver_id = %s AND rr.status = 'COMPLETED'
+                ORDER BY rr.updated_at DESC LIMIT 20
+                """,
+                [sub],
+            )
+            for h in history:
+                h["assignedSeats"] = _parse_seats(h.get("assignedSeats"))
+            return JsonResponse({
+                "success": True,
+                "data": {
+                    "driver": drv,
+                    "requests": reqs,
+                    "carStops": car_stops,
+                    "filledSeats": len(used_seats),
+                    "totalSeats": (drv or {}).get("totalSeats", 4),
+                    "history": history,
+                },
+            })
+
+        if role in ("ADMIN", "MASTER_ADMIN"):
+            rows = fetch_all(
+                """
+                SELECT rr.id, rr.customer_id AS "customerId",
+                       rr.pickup_address AS "pickupAddress", rr.drop_address AS "dropAddress",
+                       rr.pickup_lat AS "pickupLat", rr.pickup_lng AS "pickupLng",
+                       rr.drop_lat AS "dropLat", rr.drop_lng AS "dropLng",
+                       rr.request_type AS "requestType", rr.scheduled_at AS "scheduledAt",
+                       rr.seats_requested AS "seatsRequested", rr.notes, rr.status,
+                       COALESCE(rr.attendance_status, 'COMING') AS "attendanceStatus",
+                       rr.driver_id AS "driverId", rr.assigned_seats AS "assignedSeats",
+                       rr.created_at AS "createdAt",
+                       c.full_name AS "customerName", c.mobile_number AS "customerMobile",
+                       d.full_name AS "driverName", d.mobile_number AS "driverMobile",
+                       v.registration_number AS "vehicleRegistration",
+                       COALESCE(v.car_type, 'Sedan') AS "carType", COALESCE(v.total_seats, 4) AS "totalSeats"
+                FROM ride_requests rr
+                JOIN customers c ON c.id = rr.customer_id
+                LEFT JOIN drivers d ON d.id = rr.driver_id
+                LEFT JOIN vehicles v ON v.driver_id = d.id
+                WHERE COALESCE(rr.attendance_status, 'COMING') != 'ABSENT_HIDDEN'
+                ORDER BY rr.created_at DESC
+                """
+            )
+            for r in rows:
+                r["assignedSeats"] = _parse_seats(r.get("assignedSeats"))
+            cars = fetch_all(
+                """
+                SELECT d.id::text AS "driverId", d.full_name AS "driverName", d.mobile_number AS "driverMobile",
+                       v.id::text AS "vehicleId", v.registration_number AS "vehicleRegistration",
+                       v.model AS "vehicleModel", COALESCE(v.car_type, 'Sedan') AS "carType",
+                       COALESCE(v.total_seats, 4) AS "totalSeats",
+                       dl.latitude, dl.longitude
+                FROM drivers d
+                LEFT JOIN vehicles v ON v.driver_id = d.id
+                LEFT JOIN driver_locations dl ON dl.driver_id = d.id
+                ORDER BY d.full_name ASC
+                """
+            )
+            for c in cars:
+                reqs_c, car_stops, used_seats = _car_stops_for_driver(c["driverId"])
+                c["filledSeats"] = len(used_seats)
+                c["usedSeats"] = used_seats
+                c["carStops"] = car_stops
+                c["activeRequests"] = reqs_c
+            return JsonResponse({"success": True, "data": {"requests": rows, "cars": cars}})
+
+        return JsonResponse({"success": False, "message": "Access denied"}, status=403)
+
+    if request.method == "POST":
+        if role != "CUSTOMER":
+            return JsonResponse({"success": False, "message": "Customer access required"}, status=403)
+        body = json_body(request)
+        pickup = (body.get("pickupAddress") or "").strip()
+        drop = (body.get("dropAddress") or "").strip()
+        req_type = (body.get("requestType") or "NOW").strip().upper()
+        if req_type not in ("NOW", "SCHEDULED"):
+            req_type = "NOW"
+        scheduled_at = (body.get("scheduledAt") or "").strip() or None
+        seats_req = max(1, min(6, int(body.get("seatsRequested") or 1)))
+        notes = (body.get("notes") or "").strip() or None
+        if not pickup or not drop:
+            return JsonResponse({"success": False, "message": "Pickup and Drop locations are required"}, status=400)
+        if req_type == "SCHEDULED" and not scheduled_at:
+            return JsonResponse({"success": False, "message": "Schedule date & time is required"}, status=400)
+
+        p_lat = body.get("pickupLat")
+        p_lng = body.get("pickupLng")
+        if p_lat is None or p_lng is None:
+            p_lat, p_lng = _geocode_place(pickup)
+
+        d_lat = body.get("dropLat")
+        d_lng = body.get("dropLng")
+        if d_lat is None or d_lng is None:
+            d_lat, d_lng = _geocode_place(drop)
+
+        rid = f"req-{secrets.token_hex(6)}"
+        now_iso = datetime.now(timezone.utc).isoformat()
+        execute(
+            """
+            INSERT INTO ride_requests
+            (id, customer_id, pickup_address, drop_address, pickup_lat, pickup_lng, drop_lat, drop_lng,
+             request_type, scheduled_at, seats_requested, notes, status, created_at, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'PENDING', %s, %s)
+            """,
+            [rid, sub, pickup, drop, p_lat, p_lng, d_lat, d_lng, req_type, scheduled_at, seats_req, notes, now_iso, now_iso],
+        )
+        return JsonResponse({"success": True, "data": {"id": rid, "status": "PENDING"}}, status=201)
+
+    return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
+
+
+@require_auth
+@require_admin
+def assign_car_to_request(request, req_id: str):
+    ensure_dispatch_table()
+    if request.method != "POST":
+        return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
+    body = json_body(request)
+    driver_id = (body.get("driverId") or "").strip()
+    if not driver_id:
+        return JsonResponse({"success": False, "message": "Driver / Car selection is required"}, status=400)
+
+    rr = fetch_one("SELECT * FROM ride_requests WHERE id = %s", [req_id])
+    if not rr:
+        return JsonResponse({"success": False, "message": "Ride request not found"}, status=404)
+
+    drv = fetch_one(
+        """
+        SELECT d.id::text, d.full_name, v.id::text AS vehicle_id,
+               COALESCE(v.car_type, 'Sedan') AS car_type, COALESCE(v.total_seats, 4) AS total_seats
+        FROM drivers d
+        LEFT JOIN vehicles v ON v.driver_id = d.id
+        WHERE d.id = %s
+        """,
+        [driver_id],
+    )
+    if not drv:
+        return JsonResponse({"success": False, "message": "Driver not found"}, status=404)
+    if not drv.get("vehicle_id"):
+        return JsonResponse({"success": False, "message": "Selected driver has no car assigned"}, status=400)
+
+    total_seats = int(drv["total_seats"] or 4)
+    layout = SEATS_BY_TYPE.get(drv["car_type"], SEATS_BY_TYPE["Sedan"])[:total_seats]
+
+    # Check seats already used on this car (excluding current request if reassigning)
+    active_other = fetch_all(
+        "SELECT assigned_seats FROM ride_requests WHERE driver_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS') AND id != %s",
+        [driver_id, req_id],
+    )
+    used = []
+    for o in active_other:
+        used.extend(_parse_seats(o.get("assigned_seats")))
+
+    free_seats = [s for s in layout if s not in used]
+    needed = int(rr["seats_requested"] or 1)
+    if len(free_seats) < needed:
+        return JsonResponse(
+            {"success": False, "message": f"Car capacity full ({len(used)}/{total_seats} seats used). Only {len(free_seats)} seat(s) free."},
+            status=400,
+        )
+
+    allocated = free_seats[:needed]
+    now_iso = datetime.now(timezone.utc).isoformat()
+    execute(
+        """
+        UPDATE ride_requests
+        SET driver_id = %s, vehicle_id = %s, assigned_seats = %s, status = 'ASSIGNED', updated_at = %s
+        WHERE id = %s
+        """,
+        [driver_id, drv["vehicle_id"], json.dumps(allocated), now_iso, req_id],
+    )
+    return JsonResponse({"success": True, "data": {"driverId": driver_id, "assignedSeats": allocated, "status": "ASSIGNED"}})
+
+
+@require_auth
+def update_dispatch_status(request, req_id: str):
+    ensure_dispatch_table()
+    if request.method != "PATCH":
+        return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
+    role = request.auth_user.get("role")
+    sub = request.auth_user.get("sub")
+    body = json_body(request)
+    action = (body.get("action") or "").strip().upper()
+    status = (body.get("status") or "").strip().upper()
+    rr = fetch_one("SELECT * FROM ride_requests WHERE id = %s", [req_id])
+    if not rr:
+        return JsonResponse({"success": False, "message": "Ride request not found"}, status=404)
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    if role == "CUSTOMER":
+        if rr["customer_id"] != sub:
+            return JsonResponse({"success": False, "message": "Unauthorized"}, status=403)
+        if action == "RESCHEDULE":
+            sched_at = (body.get("scheduledAt") or "").strip()
+            if not sched_at:
+                return JsonResponse({"success": False, "message": "New date & time is required"}, status=400)
+            notes = (body.get("notes") or rr.get("notes") or "").strip() or None
+            execute(
+                """
+                UPDATE ride_requests
+                SET request_type = 'SCHEDULED', scheduled_at = %s, notes = %s,
+                    status = 'PENDING', driver_id = NULL, vehicle_id = NULL, assigned_seats = '[]', updated_at = %s
+                WHERE id = %s
+                """,
+                [sched_at, notes, now_iso, req_id],
+            )
+            return JsonResponse({"success": True, "data": {"status": "PENDING", "scheduledAt": sched_at}})
+        if action == "ATTENDANCE":
+            att = (body.get("attendance") or "").strip().upper()
+            if att not in ("COMING", "NOT_COMING"):
+                return JsonResponse({"success": False, "message": "Invalid attendance value"}, status=400)
+            if att == "COMING":
+                execute(
+                    "UPDATE ride_requests SET attendance_status = 'COMING', updated_at = %s WHERE id = %s",
+                    [now_iso, req_id],
+                )
+                return JsonResponse({"success": True, "data": {"attendanceStatus": "COMING", "hiddenFromAdmin": False}})
+            # Evaluate 2-hour rule before scheduled_at
+            is_before_2h = False
+            sched_str = (rr.get("scheduled_at") or "").strip()
+            if sched_str:
+                try:
+                    sched_dt = datetime.fromisoformat(sched_str.replace("Z", "+00:00"))
+                    now_cmp = datetime.now(sched_dt.tzinfo) if sched_dt.tzinfo else datetime.now()
+                    if (sched_dt - now_cmp).total_seconds() >= 7200:
+                        is_before_2h = True
+                except Exception:
+                    is_before_2h = False
+            if is_before_2h:
+                execute(
+                    """
+                    UPDATE ride_requests
+                    SET attendance_status = 'ABSENT_HIDDEN', status = 'CANCELLED',
+                        driver_id = NULL, vehicle_id = NULL, assigned_seats = '[]', updated_at = %s
+                    WHERE id = %s
+                    """,
+                    [now_iso, req_id],
+                )
+                return JsonResponse({"success": True, "data": {"attendanceStatus": "ABSENT_HIDDEN", "hiddenFromAdmin": True}})
+            execute(
+                """
+                UPDATE ride_requests
+                SET attendance_status = 'NOT_COMING', status = 'NOT_COMING',
+                    driver_id = NULL, vehicle_id = NULL, assigned_seats = '[]', updated_at = %s
+                WHERE id = %s
+                """,
+                [now_iso, req_id],
+            )
+            return JsonResponse({"success": True, "data": {"attendanceStatus": "NOT_COMING", "hiddenFromAdmin": False}})
+        if status != "CANCELLED":
+            return JsonResponse({"success": False, "message": "Customers can only cancel or reschedule their own request"}, status=403)
+    elif role == "DRIVER":
+        if rr.get("driver_id") != sub or status not in ("IN_PROGRESS", "COMPLETED"):
+            return JsonResponse({"success": False, "message": "Invalid driver status update"}, status=403)
+    elif role == "ADMIN":
+        if status not in ("PENDING", "IN_PROGRESS", "COMPLETED", "CANCELLED"):
+            return JsonResponse({"success": False, "message": "Invalid status"}, status=400)
+    else:
+        return JsonResponse({"success": False, "message": "Access denied"}, status=403)
+
+    if status == "CANCELLED":
+        execute(
+            "UPDATE ride_requests SET status = 'CANCELLED', driver_id = NULL, vehicle_id = NULL, assigned_seats = '[]', updated_at = %s WHERE id = %s",
+            [now_iso, req_id],
+        )
+    else:
+        execute("UPDATE ride_requests SET status = %s, updated_at = %s WHERE id = %s", [status, now_iso, req_id])
+    return JsonResponse({"success": True, "data": {"status": status}})
+
+
+@require_auth
+@require_admin
+def assign_club_to_car(request):
+    ensure_dispatch_table()
+    if request.method != "POST":
+        return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
+    body = json_body(request)
+    driver_id = (body.get("driverId") or "").strip()
+    req_ids = body.get("requestIds") or []
+    if not driver_id or not isinstance(req_ids, list) or len(req_ids) == 0:
+        return JsonResponse({"success": False, "message": "driverId and requestIds are required"}, status=400)
+
+    drv = fetch_one(
+        """
+        SELECT d.id::text, d.full_name, v.id::text AS vehicle_id,
+               COALESCE(v.car_type, 'Sedan') AS car_type, COALESCE(v.total_seats, 4) AS total_seats
+        FROM drivers d
+        LEFT JOIN vehicles v ON v.driver_id = d.id
+        WHERE d.id = %s
+        """,
+        [driver_id],
+    )
+    if not drv or not drv.get("vehicle_id"):
+        return JsonResponse({"success": False, "message": "Selected driver has no car assigned"}, status=400)
+
+    total_seats = int(drv["total_seats"] or 4)
+    layout = SEATS_BY_TYPE.get(drv["car_type"], SEATS_BY_TYPE["Sedan"])[:total_seats]
+    active_other = fetch_all(
+        "SELECT assigned_seats FROM ride_requests WHERE driver_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS')",
+        [driver_id],
+    )
+    used = []
+    for o in active_other:
+        used.extend(_parse_seats(o.get("assigned_seats")))
+    free_seats = [s for s in layout if s not in used]
+
+    assigned_count = 0
+    skipped_count = 0
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for rid in req_ids:
+        rr = fetch_one("SELECT * FROM ride_requests WHERE id = %s AND status = 'PENDING'", [rid])
+        if not rr:
+            continue
+        needed = int(rr["seats_requested"] or 1)
+        if len(free_seats) < needed:
+            skipped_count += 1
+            continue
+        allocated = free_seats[:needed]
+        free_seats = free_seats[needed:]
+        execute(
+            """
+            UPDATE ride_requests
+            SET driver_id = %s, vehicle_id = %s, assigned_seats = %s, status = 'ASSIGNED', updated_at = %s
+            WHERE id = %s
+            """,
+            [driver_id, drv["vehicle_id"], json.dumps(allocated), now_iso, rid],
+        )
+        assigned_count += 1
+
+    if assigned_count == 0:
+        return JsonResponse(
+            {"success": False, "message": f"Car capacity full ({len(used)}/{total_seats} seats used). No requests assigned."},
+            status=400,
+        )
+    return JsonResponse({"success": True, "data": {"assignedCount": assigned_count, "skippedCount": skipped_count}})
+
+
+@require_auth
+def initiate_vr_call(request):
+    if request.method != "POST":
+        return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
+    body = json_body(request)
+    target_role = (body.get("targetRole") or "").strip().upper()
+    target_id = (body.get("targetId") or "").strip()
+    target_name = (body.get("targetName") or target_role).strip()
+    if target_role not in ("DRIVER", "CUSTOMER") or not target_id:
+        return JsonResponse({"success": False, "message": "Valid targetRole and targetId are required"}, status=400)
+
+    tbl = "drivers" if target_role == "DRIVER" else "customers"
+    row = fetch_one(f"SELECT id::text, full_name FROM {tbl} WHERE id = %s", [target_id])
+    if not row:
+        return JsonResponse({"success": False, "message": "Recipient not found"}, status=404)
+
+    bridge_id = f"VR-{secrets.token_hex(4).upper()}"
+    return JsonResponse({
+        "success": True,
+        "data": {
+            "bridgeId": bridge_id,
+            "targetName": row.get("full_name") or target_name,
+            "targetRole": target_role,
+            "maskedLine": "FleetPulse Virtual Bridge (Number Hidden)",
+            "status": "CONNECTED",
+        },
+    })

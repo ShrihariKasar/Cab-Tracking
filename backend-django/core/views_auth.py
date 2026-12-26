@@ -7,6 +7,7 @@ from django.conf import settings
 from django.http import JsonResponse
 from .auth import json_body, sign_token
 from .db import execute, fetch_one
+from .infra import hash_password, verify_password
 
 
 def calculate_age_years(dob_str: str, now: datetime | None = None) -> int | None:
@@ -51,7 +52,7 @@ def register(request):
         return JsonResponse({"success": False, "message": "Valid dateOfBirth is required"}, status=400)
 
     is_minor = age < 18
-    pw_hash = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt(10)).decode("utf-8")
+    pw_hash = hash_password(password)
 
     if role == "CUSTOMER":
         if fetch_one("SELECT id FROM customers WHERE mobile_number = %s", [mobile_number]):
@@ -210,17 +211,42 @@ def login(request):
     role = body.get("role") or "DRIVER"
     fcm_token = body.get("fcmToken")
 
-    if role == "ADMIN":
+    if role in ("ADMIN", "MASTER_ADMIN"):
+        for col_def in (
+            "ALTER TABLE admins ADD COLUMN admin_role TEXT DEFAULT 'ADMIN'",
+            "ALTER TABLE admins ADD COLUMN company_name TEXT DEFAULT 'FleetPulse'",
+        ):
+            try:
+                execute(col_def)
+            except Exception:
+                pass
+        if not fetch_one("SELECT id FROM admins WHERE mobile_number = %s", ["+15550000000"]):
+            m_hash = hash_password("Master@1234")
+            execute(
+                """
+                INSERT INTO admins (id, mobile_number, full_name, password_hash, is_active, admin_role, company_name)
+                VALUES (%s, %s, %s, %s, 1, 'MASTER_ADMIN', 'All Companies')
+                """,
+                [f"master-{secrets.token_hex(6)}", "+15550000000", "Master Admin", m_hash],
+            )
+        else:
+            execute("UPDATE admins SET admin_role = 'MASTER_ADMIN', company_name = 'All Companies' WHERE mobile_number = %s", ["+15550000000"])
         admin = fetch_one(
-            "SELECT id::text, mobile_number, full_name, password_hash, is_active FROM admins WHERE mobile_number = %s",
+            """
+            SELECT id::text, mobile_number, full_name, password_hash, is_active,
+                   COALESCE(admin_role, 'ADMIN') AS admin_role,
+                   COALESCE(company_name, 'FleetPulse') AS company_name
+            FROM admins WHERE mobile_number = %s
+            """,
             [mobile_number],
         )
-        if not admin or not admin["is_active"] or not bcrypt.checkpw(password.encode("utf-8"), admin["password_hash"].encode("utf-8")):
+        if not admin or not admin["is_active"] or not verify_password(password, admin["password_hash"]):
             return JsonResponse({"success": False, "message": "Invalid admin credentials"}, status=401)
         if fcm_token:
             execute("UPDATE admins SET fcm_token = %s, updated_at = NOW() WHERE id = %s", [fcm_token, admin["id"]])
-        token = sign_token({"sub": admin["id"], "role": "ADMIN", "mobileNumber": admin["mobile_number"], "fullName": admin["full_name"]})
-        return JsonResponse({"success": True, "data": {"token": token, "user": {"id": admin["id"], "role": "ADMIN", "mobileNumber": admin["mobile_number"], "fullName": admin["full_name"]}}})
+        eff_role = admin.get("admin_role") or "ADMIN"
+        token = sign_token({"sub": admin["id"], "role": eff_role, "mobileNumber": admin["mobile_number"], "fullName": admin["full_name"], "companyName": admin.get("company_name") or "FleetPulse"})
+        return JsonResponse({"success": True, "data": {"token": token, "user": {"id": admin["id"], "role": eff_role, "mobileNumber": admin["mobile_number"], "fullName": admin["full_name"], "companyName": admin.get("company_name") or "FleetPulse"}}})
 
     if role == "CUSTOMER":
         cust = fetch_one(
@@ -231,7 +257,7 @@ def login(request):
             """,
             [mobile_number],
         )
-        if not cust or not bcrypt.checkpw(password.encode("utf-8"), cust["password_hash"].encode("utf-8")):
+        if not cust or not verify_password(password, cust["password_hash"]):
             return JsonResponse({"success": False, "message": "Invalid customer credentials"}, status=401)
         token = sign_token({"sub": cust["id"], "role": "CUSTOMER", "mobileNumber": cust["mobile_number"], "fullName": cust["full_name"]})
         return JsonResponse(
@@ -266,7 +292,7 @@ def login(request):
         """,
         [mobile_number],
     )
-    if not drv or not bcrypt.checkpw(password.encode("utf-8"), drv["password_hash"].encode("utf-8")):
+    if not drv or not verify_password(password, drv["password_hash"]):
         return JsonResponse({"success": False, "message": "Invalid driver credentials"}, status=401)
     if drv["consent_status"] == "PENDING_PARENTAL_CONSENT":
         return JsonResponse({"success": False, "message": "Verifiable parental/guardian consent is required before signing in."}, status=403)

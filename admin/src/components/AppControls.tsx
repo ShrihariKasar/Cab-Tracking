@@ -93,3 +93,60 @@ export const ThemeToggle: React.FC = () => {
     </button>
   );
 };
+
+export function useDebouncedValue<T>(value: T, delayMs = 250): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(id);
+  }, [value, delayMs]);
+  return debounced;
+}
+
+export const fileToWebPDataUrl = (file: File, quality = 0.82): Promise<string> =>
+  new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0);
+          resolve(canvas.toDataURL('image/webp', quality));
+        } else {
+          resolve(String(reader.result || ''));
+        }
+      };
+      img.onerror = () => resolve(String(reader.result || ''));
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+
+export const SkeletonBlock: React.FC<{ height?: number; borderRadius?: number }> = ({ height = 64, borderRadius = 12 }) => (
+  <div
+    className="fp-skeleton"
+    style={{
+      width: '100%',
+      height,
+      borderRadius,
+      background: 'linear-gradient(90deg, rgba(148,163,184,0.16) 25%, rgba(148,163,184,0.28) 50%, rgba(148,163,184,0.16) 75%)',
+      backgroundSize: '200% 100%',
+    }}
+  />
+);
+
+if (typeof document !== 'undefined' && !document.getElementById('fp-ux-anim-css')) {
+  const st = document.createElement('style');
+  st.id = 'fp-ux-anim-css';
+  st.textContent = `
+    @keyframes fpShimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+    @keyframes fpFadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    .fp-skeleton { animation: fpShimmer 1.4s infinite linear; }
+    .fp-admin-page { animation: fpFadeIn 0.18s ease-out; }
+  `;
+  document.head.appendChild(st);
+}

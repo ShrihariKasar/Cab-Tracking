@@ -5,9 +5,10 @@ declare const L: any;
 
 export interface RouteMapStop {
   label: string;
-  kind: 'ORIGIN' | 'STOP' | 'DEST' | 'DRIVER';
+  kind: 'ORIGIN' | 'STOP' | 'DEST' | 'PICKUP' | 'DROP' | 'DRIVER';
   lat?: number | null;
   lng?: number | null;
+  sublabel?: string;
 }
 
 export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | string }> = ({ stops, height = 520 }) => {
@@ -76,14 +77,21 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
           L.marker([pt.lat, pt.lng], { icon }).bindPopup(`<strong>Live Driver</strong><br/>${pt.label}`).addTo(lg);
         } else {
           stopIdx += 1;
-          const bg = pt.kind === 'ORIGIN' ? '#16a34a' : pt.kind === 'DEST' ? '#dc2626' : '#2563eb';
+          const bg =
+            pt.kind === 'ORIGIN' || pt.kind === 'PICKUP'
+              ? '#16a34a'
+              : pt.kind === 'DEST' || pt.kind === 'DROP'
+              ? '#dc2626'
+              : '#2563eb';
           const icon = L.divIcon({
             className: '',
             html: `<div style="width:26px;height:26px;border-radius:999px;background:${bg};color:#fff;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.35);">${stopIdx}</div>`,
             iconSize: [26, 26],
             iconAnchor: [13, 13],
           });
-          L.marker([pt.lat, pt.lng], { icon }).bindPopup(`<strong>Stop ${stopIdx} (${pt.kind})</strong><br/>${pt.label}`).addTo(lg);
+          L.marker([pt.lat, pt.lng], { icon })
+            .bindPopup(`<strong>Stop ${stopIdx} (${pt.kind})</strong><br/>${pt.label}${pt.sublabel ? `<br/><small>${pt.sublabel}</small>` : ''}`)
+            .addTo(lg);
         }
       });
 

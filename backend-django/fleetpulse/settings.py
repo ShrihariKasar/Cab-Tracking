@@ -20,6 +20,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
+    "core.middleware.FleetPulseMiddleware",
     "core.middleware_security.SecurityHeadersMiddleware",
 ]
 
@@ -68,6 +69,16 @@ COMPANY_NAME = os.getenv("COMPANY_NAME", "FleetPulse Operations Inc.")
 COMPANY_POSTAL_ADDRESS = os.getenv(
     "COMPANY_POSTAL_ADDRESS", "548 Market St, PMB 00000, San Francisco, CA 94104, USA"
 )
+
+# Secure Cookie & Security Headers (#19)
+SESSION_COOKIE_HTTPONLY = True
+CSRF_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = "DENY"
 MARKETING_FROM_EMAIL = os.getenv("MARKETING_FROM_EMAIL", "updates@fleetpulse.example.com")
 UNSUBSCRIBE_SECRET = os.getenv("UNSUBSCRIBE_SECRET", JWT_SECRET)
 GOOGLE_MAPS_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", "")

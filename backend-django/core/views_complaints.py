@@ -39,7 +39,7 @@ def complaints_collection(request):
     sub = request.auth_user.get("sub")
 
     if request.method == "GET":
-        if role == "ADMIN":
+        if role in ("ADMIN", "MASTER_ADMIN"):
             rows = fetch_all(
                 """
                 SELECT id, reporter_id AS "reporterId", reporter_role AS "reporterRole",

@@ -7,6 +7,7 @@ from django.conf import settings
 from django.http import FileResponse, JsonResponse
 from .auth import json_body, require_admin, require_auth
 from .db import execute, fetch_all, fetch_one
+from .infra import hash_password
 from .views_auth import calculate_age_years
 
 _DRV_COL_READY = False
@@ -125,7 +126,7 @@ def create_driver_by_admin(request):
     if veh and fetch_one("SELECT id FROM vehicles WHERE registration_number = %s", [veh.get("registrationNumber", "").strip()]):
         return JsonResponse({"success": False, "message": "Vehicle registration number is already assigned"}, status=409)
 
-    pw_hash = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt(10)).decode("utf-8")
+    pw_hash = hash_password(password)
     drv = fetch_one(
         """
         INSERT INTO drivers (mobile_number, full_name, email, password_hash, date_of_birth, home_address, office_address, account_status, availability_status, consent_status)
@@ -140,7 +141,7 @@ def create_driver_by_admin(request):
     created_veh = None
     if veh:
         car_type = veh.get("carType") or "Sedan"
-        total_seats = veh.get("totalSeats") or (6 if car_type in ("SUV", "7 Seater") else 4)
+        total_seats = int(veh.get("totalSeats") or (20 if car_type == "Bus" else 6 if car_type in ("SUV", "7 Seater") else 4))
         created_veh = fetch_one(
             """
             INSERT INTO vehicles (driver_id, registration_number, model, colour, car_type, total_seats, occupied_seats)
@@ -204,9 +205,16 @@ def get_driver_by_id(request, driver_id: str):
 
 def update_driver_profile(request, driver_id: str):
     user = request.auth_user
+    body = json_body(request)
+    if user.get("role") == "ADMIN":
+        pw = body.get("password") or ""
+        if len(pw) < 6:
+            return JsonResponse({"success": False, "message": "Password must be at least 6 characters"}, status=400)
+        pw_hash = hash_password(pw)
+        execute("UPDATE drivers SET password_hash = %s, updated_at = NOW() WHERE id = %s", [pw_hash, driver_id])
+        return JsonResponse({"success": True})
     if user.get("role") != "DRIVER" or user.get("sub") != driver_id:
         return JsonResponse({"success": False, "message": "Unauthorized profile update"}, status=403)
-    body = json_body(request)
     execute(
         """
         UPDATE drivers
@@ -248,7 +256,7 @@ def update_driver_profile(request, driver_id: str):
     veh = body.get("vehicle")
     if veh:
         car_type = veh.get("carType") or "Sedan"
-        total_seats = veh.get("totalSeats") or (6 if car_type in ("SUV", "7 Seater") else 4)
+        total_seats = int(veh.get("totalSeats") or (20 if car_type == "Bus" else 6 if car_type in ("SUV", "7 Seater") else 4))
         occ_json = json.dumps(veh.get("occupiedSeats", body.get("occupiedSeats", [])))
         execute(
             """
@@ -440,7 +448,7 @@ def admin_assign_vehicle(request):
         model = (body.get("model") or "").strip()
         colour = (body.get("colour") or "White").strip()
         car_type = (body.get("carType") or "Sedan").strip()
-        total_seats = int(body.get("totalSeats") or (6 if car_type in ("SUV", "7 Seater") else 4))
+        total_seats = int(body.get("totalSeats") or (20 if car_type == "Bus" else 6 if car_type in ("SUV", "7 Seater") else 4))
         if not reg_no or not model:
             return JsonResponse({"success": False, "message": "registrationNumber and model are required"}, status=400)
         if driver_id:

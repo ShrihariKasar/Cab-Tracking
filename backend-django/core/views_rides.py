@@ -177,7 +177,7 @@ def get_ride_history(request):
             [user["sub"]],
         )
         return JsonResponse({"success": True, "data": rows})
-    if user.get("role") != "ADMIN":
+    if user.get("role") not in ("ADMIN", "MASTER_ADMIN"):
         return JsonResponse({"success": False, "message": "Access denied"}, status=403)
     start_date = (request.GET.get("startDate") or "").strip()
     end_date = (request.GET.get("endDate") or "").strip()

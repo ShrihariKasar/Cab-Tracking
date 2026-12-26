@@ -56,7 +56,12 @@ def require_auth(view_fn):
 def require_admin(view_fn):
     @wraps(view_fn)
     def wrapper(request, *args, **kwargs):
-        if getattr(request, "auth_user", {}).get("role") != "ADMIN":
+        role = getattr(request, "auth_user", {}).get("role")
+        if role == "MASTER_ADMIN":
+            if request.method != "GET":
+                return JsonResponse({"success": False, "message": "Master Admin has read-only access"}, status=403)
+            return view_fn(request, *args, **kwargs)
+        if role != "ADMIN":
             return JsonResponse({"success": False, "message": "Administrator access required"}, status=403)
         return view_fn(request, *args, **kwargs)
 

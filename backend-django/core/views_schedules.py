@@ -50,7 +50,7 @@ def scheduled_rides_collection(request):
     sub = request.auth_user.get("sub")
 
     if request.method == "GET":
-        if role == "ADMIN":
+        if role in ("ADMIN", "MASTER_ADMIN"):
             rows = fetch_all(
                 """
                 SELECT sr.id, sr.driver_id AS "driverId", sr.pickup_address AS "pickupAddress",
@@ -139,6 +139,8 @@ def scheduled_ride_detail(request, schedule_id: str):
         status = (body.get("status") or "").strip().upper() if body.get("status") else None
         if status and status not in ("SCHEDULED", "STARTED", "CANCELLED", "COMPLETED"):
             return JsonResponse({"success": False, "message": "Invalid status"}, status=400)
+        if role == "DRIVER" and status == "CANCELLED":
+            return JsonResponse({"success": False, "message": "Drivers cannot cancel rides"}, status=403)
         scheduled_at = (body.get("scheduledAt") or "").strip() or None
         if scheduled_at and not status:
             status = "SCHEDULED"
@@ -164,6 +166,8 @@ def scheduled_ride_detail(request, schedule_id: str):
         return JsonResponse({"success": True, "data": {"status": status, "scheduledAt": scheduled_at}})
 
     if request.method == "DELETE":
+        if role == "DRIVER":
+            return JsonResponse({"success": False, "message": "Drivers cannot cancel or delete scheduled rides"}, status=403)
         execute("DELETE FROM scheduled_rides WHERE id = %s", [schedule_id])
         return JsonResponse({"success": True})
 
