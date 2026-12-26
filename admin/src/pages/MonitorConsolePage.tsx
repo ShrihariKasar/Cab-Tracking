@@ -1,0 +1,2391 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  BarChart3,
+  Calendar,
+  CalendarClock,
+  Car,
+  Check,
+  CreditCard,
+  Download,
+  LayoutDashboard,
+  LogOut,
+  MapPin,
+  Menu,
+  MessageSquareWarning,
+  Navigation,
+  Plus,
+  RotateCcw,
+  Settings,
+  ShieldCheck,
+  Ticket,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { io } from 'socket.io-client';
+import { LiveFleetMap } from '../components/LiveFleetMap';
+import { RouteStopsMap, RouteMapStop } from '../components/RouteStopsMap';
+import { PlaceAutocompleteInput } from '../components/PlaceAutocompleteInput';
+import { DateInputDMY } from '../components/DateInputDMY';
+import { ThemeToggle, toast } from '../components/AppControls';
+import { adminApi } from '../services/api';
+
+type NavKey =
+  | 'dashboard'
+  | 'map'
+  | 'users'
+  | 'drivers'
+  | 'verification'
+  | 'vehicles'
+  | 'explorer'
+  | 'scheduled'
+  | 'bookings'
+  | 'routes'
+  | 'routesStops'
+  | 'payments'
+  | 'earnings'
+  | 'reports'
+  | 'complaints'
+  | 'settings';
+
+const NAV_ITEMS: Array<{ key: NavKey; label: string; icon: React.ComponentType<any> }> = [
+  { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { key: 'map', label: 'Live Vehicle Tracking', icon: MapPin },
+  { key: 'users', label: 'Users', icon: Users },
+  { key: 'drivers', label: 'Drivers', icon: Activity },
+  { key: 'verification', label: 'Driver Verification', icon: ShieldCheck },
+  { key: 'vehicles', label: 'Vehicles', icon: Car },
+  { key: 'explorer', label: 'Rides', icon: Navigation },
+  { key: 'scheduled', label: 'Scheduled Rides', icon: CalendarClock },
+  { key: 'routes', label: 'Fixed Routes', icon: MapPin },
+  { key: 'routesStops', label: 'Routes & Stops', icon: Navigation },
+  { key: 'bookings', label: 'Bookings', icon: Ticket },
+  { key: 'payments', label: 'Payments', icon: CreditCard },
+  { key: 'earnings', label: 'Earnings', icon: Wallet },
+  { key: 'reports', label: 'Reports', icon: BarChart3 },
+  { key: 'complaints', label: 'Complaints', icon: MessageSquareWarning },
+  { key: 'settings', label: 'Settings', icon: Settings },
+];
+
+const SEATS_BY_TYPE: Record<string, string[]> = {
+  Sedan: ['1A', '2A', '2B', '2C'],
+  Hatchback: ['1A', '2A', '2B', '2C'],
+  SUV: ['1A', '2A', '2B', '2C', '3A', '3B'],
+  '7 Seater': ['1A', '2A', '2B', '2C', '3A', '3B'],
+};
+
+const fmtDate = (iso?: string | null) =>
+  iso ? new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+const fmtTime = (iso?: string | null) =>
+  iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }) : '—';
+
+export const MonitorConsolePage: React.FC = () => {
+  const [token, setToken] = useState<string>(() => localStorage.getItem('fp_admin_token') || '');
+  const [activeNav, setActiveNav] = useState<NavKey>(
+    () => (localStorage.getItem('fp_admin_view') as NavKey) || 'explorer'
+  );
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [socketLive, setSocketLive] = useState(false);
+
+  // Login form
+  const [mobile, setMobile] = useState('+15550000001');
+  const [password, setPassword] = useState('Admin@1234');
+  const [loginErr, setLoginErr] = useState('');
+
+  // Data
+  const [drivers, setDrivers] = useState<any[]>([]);
+  const [rides, setRides] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [bookings, setBookings] = useState<any[]>([]);
+  const [switches, setSwitches] = useState<any[]>([]);
+  const [complaints, setComplaints] = useState<any[]>([]);
+  const [scheduledRides, setScheduledRides] = useState<any[]>([]);
+  const [reschedReqs, setReschedReqs] = useState<any[]>([]);
+  const [schedForm, setSchedForm] = useState({ driverId: '', pickupAddress: '', destinationAddress: '', stopsText: '', scheduledAt: '', notes: '' });
+  const [adminReschedId, setAdminReschedId] = useState<string | null>(null);
+  const [adminResched, setAdminResched] = useState({ date: new Date().toISOString().slice(0, 10), time: '09:00' });
+  const [vehForm, setVehForm] = useState({ registrationNumber: '', model: '', colour: 'White', carType: 'Sedan' });
+  const [fleetVehicles, setFleetVehicles] = useState<any[]>([]);
+  const [assignDraft, setAssignDraft] = useState<Record<string, string>>({});
+  const [kycPreview, setKycPreview] = useState<{ name: string; url: string } | null>(null);
+  const [verifyDriverId, setVerifyDriverId] = useState<string | null>(null);
+  const [showUserModal, setShowUserModal] = useState(false);
+  const [showAllBookingsLog, setShowAllBookingsLog] = useState(false);
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [usrForm, setUsrForm] = useState({ fullName: '', mobileNumber: '', email: '', password: '', dateOfBirth: '1996-04-12', preferredPickup: '', preferredDrop: '', preferredTime: '', preferredDropTime: '', preferredCarType: 'Sedan' });
+  const [usrErr, setUsrErr] = useState('');
+  const [mapFilterTab, setMapFilterTab] = useState<'ALL' | 'LIVE' | 'IDLE'>('ALL');
+  const [mapVehicleType, setMapVehicleType] = useState<string>('');
+  const [driverDetailTab, setDriverDetailTab] = useState<'OVERVIEW' | 'RIDES' | 'BOOKINGS'>('OVERVIEW');
+  const [fixedRoutes, setFixedRoutes] = useState<any[]>([]);
+  const [frForm, setFrForm] = useState({ driverId: '', routeName: '', originName: '', destinationName: '', departureTime: '09:00 AM', stopsText: '' });
+  const [frStops, setFrStops] = useState<string[]>([]);
+  const [frPendingMembers, setFrPendingMembers] = useState<Array<{ customerId: string; stopName: string; seatNumber: string }>>([]);
+  const [frMemberPick, setFrMemberPick] = useState({ customerId: '', stopName: '', seatNumber: '1A' });
+  const [memberDraft, setMemberDraft] = useState<Record<string, { customerId: string; stopId: string; seatNumber: string }>>({});
+  const [selectedDriverId, setSelectedDriverId] = useState<string | null>(null);
+  const [rsDriverId, setRsDriverId] = useState<string>('');
+
+  // Filters
+  const [searchQ, setSearchQ] = useState('');
+  const [stateFilter, setStateFilter] = useState('');
+  const [vehicleFilter, setVehicleFilter] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const startDateRef = useRef<HTMLInputElement>(null);
+  const endDateRef = useRef<HTMLInputElement>(null);
+  const [drvSearch, setDrvSearch] = useState('');
+  const [usrSearch, setUsrSearch] = useState('');
+  const [seatFare, setSeatFare] = useState<number>(() => Number(localStorage.getItem('fp_seat_fare') || '250'));
+  const [platformCfg, setPlatformCfg] = useState<{
+    radiusKm: number;
+    seatExpirySec: number;
+    pricing: Array<{ type: string; baseFare: number; perKm: number; minFare: number; waitMin: number; commission: number; cancelFee: number }>;
+  }>(() => {
+    const defaults = {
+      radiusKm: 2.0,
+      seatExpirySec: 180,
+      pricing: [
+        { type: 'BIKE', baseFare: 20, perKm: 7, minFare: 20, waitMin: 1, commission: 15, cancelFee: 10 },
+        { type: 'AUTO', baseFare: 25, perKm: 10, minFare: 25, waitMin: 1.5, commission: 15, cancelFee: 15 },
+        { type: 'MINI', baseFare: 30, perKm: 12, minFare: 35, waitMin: 2, commission: 15, cancelFee: 15 },
+        { type: 'HATCHBACK', baseFare: 25, perKm: 10, minFare: 30, waitMin: 2, commission: 15, cancelFee: 15 },
+        { type: 'SEDAN', baseFare: 35, perKm: 12, minFare: 40, waitMin: 2.5, commission: 15, cancelFee: 20 },
+        { type: 'SUV', baseFare: 50, perKm: 15, minFare: 60, waitMin: 3, commission: 15, cancelFee: 20 },
+        { type: 'MPV', baseFare: 55, perKm: 16, minFare: 60, waitMin: 3, commission: 15, cancelFee: 20 },
+        { type: 'VAN', baseFare: 70, perKm: 18, minFare: 70, waitMin: 3.5, commission: 12, cancelFee: 20 },
+      ],
+    };
+    try {
+      const saved = JSON.parse(localStorage.getItem('fp_platform_settings') || 'null');
+      return saved && Array.isArray(saved.pricing) ? saved : defaults;
+    } catch {
+      return defaults;
+    }
+  });
+  const [settingsMsg, setSettingsMsg] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Register Driver Modal
+  const [showRegModal, setShowRegModal] = useState(false);
+  const [regForm, setRegForm] = useState({
+    fullName: '',
+    mobileNumber: '',
+    email: '',
+    password: '',
+    dateOfBirth: '',
+    homeAddress: '',
+    officeAddress: '',
+    carType: 'Sedan',
+    regNo: '',
+    model: '',
+    colour: '',
+  });
+  const [regErr, setRegErr] = useState('');
+
+  const loadAll = async () => {
+    try {
+      const qs = new URLSearchParams();
+      if (startDate) qs.set('startDate', `${startDate}T00:00:00.000Z`);
+      if (endDate) qs.set('endDate', `${endDate}T23:59:59.999Z`);
+      const [dRes, rRes, oRes, frRes, srRes, vRes, rrRes] = await Promise.all([
+        adminApi.get('/drivers'),
+        adminApi.get(`/rides/history${qs.toString() ? `?${qs.toString()}` : ''}`),
+        adminApi.get('/admin/overview'),
+        adminApi.get('/admin/fixed-routes'),
+        adminApi.get('/scheduled-rides').catch(() => ({ data: { data: [] } })),
+        adminApi.get('/admin/vehicles').catch(() => ({ data: { data: [] } })),
+        adminApi.get('/customer/reschedule-requests').catch(() => ({ data: { data: [] } })),
+      ]);
+      const dList = [...(dRes.data?.data || [])];
+      const rList = rRes.data?.data || [];
+      const latestRideByDriver: Record<string, number> = {};
+      rList.forEach((r: any) => {
+        const ts = r.startTime ? new Date(r.startTime).getTime() : 0;
+        if (r.driverId && ts > (latestRideByDriver[r.driverId] || 0)) {
+          latestRideByDriver[r.driverId] = ts;
+        }
+      });
+      dList.sort((a: any, b: any) => {
+        const aLive = a.rideStatus === 'RIDE_STARTED' ? 1 : 0;
+        const bLive = b.rideStatus === 'RIDE_STARTED' ? 1 : 0;
+        if (aLive !== bLive) return bLive - aLive;
+        const aTs = Math.max(latestRideByDriver[a.id] || 0, a.capturedAt ? new Date(a.capturedAt).getTime() : 0);
+        const bTs = Math.max(latestRideByDriver[b.id] || 0, b.capturedAt ? new Date(b.capturedAt).getTime() : 0);
+        return bTs - aTs;
+      });
+      setDrivers(dList);
+      setRides(rList);
+      setCustomers(oRes.data?.data?.customers || []);
+      setBookings(oRes.data?.data?.bookings || []);
+      setSwitches(oRes.data?.data?.switchRequests || []);
+      setComplaints(oRes.data?.data?.complaints || []);
+      setScheduledRides(srRes.data?.data || []);
+      setReschedReqs(rrRes.data?.data || []);
+      setFleetVehicles(vRes.data?.data || []);
+      setFixedRoutes(frRes.data?.data || []);
+      setSelectedDriverId((prev) => {
+        if (prev && dList.some((d: any) => d.id === prev)) return prev;
+        const activeDrv = dList.find((d: any) => d.rideStatus === 'RIDE_STARTED');
+        if (activeDrv) return activeDrv.id;
+        if (rList.length > 0 && rList[0].driverId) return rList[0].driverId;
+        const gpsDrv = dList.find((d: any) => d.latitude != null && d.longitude != null);
+        return gpsDrv ? gpsDrv.id : dList[0]?.id || null;
+      });
+    } catch (err: any) {
+      if (err?.response?.status === 401 || err?.response?.status === 403) {
+        handleLogout();
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!token) return;
+    loadAll();
+    const s = io('/', { auth: { token } });
+    s.on('connect', () => setSocketLive(true));
+    s.on('disconnect', () => setSocketLive(false));
+    s.on('driver:ride:started', loadAll);
+    s.on('driver:ride:ended', loadAll);
+    s.on('admin:location:updated', (p: any) => {
+      setDrivers((prev) =>
+        prev.map((d) => (d.id === p.driverId ? { ...d, latitude: p.latitude, longitude: p.longitude, capturedAt: p.capturedAt } : d))
+      );
+    });
+    return () => {
+      s.disconnect();
+    };
+  }, [token]);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginErr('');
+    try {
+      const res = await adminApi.post('/auth/login', { mobileNumber: mobile.trim(), password, role: 'ADMIN' });
+      const tok = res.data?.data?.token;
+      localStorage.setItem('fp_admin_token', tok);
+      setToken(tok);
+    } catch (err: any) {
+      setLoginErr(err?.response?.data?.message || 'Invalid admin credentials');
+    }
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('fp_admin_token');
+    localStorage.removeItem('fp_admin_view');
+    setToken('');
+  };
+
+  const switchNav = (key: NavKey) => {
+    setActiveNav(key);
+    localStorage.setItem('fp_admin_view', key);
+    setSidebarOpen(false);
+  };
+
+  const filteredRides = useMemo(() => {
+    const terms = searchQ.toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
+    return rides.filter((r) => {
+      if (stateFilter && r.status !== stateFilter) return false;
+      if (vehicleFilter && r.vehicleRegistration !== vehicleFilter) return false;
+      if (terms.length > 0) {
+        const hay = [r.driverName, r.mobileNumber, r.vehicleRegistration, r.vehicleModel, r.id, r.pickupAddress, r.destinationAddress, r.homeAddress, r.officeAddress]
+          .join(' ')
+          .toLowerCase();
+        if (!terms.some((t) => hay.includes(t))) return false;
+      }
+      return true;
+    });
+  }, [rides, searchQ, stateFilter, vehicleFilter]);
+
+  const toggleDriverStatus = async (id: string, nextStatus: 'ACTIVE' | 'SUSPENDED') => {
+    await adminApi.patch(`/admin/drivers/${id}/status`, { accountStatus: nextStatus });
+    toast(`Driver marked ${nextStatus}`);
+    loadAll();
+  };
+
+  const resolveSwitch = async (id: string, decision: 'APPROVED' | 'REJECTED') => {
+    await adminApi.patch(`/rides/seat-switch/${id}`, { decision });
+    toast(`Seat switch ${decision.toLowerCase()}`);
+    loadAll();
+  };
+
+  const handleCreateFixedRoute = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const driverId = frForm.driverId || drivers[0]?.id;
+    if (!driverId || !frForm.routeName.trim() || !frForm.originName.trim() || !frForm.destinationName.trim()) return;
+    const middleStops = [
+      ...frStops.map((x) => x.trim()).filter(Boolean),
+      ...frForm.stopsText.split(',').map((x) => x.trim()).filter(Boolean),
+    ];
+    const res = await adminApi.post('/admin/fixed-routes', {
+      driverId,
+      routeName: frForm.routeName.trim(),
+      originName: frForm.originName.trim(),
+      destinationName: frForm.destinationName.trim(),
+      departureTime: frForm.departureTime.trim() || undefined,
+      stops: middleStops,
+    });
+    const created = res.data?.data;
+    if (created?.id && frPendingMembers.length > 0) {
+      const createdStops: any[] = created.stops || [];
+      for (const m of frPendingMembers) {
+        const matched = createdStops.find((st) => st.stopName === m.stopName) || createdStops[0];
+        if (matched?.id) {
+          await adminApi.post(`/admin/fixed-routes/${created.id}/members`, {
+            customerId: m.customerId,
+            stopId: matched.id,
+            seatNumber: m.seatNumber,
+          }).catch(() => {});
+        }
+      }
+    }
+    setFrForm({ driverId: '', routeName: '', originName: '', destinationName: '', departureTime: '09:00 AM', stopsText: '' });
+    setFrStops([]);
+    setFrPendingMembers([]);
+    loadAll();
+  };
+
+  const handleAddStopMember = async (route: any) => {
+    const draft = memberDraft[route.id] || {};
+    const customerId = draft.customerId || customers[0]?.id;
+    const stopId = draft.stopId || route.stops?.[0]?.id;
+    const seatNumber = draft.seatNumber || '1A';
+    if (!customerId || !stopId) return;
+    await adminApi.post(`/admin/fixed-routes/${route.id}/members`, { customerId, stopId, seatNumber });
+    loadAll();
+  };
+
+  const handleRemoveStopMember = async (memberId: string) => {
+    await adminApi.delete(`/admin/fixed-routes/members/${memberId}`);
+    loadAll();
+  };
+
+  const handleCreateSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const driverId = schedForm.driverId || drivers[0]?.id;
+    if (!driverId || !schedForm.pickupAddress.trim() || !schedForm.destinationAddress.trim() || !schedForm.scheduledAt) return;
+    await adminApi.post('/scheduled-rides', {
+      driverId,
+      pickupAddress: schedForm.pickupAddress.trim(),
+      destinationAddress: schedForm.destinationAddress.trim(),
+      stops: schedForm.stopsText.split(',').map((x) => x.trim()).filter(Boolean),
+      scheduledAt: schedForm.scheduledAt,
+      notes: schedForm.notes.trim() || undefined,
+    });
+    setSchedForm({ driverId: '', pickupAddress: '', destinationAddress: '', stopsText: '', scheduledAt: '', notes: '' });
+    loadAll();
+  };
+
+  const downloadCsv = () => {
+    const headers = ['Ride ID', 'Driver', 'Mobile', 'Vehicle', 'Car Type', 'Date', 'Start', 'End', 'From', 'To', 'State'];
+    const rows = filteredRides.map((r) => [
+      r.id, r.driverName, r.mobileNumber || '', r.vehicleRegistration || '', r.carType || 'Sedan',
+      fmtDate(r.startTime), fmtTime(r.startTime), fmtTime(r.endTime), r.pickupAddress || '', r.destinationAddress || '', r.status,
+    ]);
+    const csv = [headers, ...rows].map((row) => row.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = 'fleetpulse-rides.csv';
+    a.click();
+  };
+
+  const handleRegisterDriver = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRegErr('');
+    if (!regForm.fullName.trim() || !regForm.mobileNumber.trim() || regForm.password.length < 6) {
+      setRegErr('Full name, mobile number, and password (6+ chars) are required.');
+      return;
+    }
+    try {
+      const payload: any = {
+        fullName: regForm.fullName.trim(),
+        mobileNumber: regForm.mobileNumber.trim(),
+        password: regForm.password,
+      };
+      if (regForm.dateOfBirth) payload.dateOfBirth = regForm.dateOfBirth;
+      if (regForm.email.trim()) payload.email = regForm.email.trim();
+      if (regForm.homeAddress.trim()) payload.homeAddress = regForm.homeAddress.trim();
+      if (regForm.officeAddress.trim()) payload.officeAddress = regForm.officeAddress.trim();
+      if (regForm.regNo.trim() && regForm.model.trim() && regForm.colour.trim()) {
+        payload.vehicle = {
+          registrationNumber: regForm.regNo.trim(),
+          model: regForm.model.trim(),
+          colour: regForm.colour.trim(),
+          carType: regForm.carType,
+          totalSeats: regForm.carType === 'SUV' || regForm.carType === '7 Seater' ? 6 : 4,
+        };
+      }
+      await adminApi.post('/drivers', payload);
+      setShowRegModal(false);
+      loadAll();
+    } catch (err: any) {
+      setRegErr(err?.response?.data?.message || 'Registration failed');
+    }
+  };
+
+  if (!token) {
+    return (
+      <div style={s.loginWrap}>
+        <form onSubmit={handleLogin} style={s.loginCard}>
+          <h2 style={{ margin: '0 0 6px' }}>FleetPulse Admin</h2>
+          <p style={{ margin: '0 0 16px', fontSize: 13, color: '#6b7280' }}>Sign in to open the Operations Console.</p>
+          <label style={s.lbl}>Admin Mobile</label>
+          <input style={s.inp} value={mobile} onChange={(e) => setMobile(e.target.value)} />
+          <label style={{ ...s.lbl, marginTop: 10 }}>Password</label>
+          <input style={s.inp} type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <button type="submit" style={{ ...s.btnDark, width: '100%', marginTop: 14 }}>Sign In &amp; Open Console</button>
+          {loginErr ? <div style={{ color: '#dc2626', fontSize: 12, marginTop: 8 }}>{loginErr}</div> : null}
+        </form>
+      </div>
+    );
+  }
+
+  const selectedDriver = drivers.find((d) => d.id === selectedDriverId);
+  const activeTitle = NAV_ITEMS.find((n) => n.key === activeNav)?.label || 'Operations Console';
+
+  return (
+    <div style={s.shell}>
+      <header className="fp-admin-header">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button type="button" onClick={() => setSidebarOpen((v) => !v)} style={s.menuBtn} aria-label="Toggle sidebar">
+            {sidebarOpen ? <X size={16} /> : <Menu size={16} />}
+          </button>
+          <span style={{ fontWeight: 800, fontSize: 17 }}>FleetPulse</span>
+          <span className="fp-admin-title-sep" style={{ color: '#a1a1aa', fontSize: 13, borderLeft: '1px solid #3f3f46', paddingLeft: 12 }}>{activeTitle}</span>
+        </div>
+        <div className="fp-admin-header-actions">
+          <ThemeToggle />
+          <span style={{ ...s.pill, background: socketLive ? '#16a34a' : '#dc2626' }}>
+            {socketLive ? 'LIVE' : 'OFFLINE'}
+          </span>
+          <button type="button" onClick={() => setShowRegModal(true)} title="Register Driver" aria-label="Register Driver" style={{ ...s.btnGreen }}>
+            <Plus size={15} />
+            <span className="fp-btn-label">Register Driver</span>
+          </button>
+          <button type="button" onClick={handleLogout} title="Sign Out" aria-label="Sign Out" style={{ ...s.btnOutlineDark, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <LogOut size={15} />
+            <span className="fp-btn-label">Sign Out</span>
+          </button>
+        </div>
+      </header>
+
+      <div style={s.workspace}>
+        <div className={`fp-admin-backdrop ${sidebarOpen ? 'open' : ''}`} onClick={() => setSidebarOpen(false)} />
+        <aside className={`fp-admin-sidebar ${sidebarOpen ? 'open' : ''}`}>
+          <nav style={s.sbNav}>
+            {NAV_ITEMS.map(({ key, label, icon: Icon }) => {
+              const active = activeNav === key;
+              return (
+                <button key={key} type="button" onClick={() => { switchNav(key); setSidebarOpen(false); }} style={{ ...s.sbItem, ...(active ? s.sbItemActive : {}) }}>
+                  <Icon size={17} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
+
+        <main style={s.main}>
+          {activeNav === 'explorer' && (
+            <div className="fp-admin-page" style={s.page}>
+              <div style={s.filterTop}>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                  <div style={{ position: 'relative' }}>
+                    <label className="fp-btn-label" style={s.lbl}>Start Date</label>
+                    <div className="fp-date-input">
+                      <DateInputDMY style={s.inp} value={startDate} onChange={setStartDate} />
+                    </div>
+                    <input ref={startDateRef} type="date" style={{ position: 'absolute', width: 1, height: 1, opacity: 0, pointerEvents: 'none' }} value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+                    <button
+                      type="button"
+                      className="fp-date-icon-btn"
+                      title={startDate ? `Start: ${startDate}` : 'Start Date'}
+                      aria-label="Start Date"
+                      style={startDate ? { borderColor: '#10b981', background: '#ecfdf5', color: '#065f46' } : undefined}
+                      onClick={() => {
+                        try { (startDateRef.current as any)?.showPicker?.(); } catch {}
+                        startDateRef.current?.focus();
+                      }}
+                    >
+                      <Calendar size={16} />
+                    </button>
+                  </div>
+                  <div style={{ position: 'relative' }}>
+                    <label className="fp-btn-label" style={s.lbl}>End Date</label>
+                    <div className="fp-date-input">
+                      <DateInputDMY style={s.inp} value={endDate} onChange={setEndDate} />
+                    </div>
+                    <input ref={endDateRef} type="date" style={{ position: 'absolute', width: 1, height: 1, opacity: 0, pointerEvents: 'none' }} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+                    <button
+                      type="button"
+                      className="fp-date-icon-btn"
+                      title={endDate ? `End: ${endDate}` : 'End Date'}
+                      aria-label="End Date"
+                      style={endDate ? { borderColor: '#10b981', background: '#ecfdf5', color: '#065f46' } : undefined}
+                      onClick={() => {
+                        try { (endDateRef.current as any)?.showPicker?.(); } catch {}
+                        endDateRef.current?.focus();
+                      }}
+                    >
+                      <Calendar size={16} />
+                    </button>
+                  </div>
+                  <button type="button" onClick={loadAll} title="Submit" aria-label="Submit" style={{ ...s.btnDark, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0 12px' }}>
+                    <Check size={15} />
+                    <span className="fp-btn-label">Submit</span>
+                  </button>
+                  <button type="button" onClick={() => { setStartDate(''); setEndDate(''); setSearchQ(''); setStateFilter(''); setVehicleFilter(''); loadAll(); }} title="Reset" aria-label="Reset" style={{ ...s.btnLight, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0 12px' }}>
+                    <RotateCcw size={15} />
+                    <span className="fp-btn-label">Reset</span>
+                  </button>
+                  <button type="button" onClick={downloadCsv} title={`Download CSV (${filteredRides.length})`} aria-label="Download CSV" style={{ ...s.btnLight, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0 12px' }}>
+                    <Download size={15} />
+                    <span className="fp-btn-label">Download CSV ({filteredRides.length})</span>
+                  </button>
+                </div>
+              </div>
+
+              <div style={s.searchPanel}>
+                <div style={{ flex: 2, minWidth: 'min(100%, 220px)' }}><label style={s.lbl}>Search</label><input style={s.inp} value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder="Driver, Mobile, Vehicle, Ride ID, Address" /></div>
+                <div style={{ flex: 1, minWidth: 'min(100%, 140px)' }}><label style={s.lbl}>State</label><select style={s.inp} value={stateFilter} onChange={(e) => setStateFilter(e.target.value)}><option value="">All</option><option value="RIDE_STARTED">Active</option><option value="RIDE_ENDED">Completed</option></select></div>
+                <div style={{ flex: 1, minWidth: 'min(100%, 140px)' }}><label style={s.lbl}>Vehicle</label><select style={s.inp} value={vehicleFilter} onChange={(e) => setVehicleFilter(e.target.value)}><option value="">All vehicles</option>{Array.from(new Set(rides.map((r) => r.vehicleRegistration).filter(Boolean))).map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
+              </div>
+
+              <div className="fp-desktop-table" style={s.tableWrap}>
+                <table style={s.table}>
+                  <thead>
+                    <tr>
+                      <th style={s.th}>Driver</th>
+                      <th style={s.th}>Date &amp; Time</th>
+                      <th style={s.th}>Vehicle &amp; Seats</th>
+                      <th style={s.th}>Ride ID</th>
+                      <th style={s.th}>From</th>
+                      <th style={s.th}>To</th>
+                      <th style={s.th}>State</th>
+                      <th style={s.th}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredRides.map((r) => {
+                      const totalS = Number(r.totalSeats || 4);
+                      const occ = Array.isArray(r.occupiedSeats) ? r.occupiedSeats : [];
+                      return (
+                        <tr key={r.id}>
+                          <td style={s.td}><strong style={{ whiteSpace: 'nowrap' }}>{r.driverName}</strong><div style={s.muted}>{r.mobileNumber}</div></td>
+                          <td style={s.td}><strong style={{ whiteSpace: 'nowrap' }}>{fmtDate(r.startTime)}</strong><div style={s.muted}>{fmtTime(r.startTime)} – {r.endTime ? fmtTime(r.endTime) : 'Live'}</div></td>
+                          <td style={s.td}><strong style={{ whiteSpace: 'nowrap' }}>{r.vehicleRegistration || '—'}</strong><div style={s.muted}>{r.vehicleModel} • {r.carType || 'Sedan'} ({Math.max(0, totalS - occ.length)}/{totalS} free)</div></td>
+                          <td style={s.td}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+                              <span style={{ fontFamily: 'monospace', fontSize: 12 }}>{String(r.id).slice(0, 8)}…</span>
+                              <button type="button" style={s.copyBtn} onClick={() => { navigator.clipboard?.writeText(r.id); setCopiedId(r.id); setTimeout(() => setCopiedId(null), 1200); }}>
+                                {copiedId === r.id ? 'Copied' : 'Copy'}
+                              </button>
+                            </div>
+                          </td>
+                          <td style={{ ...s.td, minWidth: 150, maxWidth: 230, lineHeight: 1.4 }}>{r.pickupAddress || 'Current GPS'}</td>
+                          <td style={{ ...s.td, minWidth: 150, maxWidth: 230, lineHeight: 1.4 }}>{r.destinationAddress || '—'}</td>
+                          <td style={{ ...s.td, whiteSpace: 'nowrap' }}><span style={{ ...s.badge, background: r.status === 'RIDE_STARTED' ? '#dcfce7' : '#e0f2fe', color: r.status === 'RIDE_STARTED' ? '#15803d' : '#0369a1' }}>{r.status === 'RIDE_STARTED' ? 'Active' : 'Completed'}</span></td>
+                          <td style={{ ...s.td, whiteSpace: 'nowrap' }}><button type="button" style={s.btnLightSm} onClick={() => { setSelectedDriverId(r.driverId); switchNav('map'); }}>Live Map</button></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="fp-mobile-cards">
+                {filteredRides.map((r) => {
+                  const totalS = Number(r.totalSeats || 4);
+                  const occ = Array.isArray(r.occupiedSeats) ? r.occupiedSeats : [];
+                  return (
+                    <div key={r.id} style={s.panelBox}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 8 }}>
+                        <div>
+                          <strong style={{ fontSize: 15 }}>{r.driverName}</strong>
+                          <div style={s.muted}>{r.mobileNumber}</div>
+                        </div>
+                        <span style={{ ...s.badge, background: r.status === 'RIDE_STARTED' ? '#dcfce7' : '#e0f2fe', color: r.status === 'RIDE_STARTED' ? '#15803d' : '#0369a1' }}>
+                          {r.status === 'RIDE_STARTED' ? 'Active' : 'Completed'}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 12, marginBottom: 8, padding: '8px 10px', background: '#f8fafc', borderRadius: 8 }}>
+                        <div>
+                          <div style={s.lbl}>Date &amp; Time</div>
+                          <strong>{fmtDate(r.startTime)}</strong>
+                          <div style={s.muted}>{fmtTime(r.startTime)} – {r.endTime ? fmtTime(r.endTime) : 'Live'}</div>
+                        </div>
+                        <div>
+                          <div style={s.lbl}>Vehicle &amp; Seats</div>
+                          <strong>{r.vehicleRegistration || '—'}</strong>
+                          <div style={s.muted}>{r.vehicleModel} • {r.carType || 'Sedan'} ({Math.max(0, totalS - occ.length)}/{totalS} free)</div>
+                        </div>
+                      </div>
+
+                      <div style={{ fontSize: 12, marginBottom: 8 }}>
+                        <div><strong>From:</strong> {r.pickupAddress || 'Current GPS'}</div>
+                        <div style={{ marginTop: 2 }}><strong>To:</strong> {r.destinationAddress || '—'}</div>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 8, borderTop: '1px solid #f1f5f9' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontFamily: 'monospace', fontSize: 12, color: '#52525b' }}>{String(r.id).slice(0, 8)}…</span>
+                          <button type="button" style={s.copyBtn} onClick={() => { navigator.clipboard?.writeText(r.id); setCopiedId(r.id); setTimeout(() => setCopiedId(null), 1200); }}>
+                            {copiedId === r.id ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+                        <button type="button" style={s.btnLightSm} onClick={() => { setSelectedDriverId(r.driverId); switchNav('map'); }}>Live Map</button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {activeNav === 'dashboard' && (() => {
+            const todayKey = new Date().toISOString().slice(0, 10);
+            const onlineDrvCount = drivers.filter((d) => d.internetConnected || d.rideStatus === 'RIDE_STARTED' || d.latitude != null).length;
+            const totalVehCount = drivers.filter((d) => d.vehicleRegistration).length;
+            const activeVehCount = drivers.filter((d) => d.vehicleRegistration && (d.rideStatus === 'RIDE_STARTED' || d.internetConnected)).length;
+            const activeRidesCount = rides.filter((r) => r.status === 'RIDE_STARTED').length;
+            const completedRidesCount = rides.filter((r) => r.status === 'RIDE_ENDED').length;
+            const cancelledBookingsCount = bookings.filter((b) => b.status === 'NOT_COMING').length;
+            const paidBookings = bookings.filter((b) => b.status !== 'NOT_COMING');
+            const totalRevenue = paidBookings.reduce((acc, b) => acc + Number(b.fareAmount || seatFare), 0);
+            const todayRevenue = paidBookings
+              .filter((b) => String(b.createdAt || '').slice(0, 10) === todayKey)
+              .reduce((acc, b) => acc + Number(b.fareAmount || seatFare), 0);
+            const pendingApprovals = switches.filter((sw) => sw.status === 'PENDING').length + complaints.filter((c) => c.status !== 'RESOLVED').length;
+
+            const days7 = Array.from({ length: 7 }).map((_, idx) => {
+              const dt = new Date();
+              dt.setDate(dt.getDate() - (6 - idx));
+              const key = dt.toISOString().slice(0, 10);
+              const dayBookings = bookings.filter((b) => String(b.createdAt || '').slice(0, 10) === key && b.status !== 'NOT_COMING');
+              const dayRev = dayBookings.reduce((acc, b) => acc + Number(b.fareAmount || seatFare), 0);
+              return {
+                key,
+                label: dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
+                count: dayBookings.length,
+                rev: dayRev,
+              };
+            });
+            const maxDayCount = Math.max(1, ...days7.map((d) => d.count));
+
+            return (
+              <div className="fp-admin-page" style={s.page}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>Platform Overview</h2>
+                  <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>Real-time operational health, fleet utilization, and revenue.</p>
+                </div>
+
+                <div className="fp-kpi-grid" style={s.kpiGrid}>
+                  {[
+                    ['Total Users', customers.length, '#0f172a'],
+                    ['Total Drivers', drivers.length, '#0f172a'],
+                    ['Online Drivers', onlineDrvCount, '#16a34a'],
+                    ['Active Vehicles', `${activeVehCount} / ${totalVehCount}`, '#0284c7'],
+                    ['Active Rides', activeRidesCount, '#16a34a'],
+                    ["Today's Revenue", `₹${todayRevenue.toFixed(2)}`, '#16a34a'],
+                    ['Completed Rides', completedRidesCount, '#0f172a'],
+                    ['Cancelled Rides', cancelledBookingsCount, '#dc2626'],
+                    ['Total Revenue', `₹${totalRevenue.toFixed(2)}`, '#16a34a'],
+                    ['Pending Approvals', pendingApprovals, '#d97706'],
+                  ].map(([l, v, col]) => (
+                    <div key={String(l)} style={s.kpiCard}>
+                      <div style={s.lbl}>{l}</div>
+                      <div style={{ fontSize: 24, fontWeight: 800, marginTop: 6, color: String(col) }}>{v}</div>
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 16 }}>
+                  <div style={{ ...s.panelBox, display: 'flex', flexDirection: 'column' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+                      <h3 style={{ margin: 0, fontSize: 15 }}>7-Day Revenue &amp; Bookings</h3>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: '#10b981' }}>
+                        {days7.reduce((a, d) => a + d.count, 0)} bookings · ₹{days7.reduce((a, d) => a + d.rev, 0).toFixed(0)}
+                      </span>
+                    </div>
+                    <div style={{ flex: 1, minHeight: 210, display: 'flex', alignItems: 'flex-end', gap: 10, paddingTop: 8 }}>
+                      {days7.map((d) => {
+                        const pct = d.count === 0 ? 0 : Math.max(14, Math.round((d.count / maxDayCount) * 100));
+                        return (
+                          <div key={d.key} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, height: '100%', justifyContent: 'flex-end' }}>
+                            <span style={{ fontSize: 11, fontWeight: 700, color: d.rev > 0 ? '#10b981' : '#64748b' }}>
+                              ₹{d.rev.toFixed(0)}
+                            </span>
+                            <span style={{ fontSize: 10, color: '#94a3b8' }}>{d.count} bk</span>
+                            <div style={{ width: '100%', maxWidth: 36, flex: 1, minHeight: 90, display: 'flex', alignItems: 'flex-end', borderBottom: '1px solid rgba(148,163,184,0.25)' }}>
+                              <div
+                                title={`${d.label}: ${d.count} bookings (₹${d.rev.toFixed(2)})`}
+                                style={{
+                                  width: '100%',
+                                  height: d.count === 0 ? 3 : `${pct}%`,
+                                  background: d.count === 0 ? 'rgba(148,163,184,0.35)' : 'linear-gradient(180deg, #10b981 0%, #059669 100%)',
+                                  borderRadius: d.count === 0 ? 2 : '6px 6px 0 0',
+                                  transition: 'height 0.25s ease',
+                                }}
+                              />
+                            </div>
+                            <span style={{ fontSize: 11, color: '#94a3b8', whiteSpace: 'nowrap', marginTop: 2 }}>{d.label}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div style={s.panelBox}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 8 }}>
+                      <h3 style={{ margin: 0, fontSize: 15 }}>Recent Seat Bookings</h3>
+                      {bookings.length > 0 && (
+                        <button type="button" style={s.btnLightSm} onClick={() => setShowAllBookingsLog(true)}>
+                          View All ({bookings.length})
+                        </button>
+                      )}
+                    </div>
+                    {bookings.length === 0 ? (
+                      <div style={s.muted}>No seat bookings recorded yet.</div>
+                    ) : (
+                      bookings.slice(0, 4).map((b) => (
+                        <div key={b.id} style={{ padding: '10px 0', borderBottom: '1px solid #f1f5f9', fontSize: 13 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                            <strong style={{ fontFamily: 'monospace', fontSize: 12 }}>BK-{String(b.id).slice(0, 8).toUpperCase()}</strong>
+                            <span style={{ ...s.badge, background: b.status === 'NOT_COMING' ? '#fee2e2' : b.status === 'DELAYED' ? '#fef3c7' : '#dcfce7', color: b.status === 'NOT_COMING' ? '#b91c1c' : b.status === 'DELAYED' ? '#92400e' : '#15803d' }}>
+                              {b.status}
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+                            <span style={{ color: '#334155' }}>{b.customerName} · Seat {b.seatNumber}</span>
+                            <strong style={{ color: '#0f172a' }}>₹{b.status === 'NOT_COMING' ? '0.00' : Number(b.fareAmount || seatFare).toFixed(2)}</strong>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {activeNav === 'map' && (() => {
+            const liveDrivers = drivers.filter((d) => d.rideStatus === 'RIDE_STARTED');
+            const gpsDrivers = drivers.filter((d) => d.latitude != null && d.longitude != null);
+            const idleDrivers = drivers.filter((d) => d.rideStatus !== 'RIDE_STARTED');
+            const statusFiltered = mapFilterTab === 'LIVE' ? liveDrivers : mapFilterTab === 'IDLE' ? idleDrivers : drivers;
+            const visibleDrivers = mapVehicleType ? statusFiltered.filter((d) => (d.carType || 'Sedan') === mapVehicleType) : statusFiltered;
+            const carTypes = Array.from(new Set(['Sedan', 'SUV', 'Hatchback', '7 Seater', ...drivers.map((d) => d.carType).filter(Boolean)]));
+            const drvRides = selectedDriver ? rides.filter((r) => r.driverId === selectedDriver.id) : [];
+            const drvBookings = selectedDriver ? bookings.filter((b) => b.driverId === selectedDriver.id) : [];
+            return (
+              <div className="fp-admin-page" style={s.page}>
+                <div className="fp-kpi-grid" style={s.kpiGrid}>
+                  <div style={s.kpiCard}><div style={s.lbl}>Total Fleet</div><div style={{ fontSize: 22, fontWeight: 800 }}>{drivers.length}</div></div>
+                  <div style={s.kpiCard}><div style={s.lbl}>On Live Ride</div><div style={{ fontSize: 22, fontWeight: 800, color: '#16a34a' }}>{liveDrivers.length}</div></div>
+                  <div style={s.kpiCard}><div style={s.lbl}>GPS Active</div><div style={{ fontSize: 22, fontWeight: 800, color: '#0369a1' }}>{gpsDrivers.length}</div></div>
+                  <div style={s.kpiCard}><div style={s.lbl}>Idle</div><div style={{ fontSize: 22, fontWeight: 800, color: '#64748b' }}>{idleDrivers.length}</div></div>
+                </div>
+
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {([
+                    { id: 'ALL' as const, label: `All (${drivers.length})` },
+                    { id: 'LIVE' as const, label: `On Ride (${liveDrivers.length})` },
+                    { id: 'IDLE' as const, label: `Idle (${idleDrivers.length})` },
+                  ]).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setMapFilterTab(t.id)}
+                      style={mapFilterTab === t.id ? s.btnDark : s.btnLight}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                  <select
+                    style={{ ...s.inp, width: 170 }}
+                    value={mapVehicleType}
+                    onChange={(e) => setMapVehicleType(e.target.value)}
+                    aria-label="Filter by vehicle type"
+                  >
+                    <option value="">All Vehicle Types</option>
+                    {carTypes.map((ct) => (
+                      <option key={ct} value={ct}>{ct}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+                  <div style={{ flex: 1, minWidth: 'min(100%, 240px)', maxWidth: 340, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {visibleDrivers.map((d) => {
+                      const occCnt = Array.isArray(d.occupiedSeats) ? d.occupiedSeats.length : 0;
+                      const totSeats = Number(d.totalSeats || 4);
+                      return (
+                        <div key={d.id} onClick={() => setSelectedDriverId(d.id)} style={{ ...s.panelBox, cursor: 'pointer', borderColor: selectedDriverId === d.id ? '#111' : '#e5e7eb' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                            <strong>{d.fullName}</strong>
+                            <span style={{ ...s.badge, background: d.rideStatus === 'RIDE_STARTED' ? '#dcfce7' : '#f1f5f9', color: d.rideStatus === 'RIDE_STARTED' ? '#15803d' : '#475569' }}>
+                              {d.rideStatus === 'RIDE_STARTED' ? 'Live' : 'Idle'}
+                            </span>
+                          </div>
+                          <div style={s.muted}>{d.vehicleRegistration || 'No Vehicle'} • {d.carType || 'Sedan'} • Seats: {occCnt}/{totSeats} filled</div>
+                          <div style={s.muted}>GPS: {d.latitude ? `${d.latitude.toFixed(4)}, ${d.longitude.toFixed(4)}` : 'Waiting...'}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div style={{ flex: 2.5, minWidth: 'min(100%, 300px)', display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <LiveFleetMap drivers={visibleDrivers} selectedDriverId={selectedDriverId} />
+                    {selectedDriver && (
+                      <div style={s.panelBox}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                          <h3 style={{ margin: 0 }}>{selectedDriver.fullName}</h3>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            {([
+                              { id: 'OVERVIEW' as const, label: 'Overview' },
+                              { id: 'RIDES' as const, label: `Recent Rides (${drvRides.length})` },
+                              { id: 'BOOKINGS' as const, label: `Bookings (${drvBookings.length})` },
+                            ]).map((dt) => (
+                              <button
+                                key={dt.id}
+                                type="button"
+                                onClick={() => setDriverDetailTab(dt.id)}
+                                style={{
+                                  ...s.btnLightSm,
+                                  background: driverDetailTab === dt.id ? '#0f172a' : '#fff',
+                                  color: driverDetailTab === dt.id ? '#fff' : '#111',
+                                  borderColor: driverDetailTab === dt.id ? '#0f172a' : '#d4d4d8',
+                                }}
+                              >
+                                {dt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {driverDetailTab === 'OVERVIEW' && (() => {
+                          const occSeats: string[] = Array.isArray(selectedDriver.occupiedSeats) ? selectedDriver.occupiedSeats : [];
+                          const totSeats = Number(selectedDriver.totalSeats || 4);
+                          const inCarNow = selectedDriver.activeRideId
+                            ? bookings.filter((b) => b.rideId === selectedDriver.activeRideId && ['CONFIRMED', 'DELAYED', 'RESCHEDULED'].includes(b.status))
+                            : [];
+                          return (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, fontSize: 13 }}>
+                                <div><div style={s.lbl}>Contact</div><strong>{selectedDriver.mobileNumber}</strong></div>
+                                <div><div style={s.lbl}>Vehicle</div><strong>{selectedDriver.vehicleRegistration || '—'} • {selectedDriver.carType || 'Sedan'}</strong></div>
+                                <div><div style={s.lbl}>Seats Filled</div><strong>{occSeats.length} / {totSeats} filled</strong> <span style={s.muted}>({Math.max(0, totSeats - occSeats.length)} free)</span></div>
+                                <div><div style={s.lbl}>GPS Coordinates</div><strong>{selectedDriver.latitude ? `${selectedDriver.latitude.toFixed(5)}, ${selectedDriver.longitude.toFixed(5)}` : 'Waiting...'}</strong></div>
+                                <div><div style={s.lbl}>KYC Status</div><strong>{selectedDriver.kycStatus || 'PENDING'}</strong></div>
+                                <div><div style={s.lbl}>Home Address</div><span>{selectedDriver.homeAddress || '—'}</span></div>
+                                <div><div style={s.lbl}>Office Address</div><span>{selectedDriver.officeAddress || '—'}</span></div>
+                              </div>
+                              <div style={{ paddingTop: 10, borderTop: '1px solid #f1f5f9' }}>
+                                <div style={{ ...s.lbl, marginBottom: 6 }}>In Car Now ({inCarNow.length})</div>
+                                {inCarNow.length === 0 ? (
+                                  <div style={s.muted}>No passengers currently in the car.</div>
+                                ) : (
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                    {inCarNow.map((p) => (
+                                      <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: '8px 10px', borderRadius: 8, border: '1px solid #e5e7eb', fontSize: 12 }}>
+                                        <span>
+                                          <strong>Seat {p.seatNumber}</strong> • <strong>{p.customerName}</strong> ({p.customerMobile}) — {p.pickupStop} → {p.dropStop}
+                                        </span>
+                                        <span style={s.badge}>{p.status}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })()}
+
+                        {driverDetailTab === 'RIDES' && (
+                          drvRides.length === 0 ? <div style={s.muted}>No rides yet.</div> : drvRides.slice(0, 8).map((r) => (
+                            <div key={r.id} style={{ padding: '8px 0', borderBottom: '1px solid #f1f5f9', fontSize: 13 }}>
+                              <strong>{fmtDate(r.startTime)}</strong> — {r.pickupAddress || 'GPS'} → {r.destinationAddress || '—'}
+                            </div>
+                          ))
+                        )}
+
+                        {driverDetailTab === 'BOOKINGS' && (
+                          drvBookings.length === 0 ? <div style={s.muted}>No passenger bookings yet.</div> : drvBookings.slice(0, 8).map((b) => (
+                            <div key={b.id} style={{ padding: '8px 0', borderBottom: '1px solid #f1f5f9', fontSize: 13, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                              <span><strong>{b.customerName}</strong> • Seat {b.seatNumber} ({b.pickupStop} → {b.dropStop})</span>
+                              <span style={s.badge}>{b.status}</span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {activeNav === 'users' && (
+            <div className="fp-admin-page" style={s.page}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <input style={{ ...s.inp, maxWidth: 320, flex: 1 }} value={usrSearch} onChange={(e) => setUsrSearch(e.target.value)} placeholder="Search customer..." />
+                <button type="button" onClick={() => { setEditingUserId(null); setUsrForm({ fullName: '', mobileNumber: '', email: '', password: '', dateOfBirth: '1996-04-12', preferredPickup: '', preferredDrop: '', preferredTime: '', preferredDropTime: '', preferredCarType: 'Sedan' }); setUsrErr(''); setShowUserModal(true); }} style={{ ...s.btnGreen, padding: '8px 14px', fontSize: 13 }}>
+                  <Plus size={15} /> Create User
+                </button>
+              </div>
+              <div className="fp-desktop-table" style={s.tableWrap}>
+                <table style={s.table}>
+                  <thead><tr><th style={s.th}>Full Name</th><th style={s.th}>Mobile Number</th><th style={s.th}>Email</th><th style={s.th}>Date of Birth</th><th style={s.th}>Preferred Pickup</th><th style={s.th}>Preferred Drop</th><th style={s.th}>Preferred Car Type</th><th style={s.th}>Bookings</th><th style={s.th}>Action</th></tr></thead>
+                  <tbody>
+                    {customers.filter((c) => !usrSearch || (c.fullName + c.mobileNumber + (c.email || '')).toLowerCase().includes(usrSearch.toLowerCase())).map((c) => (
+                      <tr key={c.id}>
+                        <td style={{ ...s.td, whiteSpace: 'nowrap' }}><strong>{c.fullName}</strong></td>
+                        <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{c.mobileNumber}</td>
+                        <td style={{ ...s.td, maxWidth: 200, wordBreak: 'break-word' }}>{c.email || '—'}</td>
+                        <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{c.dateOfBirth ? fmtDate(c.dateOfBirth) : '—'}</td>
+                        <td style={{ ...s.td, minWidth: 150, maxWidth: 240, lineHeight: 1.4 }}>
+                          <div>{c.preferredPickup || '—'}</div>
+                          {c.preferredTime && <div style={s.muted}>Time: {c.preferredTime}</div>}
+                        </td>
+                        <td style={{ ...s.td, minWidth: 150, maxWidth: 240, lineHeight: 1.4 }}>
+                          <div>{c.preferredDrop || '—'}</div>
+                          {c.preferredDropTime && <div style={s.muted}>Time: {c.preferredDropTime}</div>}
+                        </td>
+                        <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{c.preferredCarType || 'Sedan'}</td>
+                        <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{c.bookingCount || 0}</td>
+                        <td style={{ ...s.td, whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'nowrap' }}>
+                            <button
+                              type="button"
+                              style={s.btnLightSm}
+                              onClick={() => {
+                                setEditingUserId(c.id);
+                                setUsrForm({
+                                  fullName: c.fullName || '',
+                                  mobileNumber: c.mobileNumber || '',
+                                  email: c.email || '',
+                                  password: '',
+                                  dateOfBirth: c.dateOfBirth || '1996-04-12',
+                                  preferredPickup: c.preferredPickup || '',
+                                  preferredDrop: c.preferredDrop || '',
+                                  preferredTime: c.preferredTime || '',
+                                  preferredDropTime: c.preferredDropTime || '',
+                                  preferredCarType: c.preferredCarType || 'Sedan',
+                                });
+                                setUsrErr('');
+                                setShowUserModal(true);
+                              }}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }}
+                              onClick={async () => {
+                                if (!window.confirm(`Delete user ${c.fullName}?`)) return;
+                                await adminApi.delete(`/admin/users/${c.id}`);
+                                toast('User deleted', 'info');
+                                loadAll();
+                              }}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+
+
+              <div className="fp-mobile-cards">
+                {customers.filter((c) => !usrSearch || (c.fullName + c.mobileNumber + (c.email || '')).toLowerCase().includes(usrSearch.toLowerCase())).map((c) => (
+                  <div key={c.id} style={s.panelBox}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <strong style={{ fontSize: 15 }}>{c.fullName}</strong>
+                      <span style={s.badge}>{c.preferredCarType || 'Sedan'}</span>
+                    </div>
+                    <div style={{ ...s.muted, marginBottom: 4 }}>Mobile Number: {c.mobileNumber} • DOB: {c.dateOfBirth ? fmtDate(c.dateOfBirth) : '—'}</div>
+                    {c.email && <div style={{ ...s.muted, marginBottom: 6 }}>Email: {c.email}</div>}
+                    <div style={{ fontSize: 12, marginBottom: 6 }}>
+                      <strong>Preferred Pickup → Drop:</strong> {c.preferredPickup || '—'} → {c.preferredDrop || '—'}
+                      {(c.preferredTime || c.preferredDropTime) && (
+                        <div style={s.muted}>Pickup Time: {c.preferredTime || '—'} • Drop Time: {c.preferredDropTime || '—'}</div>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8, borderTop: '1px solid #f1f5f9' }}>
+                      <span style={{ fontSize: 12, color: '#52525b' }}><strong>Bookings:</strong> {c.bookingCount || 0}</span>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          style={s.btnLightSm}
+                          onClick={() => {
+                            setEditingUserId(c.id);
+                            setUsrForm({
+                              fullName: c.fullName || '',
+                              mobileNumber: c.mobileNumber || '',
+                              email: c.email || '',
+                              password: '',
+                              dateOfBirth: c.dateOfBirth || '1996-04-12',
+                              preferredPickup: c.preferredPickup || '',
+                              preferredDrop: c.preferredDrop || '',
+                              preferredTime: c.preferredTime || '',
+                              preferredDropTime: c.preferredDropTime || '',
+                              preferredCarType: c.preferredCarType || 'Sedan',
+                            });
+                            setUsrErr('');
+                            setShowUserModal(true);
+                          }}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }}
+                          onClick={async () => {
+                            if (!window.confirm(`Delete user ${c.fullName}?`)) return;
+                            await adminApi.delete(`/admin/users/${c.id}`);
+                            toast('User deleted', 'info');
+                            loadAll();
+                          }}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeNav === 'drivers' && (
+            <div className="fp-admin-page" style={s.page}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <input style={{ ...s.inp, maxWidth: 320, flex: 1 }} value={drvSearch} onChange={(e) => setDrvSearch(e.target.value)} placeholder="Search driver..." />
+                <button type="button" onClick={() => { setRegErr(''); setShowRegModal(true); }} style={{ ...s.btnGreen, padding: '8px 14px', fontSize: 13 }}>
+                  <Plus size={15} /> Add Driver
+                </button>
+              </div>
+              <div className="fp-desktop-table" style={s.tableWrap}>
+                <table style={s.table}>
+                  <thead><tr><th style={s.th}>Driver</th><th style={s.th}>Status</th><th style={s.th}>Vehicle</th><th style={s.th}>Action</th></tr></thead>
+                  <tbody>
+                    {drivers.filter((d) => !drvSearch || (d.fullName + d.mobileNumber + (d.email || '')).toLowerCase().includes(drvSearch.toLowerCase())).map((d) => {
+                      const susp = d.accountStatus === 'SUSPENDED';
+                      return (
+                        <tr key={d.id}>
+                          <td style={s.td}><strong>{d.fullName}</strong><div style={s.muted}>{d.mobileNumber}{d.email ? ` • ${d.email}` : ''} • DL: {d.licenseNumber || 'Not submitted'}</div></td>
+                          <td style={s.td}>{d.accountStatus}</td>
+                          <td style={s.td}>{d.vehicleRegistration || '—'}</td>
+                          <td style={s.td}><button type="button" style={s.btnLightSm} onClick={() => toggleDriverStatus(d.id, susp ? 'ACTIVE' : 'SUSPENDED')}>{susp ? 'Activate' : 'Suspend'}</button></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+
+
+              <div className="fp-mobile-cards">
+                {drivers.filter((d) => !drvSearch || (d.fullName + d.mobileNumber + (d.email || '')).toLowerCase().includes(drvSearch.toLowerCase())).map((d) => {
+                  const susp = d.accountStatus === 'SUSPENDED';
+                  return (
+                    <div key={d.id} style={s.panelBox}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 8 }}>
+                        <div>
+                          <strong style={{ fontSize: 15 }}>{d.fullName}</strong>
+                          <div style={s.muted}>{d.mobileNumber}{d.email ? ` • ${d.email}` : ''} • DL: {d.licenseNumber || 'Not submitted'}</div>
+                        </div>
+                        <span style={{ ...s.badge, background: susp ? '#fee2e2' : '#dcfce7', color: susp ? '#b91c1c' : '#15803d' }}>{d.accountStatus}</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8, borderTop: '1px solid #f1f5f9' }}>
+                        <span style={{ fontSize: 12 }}><strong>Vehicle:</strong> {d.vehicleRegistration || '—'}</span>
+                        <button type="button" style={s.btnLightSm} onClick={() => toggleDriverStatus(d.id, susp ? 'ACTIVE' : 'SUSPENDED')}>{susp ? 'Activate' : 'Suspend'}</button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {activeNav === 'verification' && (
+            <div className="fp-admin-page" style={s.page}>
+              <div className="fp-kpi-grid" style={s.kpiGrid}>
+                <div style={s.kpiCard}><div style={s.lbl}>Total Drivers</div><div style={{ fontSize: 22, fontWeight: 800 }}>{drivers.length}</div></div>
+                <div style={s.kpiCard}><div style={s.lbl}>KYC Verified</div><div style={{ fontSize: 22, fontWeight: 800, color: '#16a34a' }}>{drivers.filter((d) => d.kycStatus === 'VERIFIED').length}</div></div>
+                <div style={s.kpiCard}><div style={s.lbl}>Pending Review</div><div style={{ fontSize: 22, fontWeight: 800, color: '#d97706' }}>{drivers.filter((d) => (d.kycStatus || 'PENDING') === 'PENDING').length}</div></div>
+                <div style={s.kpiCard}><div style={s.lbl}>Rejected</div><div style={{ fontSize: 22, fontWeight: 800, color: '#dc2626' }}>{drivers.filter((d) => d.kycStatus === 'REJECTED').length}</div></div>
+              </div>
+              <input style={{ ...s.inp, maxWidth: 320 }} value={drvSearch} onChange={(e) => setDrvSearch(e.target.value)} placeholder="Search driver for KYC..." />
+              <div className="fp-desktop-table" style={s.tableWrap}>
+                <table style={s.table}>
+                  <thead><tr><th style={s.th}>Driver</th><th style={s.th}>KYC Documents</th><th style={s.th}>Document Photo</th><th style={s.th}>KYC Status</th><th style={s.th}>Action</th></tr></thead>
+                  <tbody>
+                    {drivers.filter((d) => !drvSearch || (d.fullName + d.mobileNumber).toLowerCase().includes(drvSearch.toLowerCase())).map((d) => {
+                      const kst = d.kycStatus || 'PENDING';
+                      return (
+                        <tr key={d.id}>
+                          <td style={s.td}><strong>{d.fullName}</strong><div style={s.muted}>{d.mobileNumber}</div></td>
+                          <td style={s.td}>
+                            <div style={{ fontSize: 12 }}><strong>DL:</strong> {d.licenseNumber || 'Not submitted'} • <strong>RC:</strong> {d.rcNumber || '—'}</div>
+                            <div style={s.muted}><strong>Aadhaar:</strong> {d.aadharNumber || '—'} • <strong>PAN:</strong> {d.panNumber || '—'}</div>
+                            {d.kycNotes && <div style={{ fontSize: 11, color: '#b91c1c' }}>Note: {d.kycNotes}</div>}
+                          </td>
+                          <td style={s.td}>{d.kycDocUrl ? <button type="button" style={s.btnLightSm} onClick={() => setKycPreview({ name: d.fullName, url: d.kycDocUrl })}>View Doc</button> : <span style={s.muted}>No file</span>}</td>
+                          <td style={s.td}><span style={{ ...s.badge, background: kst === 'VERIFIED' ? '#dcfce7' : kst === 'REJECTED' ? '#fee2e2' : '#fef3c7', color: kst === 'VERIFIED' ? '#15803d' : kst === 'REJECTED' ? '#b91c1c' : '#92400e' }}>{kst}</span></td>
+                          <td style={s.td}>
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <button type="button" style={{ ...s.btnLightSm, background: '#16a34a', color: '#fff', border: 'none' }} onClick={() => setVerifyDriverId(d.id)}>Verify</button>
+                              <button type="button" style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }} onClick={async () => { const note = window.prompt('Rejection reason (optional):') || ''; await adminApi.patch(`/admin/drivers/${d.id}/kyc`, { kycStatus: 'REJECTED', kycNotes: note }); toast('Driver KYC rejected', 'error'); loadAll(); }}>Reject</button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <div className="fp-mobile-cards">
+                {drivers.filter((d) => !drvSearch || (d.fullName + d.mobileNumber).toLowerCase().includes(drvSearch.toLowerCase())).map((d) => {
+                  const kst = d.kycStatus || 'PENDING';
+                  return (
+                    <div key={d.id} style={s.panelBox}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 6 }}>
+                        <div><strong style={{ fontSize: 15 }}>{d.fullName}</strong><div style={s.muted}>{d.mobileNumber}</div></div>
+                        <span style={{ ...s.badge, background: kst === 'VERIFIED' ? '#dcfce7' : kst === 'REJECTED' ? '#fee2e2' : '#fef3c7', color: kst === 'VERIFIED' ? '#15803d' : kst === 'REJECTED' ? '#b91c1c' : '#92400e' }}>{kst}</span>
+                      </div>
+                      <div style={{ fontSize: 12, marginBottom: 6 }}>
+                        <div><strong>DL:</strong> {d.licenseNumber || 'Not submitted'} • <strong>RC:</strong> {d.rcNumber || '—'}</div>
+                        <div style={s.muted}><strong>Aadhaar:</strong> {d.aadharNumber || '—'} • <strong>PAN:</strong> {d.panNumber || '—'}</div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 8, borderTop: '1px solid #f1f5f9' }}>
+                        {d.kycDocUrl && <button type="button" style={s.btnLightSm} onClick={() => setKycPreview({ name: d.fullName, url: d.kycDocUrl })}>View Doc</button>}
+                        <button type="button" style={{ ...s.btnLightSm, background: '#16a34a', color: '#fff', border: 'none' }} onClick={() => setVerifyDriverId(d.id)}>Verify</button>
+                        <button type="button" style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }} onClick={async () => { const note = window.prompt('Rejection reason (optional):') || ''; await adminApi.patch(`/admin/drivers/${d.id}/kyc`, { kycStatus: 'REJECTED', kycNotes: note }); toast('Driver KYC rejected', 'error'); loadAll(); }}>Reject</button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {activeNav === 'vehicles' && (
+            <div className="fp-admin-page" style={s.page}>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!vehForm.registrationNumber.trim() || !vehForm.model.trim()) return;
+                  await adminApi.post('/admin/vehicles', {
+                    registrationNumber: vehForm.registrationNumber.trim(),
+                    model: vehForm.model.trim(),
+                    colour: vehForm.colour.trim() || 'White',
+                    carType: vehForm.carType,
+                  });
+                  setVehForm({ registrationNumber: '', model: '', colour: 'White', carType: 'Sedan' });
+                  loadAll();
+                }}
+                style={s.panelBox}
+              >
+                <h3 style={{ margin: '0 0 12px', fontSize: 16 }}>Add New Vehicle</h3>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+                  <div><label style={s.lbl}>Registration No</label><input style={s.inp} placeholder="MH-12-PQ-2026" value={vehForm.registrationNumber} onChange={(e) => setVehForm({ ...vehForm, registrationNumber: e.target.value })} required /></div>
+                  <div><label style={s.lbl}>Model</label><input style={s.inp} placeholder="Tata Nexon" value={vehForm.model} onChange={(e) => setVehForm({ ...vehForm, model: e.target.value })} required /></div>
+                  <div><label style={s.lbl}>Colour</label><input style={s.inp} placeholder="White" value={vehForm.colour} onChange={(e) => setVehForm({ ...vehForm, colour: e.target.value })} /></div>
+                  <div>
+                    <label style={s.lbl}>Car Type</label>
+                    <select style={s.inp} value={vehForm.carType} onChange={(e) => setVehForm({ ...vehForm, carType: e.target.value })}>
+                      <option value="Sedan">Sedan (4 Seats)</option>
+                      <option value="SUV">SUV (6 Seats)</option>
+                      <option value="Hatchback">Hatchback (4 Seats)</option>
+                      <option value="7 Seater">7 Seater (6 Seats)</option>
+                    </select>
+                  </div>
+                </div>
+                <button type="submit" style={{ ...s.btnDark, marginTop: 12 }}>+ Add Vehicle</button>
+              </form>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 14 }}>
+                {fleetVehicles.map((v) => {
+                  const seats = SEATS_BY_TYPE[v.carType || 'Sedan'] || SEATS_BY_TYPE.Sedan;
+                  const occ: string[] = Array.isArray(v.occupiedSeats) ? v.occupiedSeats : [];
+                  const totalS = seats.length;
+                  const freeS = Math.max(0, totalS - occ.length);
+                  const chosenDrv = assignDraft[v.id] || v.driverId || drivers[0]?.id || '';
+                  const renderVehSeat = (sid: string) => {
+                    const taken = occ.includes(sid);
+                    return (
+                      <div
+                        key={sid}
+                        style={{
+                          minWidth: 54,
+                          padding: '6px 8px',
+                          borderRadius: 9,
+                          border: '1px solid ' + (taken ? '#5b21b6' : '#bbf7d0'),
+                          background: taken ? '#ede9fe' : '#ecfdf5',
+                          color: taken ? '#5b21b6' : '#15803d',
+                          fontWeight: 700,
+                          fontSize: 11,
+                          textAlign: 'center',
+                        }}
+                      >
+                        <div>{sid}</div>
+                        <div style={{ fontSize: 10, fontWeight: 600 }}>{taken ? 'Taken' : 'Open'}</div>
+                      </div>
+                    );
+                  };
+                  return (
+                    <div key={v.id} style={s.panelBox}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 10 }}>
+                        <div>
+                          <strong style={{ fontSize: 15 }}>{v.model} • {v.registrationNumber}</strong>
+                          <div style={s.muted}>
+                            {v.driverName ? `Driver: ${v.driverName}` : 'Unassigned'} • {v.carType || 'Sedan'} • {v.colour || 'White'}
+                          </div>
+                        </div>
+                        <span style={{ ...s.badge, background: v.driverId ? '#dcfce7' : '#fef3c7', color: v.driverId ? '#15803d' : '#92400e' }}>
+                          {v.driverId ? 'ASSIGNED' : 'UNASSIGNED'}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 10 }}>
+                        <div style={{ background: '#f8fafc', padding: 8, borderRadius: 8, textAlign: 'center' }}><div style={s.lbl}>Total</div><strong>{totalS}</strong></div>
+                        <div style={{ background: '#ecfdf5', padding: 8, borderRadius: 8, textAlign: 'center' }}><div style={s.lbl}>Available</div><strong style={{ color: '#15803d' }}>{freeS}</strong></div>
+                        <div style={{ background: '#f5f3ff', padding: 8, borderRadius: 8, textAlign: 'center' }}><div style={s.lbl}>Occupied</div><strong style={{ color: '#5b21b6' }}>{occ.length}</strong></div>
+                      </div>
+
+                      <div style={{ background: '#f5f3ff', border: '1px solid #e9d5ff', borderRadius: 12, padding: 12, marginBottom: 12, display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center' }}>
+                        <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
+                          {renderVehSeat('1A')}
+                          <div style={{ minWidth: 54, padding: '6px 8px', borderRadius: 9, background: '#e2e8f0', color: '#334155', fontWeight: 700, fontSize: 11, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Driver</div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
+                          {['2A', '2B', '2C'].map(renderVehSeat)}
+                        </div>
+                        {seats.includes('3A') && (
+                          <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
+                            {['3A', '3B'].map(renderVehSeat)}
+                          </div>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', paddingTop: 10, borderTop: '1px solid #f1f5f9' }}>
+                        <select style={{ ...s.inp, flex: 1 }} value={chosenDrv} onChange={(e) => setAssignDraft((p) => ({ ...p, [v.id]: e.target.value }))}>
+                          {drivers.map((d) => <option key={d.id} value={d.id}>{d.fullName} ({d.mobileNumber})</option>)}
+                        </select>
+                        <button
+                          type="button"
+                          style={s.btnDark}
+                          onClick={async () => {
+                            if (!chosenDrv) return;
+                            await adminApi.patch(`/admin/vehicles/${v.id}/assign`, { driverId: chosenDrv });
+                            loadAll();
+                          }}
+                        >
+                          {v.driverId ? 'Reassign' : 'Assign Driver'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {activeNav === 'scheduled' && (
+            <div className="fp-admin-page" style={s.page}>
+              <form onSubmit={handleCreateSchedule} style={s.panelBox}>
+                <h3 style={{ margin: '0 0 12px', fontSize: 16 }}>Schedule a Ride for Driver</h3>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+                  <div>
+                    <label style={s.lbl}>Driver</label>
+                    <select style={s.inp} value={schedForm.driverId || drivers[0]?.id || ''} onChange={(e) => setSchedForm({ ...schedForm, driverId: e.target.value })}>
+                      {drivers.map((d) => <option key={d.id} value={d.id}>{d.fullName} ({d.vehicleRegistration || 'No Veh'})</option>)}
+                    </select>
+                  </div>
+                  <div><label style={s.lbl}>Pickup Address</label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="e.g. Kharadi" value={schedForm.pickupAddress} onChange={(v) => setSchedForm({ ...schedForm, pickupAddress: v })} required /></div>
+                  <div><label style={s.lbl}>Destination Address</label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="e.g. Hinjewadi" value={schedForm.destinationAddress} onChange={(v) => setSchedForm({ ...schedForm, destinationAddress: v })} required /></div>
+                  <div><label style={s.lbl}>Middle Stops (comma sep)</label><input style={s.inp} placeholder="Viman Nagar, Baner" value={schedForm.stopsText} onChange={(e) => setSchedForm({ ...schedForm, stopsText: e.target.value })} /></div>
+                  <div><label style={s.lbl}>Scheduled Date &amp; Time</label><input type="datetime-local" style={s.inp} value={schedForm.scheduledAt} onChange={(e) => setSchedForm({ ...schedForm, scheduledAt: e.target.value })} required /></div>
+                  <div><label style={s.lbl}>Notes</label><input style={s.inp} placeholder="Optional instructions" value={schedForm.notes} onChange={(e) => setSchedForm({ ...schedForm, notes: e.target.value })} /></div>
+                </div>
+                <button type="submit" style={{ ...s.btnDark, marginTop: 12 }}>Create Scheduled Ride</button>
+              </form>
+
+              <div className="fp-desktop-table" style={s.tableWrap}>
+                <table style={s.table}>
+                  <thead><tr><th style={s.th}>Driver</th><th style={s.th}>Scheduled Time</th><th style={s.th}>Route</th><th style={s.th}>Status</th><th style={s.th}>Action</th></tr></thead>
+                  <tbody>
+                    {scheduledRides.length === 0 ? (
+                      <tr><td colSpan={5} style={{ ...s.td, ...s.muted }}>No scheduled rides yet.</td></tr>
+                    ) : scheduledRides.map((sr) => (
+                      <tr key={sr.id}>
+                        <td style={s.td}><strong>{sr.driverName}</strong><div style={s.muted}>{sr.vehicleRegistration || '—'}</div></td>
+                        <td style={s.td}>{new Date(sr.scheduledAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
+                        <td style={s.td}><strong>{sr.pickupAddress} → {sr.destinationAddress}</strong>{sr.stops?.length > 0 && <div style={s.muted}>Stops: {sr.stops.join(', ')}</div>}{sr.notes && <div style={s.muted}>{sr.notes}</div>}</td>
+                        <td style={s.td}><span style={s.badge}>{sr.status}</span></td>
+                        <td style={s.td}>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              style={s.btnLightSm}
+                              onClick={() => {
+                                const dt = String(sr.scheduledAt || '');
+                                setAdminReschedId(sr.id);
+                                setAdminResched({ date: dt.slice(0, 10) || new Date().toISOString().slice(0, 10), time: dt.slice(11, 16) || '09:00' });
+                              }}
+                            >
+                              Reschedule
+                            </button>
+                            {sr.status === 'SCHEDULED' && (
+                              <button type="button" style={s.btnLightSm} onClick={async () => { await adminApi.patch(`/scheduled-rides/${sr.id}`, { status: 'CANCELLED' }); loadAll(); }}>Cancel</button>
+                            )}
+                            <button type="button" style={s.btnLightSm} onClick={async () => { await adminApi.delete(`/scheduled-rides/${sr.id}`); loadAll(); }}>Delete</button>
+                          </div>
+                          {adminReschedId === sr.id && (
+                            <div style={{ display: 'flex', gap: 6, marginTop: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                              <div style={{ width: 140 }}><DateInputDMY style={s.inp} value={adminResched.date} onChange={(v) => setAdminResched((p) => ({ ...p, date: v }))} /></div>
+                              <input type="time" style={{ ...s.inp, width: 110 }} value={adminResched.time} onChange={(e) => setAdminResched((p) => ({ ...p, time: e.target.value }))} />
+                              <button type="button" style={s.btnDark} onClick={async () => { await adminApi.patch(`/scheduled-rides/${sr.id}`, { scheduledAt: `${adminResched.date}T${adminResched.time}`, status: 'SCHEDULED' }); setAdminReschedId(null); loadAll(); }}>Save</button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {reschedReqs.length > 0 && (
+                <div style={s.panelBox}>
+                  <h3 style={{ margin: '0 0 10px', fontSize: 16 }}>Passenger Reschedule Requests ({reschedReqs.filter((r) => r.status === 'PENDING').length} pending)</h3>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {reschedReqs.map((rr) => (
+                      <div key={rr.id} style={{ padding: 10, borderRadius: 8, background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                        <div style={{ fontSize: 13 }}>
+                          <strong>{rr.customerName}</strong> ({rr.customerMobile})
+                          {rr.driverName ? ` • Driver: ${rr.driverName}` : ''} → <strong>{rr.pickupTime}{rr.dropTime ? ` / Drop ${rr.dropTime}` : ''}</strong>
+                          {rr.effectiveDate ? ` from ${fmtDate(rr.effectiveDate)}` : ''} • {rr.reason}
+                        </div>
+                        {rr.status === 'PENDING' ? (
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <button type="button" style={{ ...s.btnLightSm, background: '#16a34a', color: '#fff', border: 'none' }} onClick={async () => { await adminApi.patch(`/reschedule-requests/${rr.id}`, { decision: 'APPROVED' }); toast('Reschedule approved!'); loadAll(); }}>Approve</button>
+                            <button type="button" style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }} onClick={async () => { await adminApi.patch(`/reschedule-requests/${rr.id}`, { decision: 'REJECTED' }); toast('Reschedule rejected', 'info'); loadAll(); }}>Reject</button>
+                          </div>
+                        ) : (
+                          <span style={{ fontSize: 12, fontWeight: 700, color: rr.status === 'APPROVED' ? '#16a34a' : '#dc2626' }}>{rr.status} ({rr.resolvedBy})</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="fp-mobile-cards">
+                {scheduledRides.map((sr) => (
+                  <div key={sr.id} style={s.panelBox}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <strong style={{ fontSize: 14 }}>{sr.driverName}</strong>
+                      <span style={s.badge}>{sr.status}</span>
+                    </div>
+                    <div style={s.muted}>{new Date(sr.scheduledAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} • {sr.vehicleRegistration || '—'}</div>
+                    <div style={{ fontSize: 13, fontWeight: 700, marginTop: 4 }}>{sr.pickupAddress} → {sr.destinationAddress}</div>
+                    {sr.stops?.length > 0 && <div style={s.muted}>Stops: {sr.stops.join(', ')}</div>}
+                    <div style={{ display: 'flex', gap: 8, marginTop: 8, paddingTop: 8, borderTop: '1px solid #f1f5f9', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        style={s.btnLightSm}
+                        onClick={() => {
+                          const dt = String(sr.scheduledAt || '');
+                          setAdminReschedId(sr.id);
+                          setAdminResched({ date: dt.slice(0, 10) || new Date().toISOString().slice(0, 10), time: dt.slice(11, 16) || '09:00' });
+                        }}
+                      >
+                        Reschedule
+                      </button>
+                      {sr.status === 'SCHEDULED' && (
+                        <button type="button" style={s.btnLightSm} onClick={async () => { await adminApi.patch(`/scheduled-rides/${sr.id}`, { status: 'CANCELLED' }); loadAll(); }}>Cancel</button>
+                      )}
+                      <button type="button" style={s.btnLightSm} onClick={async () => { await adminApi.delete(`/scheduled-rides/${sr.id}`); loadAll(); }}>Delete</button>
+                    </div>
+                    {adminReschedId === sr.id && (
+                      <div style={{ display: 'flex', gap: 6, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <div style={{ width: 140 }}><DateInputDMY style={s.inp} value={adminResched.date} onChange={(v) => setAdminResched((p) => ({ ...p, date: v }))} /></div>
+                        <input type="time" style={{ ...s.inp, width: 110 }} value={adminResched.time} onChange={(e) => setAdminResched((p) => ({ ...p, time: e.target.value }))} />
+                        <button type="button" style={s.btnDark} onClick={async () => { await adminApi.patch(`/scheduled-rides/${sr.id}`, { scheduledAt: `${adminResched.date}T${adminResched.time}`, status: 'SCHEDULED' }); setAdminReschedId(null); loadAll(); }}>Save</button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeNav === 'routesStops' && (() => {
+            const curId = rsDriverId || drivers[0]?.id || '';
+            const drv = drivers.find((d) => d.id === curId) || drivers[0];
+            const drvRoutes = fixedRoutes.filter((fr) => fr.driverId === drv?.id);
+            const activeFr = drvRoutes[0];
+            const drvSched = scheduledRides.find((sr) => sr.driverId === drv?.id && sr.status === 'SCHEDULED');
+            const stopList: Array<{ label: string; kind: 'ORIGIN' | 'STOP' | 'DEST'; members: any[] }> = [];
+            if (activeFr) {
+              stopList.push({ label: activeFr.originName, kind: 'ORIGIN', members: [] });
+              (activeFr.stops || []).forEach((stItem: any) => {
+                stopList.push({
+                  label: stItem.stopName,
+                  kind: 'STOP',
+                  members: (activeFr.members || []).filter((m: any) => m.stopId === stItem.id || m.stopName === stItem.stopName),
+                });
+              });
+              stopList.push({ label: activeFr.destinationName, kind: 'DEST', members: [] });
+            } else if (drv?.pickupAddress || drv?.destinationAddress) {
+              if (drv.pickupAddress) stopList.push({ label: drv.pickupAddress, kind: 'ORIGIN', members: [] });
+              if (drv.destinationAddress) stopList.push({ label: drv.destinationAddress, kind: 'DEST', members: [] });
+            } else if (drvSched) {
+              stopList.push({ label: drvSched.pickupAddress, kind: 'ORIGIN', members: [] });
+              (drvSched.stops || []).forEach((sn: string) => {
+                stopList.push({ label: sn, kind: 'STOP', members: [] });
+              });
+              stopList.push({ label: drvSched.destinationAddress, kind: 'DEST', members: [] });
+            } else if (drv?.homeAddress || drv?.officeAddress) {
+              if (drv.homeAddress) stopList.push({ label: drv.homeAddress, kind: 'ORIGIN', members: [] });
+              if (drv.officeAddress) stopList.push({ label: drv.officeAddress, kind: 'DEST', members: [] });
+            }
+
+            const genericWords = new Set(['pune', 'maharashtra', 'india', 'city', 'subdistrict', 'district', 'road', 'link', 'street', 'nagar', 'colony']);
+            const matchesStop = (cust: any, stopLabel: string) => {
+              const sLow = (stopLabel || '').toLowerCase();
+              if (!sLow) return false;
+              const tokens = sLow
+                .split(/[\s,\-]+/)
+                .map((t) => t.trim())
+                .filter((t) => t.length >= 3 && !genericWords.has(t));
+              const fields = [cust.preferredPickup, cust.preferredDrop, cust.homeAddress, cust.officeAddress]
+                .filter(Boolean)
+                .map((v) => String(v).toLowerCase());
+              return fields.some((f) => f.includes(sLow) || sLow.includes(f) || tokens.some((t) => f.includes(t)));
+            };
+
+            const matchedCustomers = customers.filter((c) => stopList.some((st) => matchesStop(c, st.label)));
+            const mapStops: RouteMapStop[] = [
+              ...stopList.map((st) => ({ label: st.label, kind: st.kind })),
+              ...(drv?.latitude != null && drv?.longitude != null
+                ? [{ label: `${drv.fullName} (${drv.vehicleRegistration || 'Live'})`, kind: 'DRIVER' as const, lat: drv.latitude, lng: drv.longitude }]
+                : []),
+            ];
+
+            return (
+              <div className="fp-admin-page" style={s.page}>
+                <div style={s.panelBox}>
+                  <label style={s.lbl}>Select Driver &amp; Route</label>
+                  <select
+                    style={s.inp}
+                    value={curId}
+                    onChange={(e) => setRsDriverId(e.target.value)}
+                  >
+                    {drivers.map((d) => {
+                      const fr = fixedRoutes.find((r) => r.driverId === d.id);
+                      const sr = scheduledRides.find((r) => r.driverId === d.id && r.status === 'SCHEDULED');
+                      const routeTag = fr
+                        ? `${fr.routeName}: ${fr.originName} → ${fr.destinationName}`
+                        : d.pickupAddress && d.destinationAddress
+                        ? `Live: ${d.pickupAddress} → ${d.destinationAddress}`
+                        : sr
+                        ? `Scheduled: ${sr.pickupAddress} → ${sr.destinationAddress}`
+                        : d.homeAddress && d.officeAddress
+                        ? `Home → Office: ${d.homeAddress} → ${d.officeAddress}`
+                        : 'No route assigned';
+                      return (
+                        <option key={d.id} value={d.id}>
+                          {d.fullName} • {d.mobileNumber} • {d.vehicleRegistration || 'No Vehicle'} ({d.carType || 'Sedan'}) — {routeTag}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                {drv ? (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, alignItems: 'start' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <div style={s.panelBox}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                          <div>
+                            <h3 style={{ margin: 0, fontSize: 17 }}>{drv.fullName}</h3>
+                            <div style={s.muted}>{drv.mobileNumber}{drv.email ? ` • ${drv.email}` : ''}</div>
+                          </div>
+                          <span style={{ ...s.badge, background: drv.rideStatus === 'RIDE_STARTED' ? '#dcfce7' : '#f1f5f9', color: drv.rideStatus === 'RIDE_STARTED' ? '#15803d' : '#475569' }}>
+                            {drv.rideStatus === 'RIDE_STARTED' ? 'ON RIDE' : drv.accountStatus}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 12, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, paddingTop: 8, borderTop: '1px solid #f1f5f9' }}>
+                          <div><span style={s.muted}>Vehicle:</span> <strong>{drv.vehicleRegistration || '—'}</strong></div>
+                          <div><span style={s.muted}>Type:</span> <strong>{drv.carType || 'Sedan'}</strong></div>
+                          <div><span style={s.muted}>Model:</span> <strong>{drv.vehicleModel || '—'}</strong></div>
+                          <div><span style={s.muted}>KYC:</span> <strong>{drv.kycStatus || 'PENDING'}</strong></div>
+                        </div>
+                        {(drv.homeAddress || drv.officeAddress) && (
+                          <div style={{ fontSize: 12, marginTop: 8, color: '#64748b' }}>
+                            {drv.homeAddress && <div>Home: {drv.homeAddress}</div>}
+                            {drv.officeAddress && <div>Office: {drv.officeAddress}</div>}
+                          </div>
+                        )}
+                      </div>
+
+                      <div style={s.panelBox}>
+                        <h4 style={{ margin: '0 0 10px', fontSize: 15 }}>
+                          Route Stops ({stopList.length})
+                          {activeFr && <span style={{ ...s.muted, fontWeight: 500, marginLeft: 8 }}>{activeFr.routeName} • {activeFr.departureTime}</span>}
+                        </h4>
+                        {stopList.length === 0 ? (
+                          <div style={s.muted}>No fixed or active route stops for this driver yet.</div>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            {stopList.map((st, idx) => {
+                              const stopMatchedUsers = customers.filter((c) => matchesStop(c, st.label));
+                              return (
+                                <div key={`${st.label}-${idx}`} style={{ padding: 10, borderRadius: 10, border: '1px solid #e5e7eb' }}>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                    <strong style={{ fontSize: 13 }}>{idx + 1}. {st.label}</strong>
+                                    <span style={{ ...s.badge, background: st.kind === 'ORIGIN' ? '#dcfce7' : st.kind === 'DEST' ? '#fee2e2' : '#dbeafe', color: st.kind === 'ORIGIN' ? '#15803d' : st.kind === 'DEST' ? '#b91c1c' : '#1d4ed8' }}>
+                                      {st.kind}
+                                    </span>
+                                  </div>
+                                  {st.members.length > 0 && (
+                                    <div style={{ marginTop: 6, fontSize: 12 }}>
+                                      <span style={{ fontWeight: 700, color: '#10b981' }}>Assigned:</span>{' '}
+                                      {st.members.map((m: any) => `${m.customerName} (${m.seatNumber})`).join(', ')}
+                                    </div>
+                                  )}
+                                  {stopMatchedUsers.length > 0 && (
+                                    <div style={{ marginTop: 4, fontSize: 12, color: '#6366f1' }}>
+                                      <strong>Profile Match:</strong> {stopMatchedUsers.map((u) => `${u.fullName} (${u.mobileNumber})`).join(', ')}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      <div style={s.panelBox}>
+                        <h4 style={{ margin: '0 0 10px', fontSize: 15 }}>Users With Saved Locations on This Route ({matchedCustomers.length})</h4>
+                        {matchedCustomers.length === 0 ? (
+                          <div style={s.muted}>No users have saved matching pickup/drop locations in their profile for this route.</div>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            {matchedCustomers.map((u) => (
+                              <div key={u.id} style={{ padding: 10, borderRadius: 10, border: '1px solid #e5e7eb', fontSize: 12 }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                  <strong style={{ fontSize: 13 }}>{u.fullName}</strong>
+                                  <span style={s.badge}>{u.preferredCarType || 'Sedan'}</span>
+                                </div>
+                                <div style={s.muted}>{u.mobileNumber}{u.email ? ` • ${u.email}` : ''}</div>
+                                <div style={{ marginTop: 4 }}><strong>Pickup → Drop:</strong> {u.preferredPickup || '—'} → {u.preferredDrop || '—'}</div>
+                                {(u.preferredTime || u.preferredDropTime) && (
+                                  <div style={s.muted}>Time: {u.preferredTime || '—'} → {u.preferredDropTime || '—'}</div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={s.panelBox}>
+                      <h4 style={{ margin: '0 0 10px', fontSize: 15 }}>Route &amp; Stops Map</h4>
+                      <RouteStopsMap stops={mapStops} height={540} />
+                    </div>
+                  </div>
+                ) : (
+                  <div style={s.panelBox}>No drivers available.</div>
+                )}
+              </div>
+            );
+          })()}
+
+          {activeNav === 'routes' && (
+            <div className="fp-admin-page" style={s.page}>
+              <form onSubmit={handleCreateFixedRoute} style={s.panelBox}>
+                <h3 style={{ margin: '0 0 12px', fontSize: 16 }}>Assign Fixed Route to Driver</h3>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+                  <div>
+                    <label style={s.lbl}>Driver</label>
+                    <select style={s.inp} value={frForm.driverId || drivers[0]?.id || ''} onChange={(e) => setFrForm({ ...frForm, driverId: e.target.value })}>
+                      {drivers.map((d) => <option key={d.id} value={d.id}>{d.fullName} ({d.vehicleRegistration || 'No Veh'})</option>)}
+                    </select>
+                  </div>
+                  <div><label style={s.lbl}>Route Name</label><input style={s.inp} placeholder="e.g. Morning Kharadi Express" value={frForm.routeName} onChange={(e) => setFrForm({ ...frForm, routeName: e.target.value })} required /></div>
+                  <div><label style={s.lbl}>Origin (Stop 1)</label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="e.g. Kharadi" value={frForm.originName} onChange={(v) => setFrForm({ ...frForm, originName: v })} required /></div>
+                  <div><label style={s.lbl}>Destination (Last Stop)</label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="e.g. Hinjewadi" value={frForm.destinationName} onChange={(v) => setFrForm({ ...frForm, destinationName: v })} required /></div>
+                  <div><label style={s.lbl}>Departure Time</label><input style={s.inp} placeholder="09:00 AM" value={frForm.departureTime} onChange={(e) => setFrForm({ ...frForm, departureTime: e.target.value })} /></div>
+                </div>
+
+                <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid #f1f5f9' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                    <label style={{ ...s.lbl, marginBottom: 0 }}>Middle Stops ({frStops.length})</label>
+                    <button type="button" style={s.btnLightSm} onClick={() => setFrStops((prev) => [...prev, ''])}>+ Add Stop</button>
+                  </div>
+                  {frStops.length > 0 && (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 8 }}>
+                      {frStops.map((stVal, idx) => (
+                        <div key={idx} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <PlaceAutocompleteInput
+                            tokenKey="fp_admin_token"
+                            containerStyle={{ flex: 1 }}
+                            style={s.inp}
+                            placeholder={`Stop ${idx + 2} (e.g. Viman Nagar)`}
+                            value={stVal}
+                            onChange={(v) => setFrStops((prev) => prev.map((val, i) => (i === idx ? v : val)))}
+                          />
+                          <button type="button" style={s.btnLightSm} onClick={() => setFrStops((prev) => prev.filter((_, i) => i !== idx))}>✕</button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid #f1f5f9' }}>
+                  <label style={s.lbl}>Assign Customers to Stops (Optional)</label>
+                  {(() => {
+                    const selDrv = drivers.find((d) => d.id === (frForm.driverId || drivers[0]?.id));
+                    const drvSeats = SEATS_BY_TYPE[selDrv?.carType || 'Sedan'] || SEATS_BY_TYPE.Sedan;
+                    const stopChoices = [
+                      frForm.originName.trim() || 'Origin (Stop 1)',
+                      ...frStops.map((x) => x.trim()).filter(Boolean),
+                      frForm.destinationName.trim() || 'Destination',
+                    ];
+                    const chosenCustomerId = frMemberPick.customerId || customers[0]?.id || '';
+                    const chosenStopName = stopChoices.includes(frMemberPick.stopName) ? frMemberPick.stopName : stopChoices[0];
+                    const chosenSeat = drvSeats.includes(frMemberPick.seatNumber) ? frMemberPick.seatNumber : drvSeats[0];
+                    return (
+                      <>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                          <div style={{ flex: 1, minWidth: 160 }}>
+                            <select style={s.inp} value={chosenCustomerId} onChange={(e) => setFrMemberPick((p) => ({ ...p, customerId: e.target.value }))}>
+                              {customers.length === 0 ? <option value="">No customers yet</option> : customers.map((c) => <option key={c.id} value={c.id}>{c.fullName} ({c.mobileNumber})</option>)}
+                            </select>
+                          </div>
+                          <div style={{ flex: 1, minWidth: 150 }}>
+                            <select style={s.inp} value={chosenStopName} onChange={(e) => setFrMemberPick((p) => ({ ...p, stopName: e.target.value }))}>
+                              {stopChoices.map((sn, i) => <option key={`${sn}-${i}`} value={sn}>Stop {i + 1}: {sn}</option>)}
+                            </select>
+                          </div>
+                          <div style={{ width: 96 }}>
+                            <select style={s.inp} value={chosenSeat} onChange={(e) => setFrMemberPick((p) => ({ ...p, seatNumber: e.target.value }))}>
+                              {drvSeats.map((sid) => <option key={sid} value={sid}>{sid}</option>)}
+                            </select>
+                          </div>
+                          <button
+                            type="button"
+                            style={s.btnLight}
+                            disabled={!chosenCustomerId}
+                            onClick={() => {
+                              if (!chosenCustomerId) return;
+                              setFrPendingMembers((prev) => [...prev.filter((m) => m.customerId !== chosenCustomerId), { customerId: chosenCustomerId, stopName: chosenStopName, seatNumber: chosenSeat }]);
+                            }}
+                          >
+                            + Assign Customer
+                          </button>
+                        </div>
+                        {frPendingMembers.length > 0 && (
+                          <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {frPendingMembers.map((pm) => {
+                              const cust = customers.find((c) => c.id === pm.customerId);
+                              return (
+                                <div key={pm.customerId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', background: '#f8fafc', borderRadius: 8, fontSize: 12 }}>
+                                  <span><strong>{cust?.fullName || pm.customerId}</strong> • Stop: {pm.stopName} • Seat: <strong>{pm.seatNumber}</strong></span>
+                                  <button type="button" style={s.btnLightSm} onClick={() => setFrPendingMembers((prev) => prev.filter((x) => x.customerId !== pm.customerId))}>Remove</button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+
+                <button type="submit" style={{ ...s.btnDark, marginTop: 14 }}>Save Fixed Route</button>
+              </form>
+
+              {fixedRoutes.map((fr) => {
+                const seats = SEATS_BY_TYPE[fr.carType || 'Sedan'] || SEATS_BY_TYPE.Sedan;
+                const dft = memberDraft[fr.id] || { customerId: customers[0]?.id || '', stopId: fr.stops?.[0]?.id || '', seatNumber: '1A' };
+                return (
+                  <div key={fr.id} style={s.panelBox}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                      <div>
+                        <strong style={{ fontSize: 15 }}>{fr.routeName}</strong> • <span style={s.muted}>{fr.driverName} ({fr.vehicleRegistration || '—'}) • {fr.departureTime || 'Scheduled'}</span>
+                      </div>
+                      <button type="button" style={s.btnLightSm} onClick={async () => { await adminApi.delete(`/admin/fixed-routes/${fr.id}`); loadAll(); }}>Delete Route</button>
+                    </div>
+                    <div style={{ fontSize: 12, color: '#475569', margin: '8px 0' }}>
+                      {(fr.stops || []).map((st: any) => `${st.stopOrder}. ${st.stopName}`).join(' → ')}
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 10, paddingTop: 10, borderTop: '1px solid #f1f5f9' }}>
+                      <div style={{ flex: 1, minWidth: 160 }}>
+                        <label style={s.lbl}>Add User / Member</label>
+                        <select style={s.inp} value={dft.customerId} onChange={(e) => setMemberDraft((p) => ({ ...p, [fr.id]: { ...dft, customerId: e.target.value } }))}>
+                          {customers.map((c) => <option key={c.id} value={c.id}>{c.fullName} ({c.mobileNumber})</option>)}
+                        </select>
+                      </div>
+                      <div style={{ flex: 1, minWidth: 150 }}>
+                        <label style={s.lbl}>Boarding Stop</label>
+                        <select style={s.inp} value={dft.stopId} onChange={(e) => setMemberDraft((p) => ({ ...p, [fr.id]: { ...dft, stopId: e.target.value } }))}>
+                          {(fr.stops || []).map((st: any) => <option key={st.id} value={st.id}>{st.stopOrder}. {st.stopName}</option>)}
+                        </select>
+                      </div>
+                      <div style={{ width: 100 }}>
+                        <label style={s.lbl}>Seat</label>
+                        <select style={s.inp} value={dft.seatNumber} onChange={(e) => setMemberDraft((p) => ({ ...p, [fr.id]: { ...dft, seatNumber: e.target.value } }))}>
+                          {seats.map((sid) => <option key={sid} value={sid}>{sid}</option>)}
+                        </select>
+                      </div>
+                      <button type="button" style={s.btnDark} onClick={() => handleAddStopMember(fr)}>+ Add Stop Member</button>
+                    </div>
+                    {(fr.members || []).length > 0 && (
+                      <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        {(fr.members || []).map((m: any) => (
+                          <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', background: '#f8fafc', borderRadius: 8, fontSize: 13 }}>
+                            <span><strong>{m.customerName}</strong> ({m.customerMobile}) • Stop {m.stopOrder}: {m.stopName} • <strong>Seat {m.seatNumber}</strong></span>
+                            <button type="button" style={s.btnLightSm} onClick={() => handleRemoveStopMember(m.id)}>Remove</button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {activeNav === 'bookings' && (
+            <div style={s.page}>
+              <div className="fp-kpi-grid" style={s.kpiGrid}>
+                <div style={s.kpiCard}><div style={s.lbl}>Total Bookings</div><div style={{ fontSize: 24, fontWeight: 800 }}>{bookings.length}</div></div>
+                <div style={s.kpiCard}><div style={s.lbl}>Confirmed</div><div style={{ fontSize: 24, fontWeight: 800, color: '#16a34a' }}>{bookings.filter((b) => b.status === 'CONFIRMED').length}</div></div>
+                <div style={s.kpiCard}><div style={s.lbl}>Delayed</div><div style={{ fontSize: 24, fontWeight: 800, color: '#d97706' }}>{bookings.filter((b) => b.status === 'DELAYED').length}</div></div>
+                <div style={s.kpiCard}><div style={s.lbl}>Not Coming</div><div style={{ fontSize: 24, fontWeight: 800, color: '#dc2626' }}>{bookings.filter((b) => b.status === 'NOT_COMING').length}</div></div>
+              </div>
+              <div className="fp-desktop-table" style={s.tableWrap}>
+                <table style={s.table}>
+                  <thead><tr><th style={s.th}>Customer</th><th style={s.th}>Driver &amp; Vehicle</th><th style={s.th}>Pickup Stop</th><th style={s.th}>Drop Stop</th><th style={s.th}>Seat</th><th style={s.th}>Status</th><th style={s.th}>Delay / Note</th></tr></thead>
+                  <tbody>
+                    {bookings.map((b) => (
+                      <tr key={b.id}>
+                        <td style={{ ...s.td, whiteSpace: 'nowrap' }}><strong>{b.customerName}</strong><div style={s.muted}>{b.customerMobile}</div></td>
+                        <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{b.driverName}<div style={s.muted}>{b.vehicleRegistration || '—'}</div></td>
+                        <td style={{ ...s.td, minWidth: 140, maxWidth: 230, lineHeight: 1.4 }}>{b.pickupStop || '—'}</td>
+                        <td style={{ ...s.td, minWidth: 140, maxWidth: 230, lineHeight: 1.4 }}>{b.dropStop || '—'}</td>
+                        <td style={{ ...s.td, whiteSpace: 'nowrap' }}><strong>{b.seatNumber}</strong></td>
+                        <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{b.status}</td>
+                        <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{b.delayMinutes ? `+${b.delayMinutes}m` : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+
+
+              <div className="fp-mobile-cards">
+                {bookings.map((b) => (
+                  <div key={b.id} style={s.panelBox}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 6 }}>
+                      <div>
+                        <strong style={{ fontSize: 15 }}>{b.customerName}</strong>
+                        <div style={s.muted}>{b.customerMobile}</div>
+                      </div>
+                      <span style={s.badge}>{b.status}</span>
+                    </div>
+                    <div style={{ fontSize: 12, marginBottom: 4 }}><strong>Driver:</strong> {b.driverName} ({b.vehicleRegistration || '—'})</div>
+                    <div style={{ fontSize: 12, marginBottom: 4 }}><strong>Pickup Stop:</strong> {b.pickupStop || '—'}</div>
+                    <div style={{ fontSize: 12, marginBottom: 4 }}><strong>Drop Stop:</strong> {b.dropStop || '—'}</div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, paddingTop: 6, borderTop: '1px solid #f1f5f9' }}>
+                      <span>Seat: <strong>{b.seatNumber}</strong></span>
+                      <span style={s.muted}>{b.delayMinutes ? `+${b.delayMinutes}m delay` : 'On time'}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeNav === 'payments' && (
+            <div style={s.page}>
+              <div className="fp-kpi-grid" style={s.kpiGrid}>
+                <div style={s.kpiCard}><div style={s.lbl}>Paid Seat Bookings</div><div style={{ fontSize: 24, fontWeight: 800 }}>{bookings.filter((b) => b.status !== 'NOT_COMING').length}</div></div>
+                <div style={s.kpiCard}><div style={s.lbl}>Total Fare Collected</div><div style={{ fontSize: 24, fontWeight: 800, color: '#16a34a' }}>₹{bookings.filter((b) => b.status !== 'NOT_COMING').length * seatFare}</div></div>
+                <div style={s.kpiCard}><div style={s.lbl}>Cancelled / Zero Fare</div><div style={{ fontSize: 24, fontWeight: 800 }}>{bookings.filter((b) => b.status === 'NOT_COMING').length}</div></div>
+              </div>
+              <div className="fp-desktop-table" style={s.tableWrap}>
+                <table style={s.table}>
+                  <thead><tr><th style={s.th}>Payment Ref</th><th style={s.th}>Customer</th><th style={s.th}>Driver</th><th style={s.th}>Method</th><th style={s.th}>Seat</th><th style={s.th}>Amount</th><th style={s.th}>Payment Status</th></tr></thead>
+                  <tbody>
+                    {bookings.map((b) => (
+                      <tr key={b.id}><td style={s.td}><span style={{ fontFamily: 'monospace', fontSize: 12 }}>PAY-{String(b.id).slice(0, 8).toUpperCase()}</span></td><td style={s.td}>{b.customerName}</td><td style={s.td}>{b.driverName}</td><td style={s.td}>{b.paymentMethod || 'UPI'}</td><td style={s.td}>{b.seatNumber}</td><td style={s.td}><strong>₹{b.status === 'NOT_COMING' ? 0 : (b.fareAmount || seatFare)}</strong></td><td style={s.td}>{b.status === 'NOT_COMING' ? 'CANCELLED' : 'PAID'}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+
+
+              <div className="fp-mobile-cards">
+                {bookings.map((b) => (
+                  <div key={b.id} style={s.panelBox}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <span style={{ fontFamily: 'monospace', fontSize: 12, fontWeight: 700 }}>PAY-{String(b.id).slice(0, 8).toUpperCase()}</span>
+                      <span style={{ ...s.badge, background: b.status === 'NOT_COMING' ? '#fee2e2' : '#dcfce7', color: b.status === 'NOT_COMING' ? '#b91c1c' : '#15803d' }}>
+                        {b.status === 'NOT_COMING' ? 'CANCELLED' : 'PAID'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 13, marginBottom: 4 }}><strong>{b.customerName}</strong> • Seat {b.seatNumber} • {b.paymentMethod || 'UPI'}</div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#52525b' }}>
+                      <span>Driver: {b.driverName}</span>
+                      <strong style={{ fontSize: 14, color: '#111' }}>₹{b.status === 'NOT_COMING' ? 0 : (b.fareAmount || seatFare)}</strong>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeNav === 'earnings' && (
+            <div style={s.page}>
+              <div className="fp-kpi-grid" style={s.kpiGrid}>
+                <div style={s.kpiCard}><div style={s.lbl}>Total Fleet Earnings</div><div style={{ fontSize: 24, fontWeight: 800, color: '#16a34a' }}>₹{bookings.filter((b) => b.status !== 'NOT_COMING').length * seatFare}</div></div>
+                <div style={s.kpiCard}><div style={s.lbl}>Completed Rides</div><div style={{ fontSize: 24, fontWeight: 800 }}>{rides.filter((r) => r.status === 'RIDE_ENDED').length}</div></div>
+              </div>
+              <div className="fp-desktop-table" style={s.tableWrap}>
+                <table style={s.table}>
+                  <thead><tr><th style={s.th}>Driver</th><th style={s.th}>Vehicle</th><th style={s.th}>Completed Rides</th><th style={s.th}>Confirmed Seats</th><th style={s.th}>Driver Earnings</th></tr></thead>
+                  <tbody>
+                    {drivers.map((d) => {
+                      const seatsCnt = bookings.filter((b) => b.driverId === d.id && b.status !== 'NOT_COMING').length;
+                      const compRides = rides.filter((r) => r.driverId === d.id && r.status === 'RIDE_ENDED').length;
+                      return (
+                        <tr key={d.id}><td style={s.td}><strong>{d.fullName}</strong><div style={s.muted}>{d.mobileNumber}</div></td><td style={s.td}>{d.vehicleRegistration || '—'}</td><td style={s.td}>{compRides}</td><td style={s.td}>{seatsCnt}</td><td style={s.td}><strong>₹{seatsCnt * seatFare}</strong></td></tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+
+
+              <div className="fp-mobile-cards">
+                {drivers.map((d) => {
+                  const seatsCnt = bookings.filter((b) => b.driverId === d.id && b.status !== 'NOT_COMING').length;
+                  const compRides = rides.filter((r) => r.driverId === d.id && r.status === 'RIDE_ENDED').length;
+                  return (
+                    <div key={d.id} style={s.panelBox}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 }}>
+                        <div>
+                          <strong style={{ fontSize: 15 }}>{d.fullName}</strong>
+                          <div style={s.muted}>{d.mobileNumber} • {d.vehicleRegistration || '—'}</div>
+                        </div>
+                        <strong style={{ fontSize: 15, color: '#16a34a' }}>₹{seatsCnt * seatFare}</strong>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#52525b', paddingTop: 6, borderTop: '1px solid #f1f5f9' }}>
+                        <span>Completed Rides: <strong>{compRides}</strong></span>
+                        <span>Confirmed Seats: <strong>{seatsCnt}</strong></span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {activeNav === 'reports' && (
+            <div style={s.page}>
+              <div className="fp-kpi-grid" style={s.kpiGrid}>
+                <div style={s.kpiCard}><div style={s.lbl}>Total Rides</div><div style={{ fontSize: 24, fontWeight: 800 }}>{rides.length}</div></div>
+                <div style={s.kpiCard}><div style={s.lbl}>Total Drivers</div><div style={{ fontSize: 24, fontWeight: 800 }}>{drivers.length}</div></div>
+                <div style={s.kpiCard}><div style={s.lbl}>Total Customers</div><div style={{ fontSize: 24, fontWeight: 800 }}>{customers.length}</div></div>
+                <div style={s.kpiCard}><div style={s.lbl}>Total Bookings</div><div style={{ fontSize: 24, fontWeight: 800 }}>{bookings.length}</div></div>
+              </div>
+              <div style={{ ...s.panelBox, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                <button type="button" onClick={downloadCsv} style={s.btnDark}>↓ Download Rides CSV ({filteredRides.length})</button>
+                <button
+                  type="button"
+                  style={s.btnLight}
+                  onClick={() => {
+                    const csv = [['Name', 'Mobile', 'Status', 'Vehicle', 'Car Type'], ...drivers.map((d) => [d.fullName, d.mobileNumber, d.accountStatus, d.vehicleRegistration || '', d.carType || 'Sedan'])]
+                      .map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+                    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'fleetpulse-drivers.csv'; a.click();
+                  }}
+                >
+                  ↓ Download Drivers CSV ({drivers.length})
+                </button>
+                <button
+                  type="button"
+                  style={s.btnLight}
+                  onClick={() => {
+                    const csv = [['Customer', 'Driver', 'Pickup', 'Drop', 'Seat', 'Status'], ...bookings.map((b) => [b.customerName, b.driverName, b.pickupStop, b.dropStop, b.seatNumber, b.status])]
+                      .map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+                    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'fleetpulse-bookings.csv'; a.click();
+                  }}
+                >
+                  ↓ Download Bookings CSV ({bookings.length})
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeNav === 'complaints' && (
+            <div className="fp-admin-page" style={s.page}>
+              <h3 style={{ margin: 0, fontSize: 16 }}>User &amp; Driver Complaints ({complaints.length})</h3>
+              <div className="fp-desktop-table" style={s.tableWrap}>
+                <table style={s.table}>
+                  <thead><tr><th style={s.th}>Reporter</th><th style={s.th}>Category</th><th style={s.th}>Issue</th><th style={s.th}>Status</th><th style={s.th}>Action</th></tr></thead>
+                  <tbody>
+                    {complaints.length === 0 ? (
+                      <tr><td colSpan={5} style={{ ...s.td, ...s.muted }}>No complaints submitted yet.</td></tr>
+                    ) : complaints.map((c) => (
+                      <tr key={c.id}>
+                        <td style={s.td}><strong>{c.reporterName}</strong><div style={s.muted}>{c.reporterRole} • {c.reporterMobile}</div></td>
+                        <td style={s.td}>{c.category}</td>
+                        <td style={s.td}><strong>{c.subject}</strong><div style={{ ...s.muted, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{c.description}</div></td>
+                        <td style={s.td}><span style={{ ...s.badge, background: c.status === 'RESOLVED' ? '#dcfce7' : '#fef3c7', color: c.status === 'RESOLVED' ? '#15803d' : '#92400e' }}>{c.status}</span></td>
+                        <td style={s.td}>{c.status !== 'RESOLVED' ? <button type="button" style={s.btnLightSm} onClick={async () => { await adminApi.patch(`/admin/complaints/${c.id}`, { status: 'RESOLVED' }); loadAll(); }}>Resolve</button> : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="fp-mobile-cards">
+                {complaints.map((c) => (
+                  <div key={c.id} style={s.panelBox}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <strong style={{ fontSize: 14 }}>{c.subject}</strong>
+                      <span style={{ ...s.badge, background: c.status === 'RESOLVED' ? '#dcfce7' : '#fef3c7', color: c.status === 'RESOLVED' ? '#15803d' : '#92400e' }}>{c.status}</span>
+                    </div>
+                    <div style={s.muted}>{c.reporterName} ({c.reporterRole}) • {c.category}</div>
+                    <div style={{ fontSize: 12, marginTop: 4, marginBottom: 8, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{c.description}</div>
+                    {c.status !== 'RESOLVED' && (
+                      <button type="button" style={s.btnLightSm} onClick={async () => { await adminApi.patch(`/admin/complaints/${c.id}`, { status: 'RESOLVED' }); loadAll(); }}>Resolve</button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <h3 style={{ margin: '8px 0 0', fontSize: 16 }}>Seat Switch Requests ({switches.length})</h3>
+              <div className="fp-desktop-table" style={s.tableWrap}>
+                <table style={s.table}>
+                  <thead><tr><th style={s.th}>Customer</th><th style={s.th}>Driver</th><th style={s.th}>Switch &amp; Reason</th><th style={s.th}>Status</th><th style={s.th}>Action</th></tr></thead>
+                  <tbody>
+                    {switches.map((sw) => (
+                      <tr key={sw.id}>
+                        <td style={s.td}>{sw.customerName}</td>
+                        <td style={s.td}>{sw.driverName}</td>
+                        <td style={s.td}>{sw.fromSeat} → {sw.toSeat}: {sw.reason}</td>
+                        <td style={s.td}>{sw.status}</td>
+                        <td style={s.td}>{sw.status === 'PENDING' ? <><button type="button" style={s.btnLightSm} onClick={() => resolveSwitch(sw.id, 'APPROVED')}>Approve</button> <button type="button" style={s.btnLightSm} onClick={() => resolveSwitch(sw.id, 'REJECTED')}>Reject</button></> : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+
+
+              <div className="fp-mobile-cards">
+                {switches.map((sw) => (
+                  <div key={sw.id} style={s.panelBox}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <strong style={{ fontSize: 15 }}>{sw.customerName}</strong>
+                      <span style={s.badge}>{sw.status}</span>
+                    </div>
+                    <div style={{ fontSize: 12, marginBottom: 4 }}><strong>Driver:</strong> {sw.driverName}</div>
+                    <div style={{ fontSize: 12, marginBottom: 8 }}>{sw.fromSeat} → {sw.toSeat}: {sw.reason}</div>
+                    {sw.status === 'PENDING' && (
+                      <div style={{ display: 'flex', gap: 8, paddingTop: 6, borderTop: '1px solid #f1f5f9' }}>
+                        <button type="button" style={s.btnLightSm} onClick={() => resolveSwitch(sw.id, 'APPROVED')}>Approve</button>
+                        <button type="button" style={s.btnLightSm} onClick={() => resolveSwitch(sw.id, 'REJECTED')}>Reject</button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeNav === 'settings' && (
+            <div className="fp-admin-page" style={s.page}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>Platform Settings &amp; Pricing</h2>
+                  <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>Configure discovery radius, seat hold TTL, and commission rates.</p>
+                </div>
+                <button
+                  type="button"
+                  style={{ ...s.btnGreen, padding: '10px 18px', fontSize: 13 }}
+                  onClick={() => {
+                    localStorage.setItem('fp_seat_fare', String(seatFare));
+                    localStorage.setItem('fp_platform_settings', JSON.stringify(platformCfg));
+                    toast('Platform settings saved!');
+                  }}
+                >
+                  Save Settings
+                </button>
+              </div>
+
+              <div className="fp-kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+                <div style={s.panelBox}>
+                  <label style={s.lbl}>Nearby Search Radius (KM)</label>
+                  <input type="number" step="0.5" style={s.inp} value={platformCfg.radiusKm} onChange={(e) => setPlatformCfg({ ...platformCfg, radiusKm: Number(e.target.value || 2) })} />
+                </div>
+                <div style={s.panelBox}>
+                  <label style={s.lbl}>Seat Reservation Expiry (Seconds)</label>
+                  <input type="number" style={s.inp} value={platformCfg.seatExpirySec} onChange={(e) => setPlatformCfg({ ...platformCfg, seatExpirySec: Number(e.target.value || 180) })} />
+                </div>
+                <div style={s.panelBox}>
+                  <label style={s.lbl}>Default Seat Fare (₹)</label>
+                  <input type="number" style={s.inp} value={seatFare} onChange={(e) => setSeatFare(Number(e.target.value || 250))} />
+                </div>
+              </div>
+
+              <div className="fp-desktop-table" style={s.tableWrap}>
+                <table style={s.table}>
+                  <thead>
+                    <tr>
+                      <th style={s.th}>Vehicle Type</th>
+                      <th style={s.th}>Base Fare (₹)</th>
+                      <th style={s.th}>Per KM (₹)</th>
+                      <th style={s.th}>Min Fare (₹)</th>
+                      <th style={s.th}>Wait/Min (₹)</th>
+                      <th style={s.th}>Commission (%)</th>
+                      <th style={s.th}>Cancel Fee (%)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {platformCfg.pricing.map((row, idx) => {
+                      const upd = (field: keyof typeof row, val: number) =>
+                        setPlatformCfg((prev) => ({
+                          ...prev,
+                          pricing: prev.pricing.map((r, i) => (i === idx ? { ...r, [field]: val } : r)),
+                        }));
+                      return (
+                        <tr key={row.type}>
+                          <td style={s.td}><strong>{row.type}</strong></td>
+                          <td style={s.td}><input type="number" step="0.5" style={{ ...s.inp, width: 84 }} value={row.baseFare} onChange={(e) => upd('baseFare', Number(e.target.value))} /></td>
+                          <td style={s.td}><input type="number" step="0.5" style={{ ...s.inp, width: 84 }} value={row.perKm} onChange={(e) => upd('perKm', Number(e.target.value))} /></td>
+                          <td style={s.td}><input type="number" step="0.5" style={{ ...s.inp, width: 84 }} value={row.minFare} onChange={(e) => upd('minFare', Number(e.target.value))} /></td>
+                          <td style={s.td}><input type="number" step="0.5" style={{ ...s.inp, width: 84 }} value={row.waitMin} onChange={(e) => upd('waitMin', Number(e.target.value))} /></td>
+                          <td style={s.td}><input type="number" step="0.5" style={{ ...s.inp, width: 84 }} value={row.commission} onChange={(e) => upd('commission', Number(e.target.value))} /></td>
+                          <td style={s.td}><input type="number" step="0.5" style={{ ...s.inp, width: 84 }} value={row.cancelFee} onChange={(e) => upd('cancelFee', Number(e.target.value))} /></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="fp-mobile-cards">
+                {platformCfg.pricing.map((row, idx) => {
+                  const upd = (field: keyof typeof row, val: number) =>
+                    setPlatformCfg((prev) => ({
+                      ...prev,
+                      pricing: prev.pricing.map((r, i) => (i === idx ? { ...r, [field]: val } : r)),
+                    }));
+                  return (
+                    <div key={row.type} style={s.panelBox}>
+                      <strong style={{ fontSize: 15, display: 'block', marginBottom: 8 }}>{row.type}</strong>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                        <div><label style={s.lbl}>Base Fare (₹)</label><input type="number" step="0.5" style={s.inp} value={row.baseFare} onChange={(e) => upd('baseFare', Number(e.target.value))} /></div>
+                        <div><label style={s.lbl}>Per KM (₹)</label><input type="number" step="0.5" style={s.inp} value={row.perKm} onChange={(e) => upd('perKm', Number(e.target.value))} /></div>
+                        <div><label style={s.lbl}>Min Fare (₹)</label><input type="number" step="0.5" style={s.inp} value={row.minFare} onChange={(e) => upd('minFare', Number(e.target.value))} /></div>
+                        <div><label style={s.lbl}>Wait/Min (₹)</label><input type="number" step="0.5" style={s.inp} value={row.waitMin} onChange={(e) => upd('waitMin', Number(e.target.value))} /></div>
+                        <div><label style={s.lbl}>Commission (%)</label><input type="number" step="0.5" style={s.inp} value={row.commission} onChange={(e) => upd('commission', Number(e.target.value))} /></div>
+                        <div><label style={s.lbl}>Cancel Fee (%)</label><input type="number" step="0.5" style={s.inp} value={row.cancelFee} onChange={(e) => upd('cancelFee', Number(e.target.value))} /></div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {verifyDriverId && (() => {
+        const vd = drivers.find((x) => x.id === verifyDriverId);
+        if (!vd) return null;
+        const docList = [
+          { key: 'drivingLicense', label: 'Driving Licence', fallback: 'https://placehold.co/600x400?text=DRIVING_LICENSE' },
+          { key: 'medicalCertificate', label: 'Medical Certificate', fallback: 'https://placehold.co/600x400?text=MEDICAL_CERTIFICATE' },
+          { key: 'panCard', label: 'PAN Card', fallback: 'https://placehold.co/600x400?text=PAN_CARD' },
+          { key: 'aadharCard', label: 'Aadhaar Card', fallback: 'https://placehold.co/600x400?text=AADHAR_CARD' },
+          { key: 'vehicleRc', label: 'Vehicle RC', fallback: 'https://placehold.co/600x400?text=VEHICLE_RC' },
+          { key: 'insurance', label: 'Insurance', fallback: 'https://placehold.co/600x400?text=INSURANCE' },
+          { key: 'profilePhoto', label: 'Profile Photo', fallback: 'https://placehold.co/600x400?text=PROFILE_PHOTO' },
+        ];
+        const docsMap = vd.kycDocs || {};
+        return (
+          <div style={s.modalBackdrop} onClick={() => setVerifyDriverId(null)}>
+            <div style={{ ...s.loginCard, maxWidth: 620, maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <div>
+                  <h3 style={{ margin: 0 }}>Verify KYC Documents — {vd.fullName}</h3>
+                  <div style={s.muted}>{vd.mobileNumber} • Overall Status: <strong>{vd.kycStatus || 'PENDING'}</strong></div>
+                </div>
+                <button type="button" style={s.btnLightSm} onClick={() => setVerifyDriverId(null)}>✕</button>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {docList.map((doc) => {
+                  const stObj = docsMap[doc.key] || {};
+                  const docStatus = stObj.status || 'PENDING';
+                  const docUrl = stObj.url || (doc.key === 'drivingLicense' && vd.kycDocUrl ? vd.kycDocUrl : doc.fallback);
+                  return (
+                    <div key={doc.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: '10px 12px', border: '1px solid #e5e7eb', borderRadius: 10, background: '#f8fafc' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <strong style={{ fontSize: 13 }}>{doc.label}</strong>
+                        <a href={docUrl} target="_blank" rel="noreferrer" style={{ fontSize: 12, fontWeight: 700, color: '#0369a1' }}>View</a>
+                        <span style={{ ...s.badge, background: docStatus === 'VERIFIED' ? '#dcfce7' : docStatus === 'REJECTED' ? '#fee2e2' : '#fef3c7', color: docStatus === 'VERIFIED' ? '#15803d' : docStatus === 'REJECTED' ? '#b91c1c' : '#92400e' }}>
+                          {docStatus}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          style={{ ...s.btnLightSm, background: '#16a34a', color: '#fff', border: 'none' }}
+                          onClick={async () => {
+                            await adminApi.patch(`/admin/drivers/${vd.id}/kyc`, { docKey: doc.key, docStatus: 'VERIFIED' });
+                            toast(`${doc.label} verified!`);
+                            loadAll();
+                          }}
+                        >
+                          Verify
+                        </button>
+                        <button
+                          type="button"
+                          style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }}
+                          onClick={async () => {
+                            await adminApi.patch(`/admin/drivers/${vd.id}/kyc`, { docKey: doc.key, docStatus: 'REJECTED' });
+                            toast(`${doc.label} rejected`, 'error');
+                            loadAll();
+                          }}
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  style={{ ...s.btnDark, background: '#16a34a' }}
+                  onClick={async () => {
+                    await adminApi.patch(`/admin/drivers/${vd.id}/kyc`, { kycStatus: 'VERIFIED' });
+                    toast(`${vd.fullName} — All KYC verified!`);
+                    setVerifyDriverId(null);
+                    loadAll();
+                  }}
+                >
+                  Verify All &amp; Approve
+                </button>
+                <button type="button" style={s.btnLight} onClick={() => setVerifyDriverId(null)}>Close</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {kycPreview && (
+        <div style={s.modalBackdrop} onClick={() => setKycPreview(null)}>
+          <div style={{ ...s.loginCard, maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <h3 style={{ margin: 0 }}>KYC Document — {kycPreview.name}</h3>
+              <button type="button" style={s.btnLightSm} onClick={() => setKycPreview(null)}>✕</button>
+            </div>
+            <img src={kycPreview.url} alt="KYC Document" style={{ width: '100%', maxHeight: '70vh', objectFit: 'contain', borderRadius: 10, border: '1px solid #e5e7eb' }} />
+          </div>
+        </div>
+      )}
+
+      {showAllBookingsLog && (
+        <div style={s.modalBackdrop} onClick={() => setShowAllBookingsLog(false)}>
+          <div style={{ ...s.loginCard, maxWidth: 860, maxHeight: '88vh', display: 'flex', flexDirection: 'column', gap: 12 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h2 style={{ margin: 0 }}>All Seat Booking Logs ({bookings.length})</h2>
+              <button type="button" style={s.btnLightSm} onClick={() => setShowAllBookingsLog(false)}>✕</button>
+            </div>
+            <div style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {bookings.map((b) => (
+                <div key={b.id} style={{ padding: 12, borderRadius: 10, border: '1px solid #e5e7eb', fontSize: 13 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                    <div>
+                      <strong style={{ fontFamily: 'monospace', fontSize: 12 }}>BK-{String(b.id).slice(0, 8).toUpperCase()}</strong>
+                      <span style={{ ...s.muted, marginLeft: 8 }}>{b.createdAt ? `${fmtDate(b.createdAt)} ${fmtTime(b.createdAt)}` : '—'}</span>
+                    </div>
+                    <span style={{ ...s.badge, background: b.status === 'NOT_COMING' ? '#fee2e2' : b.status === 'DELAYED' ? '#fef3c7' : '#dcfce7', color: b.status === 'NOT_COMING' ? '#b91c1c' : b.status === 'DELAYED' ? '#92400e' : '#15803d' }}>
+                      {b.status}
+                    </span>
+                  </div>
+                  <div style={{ marginTop: 6, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <span><strong>{b.customerName}</strong> ({b.customerMobile}) · Seat <strong>{b.seatNumber}</strong></span>
+                    <strong>₹{b.status === 'NOT_COMING' ? '0.00' : Number(b.fareAmount || seatFare).toFixed(2)} ({b.paymentMethod || 'UPI'})</strong>
+                  </div>
+                  <div style={{ ...s.muted, marginTop: 4 }}>
+                    Driver: {b.driverName} ({b.vehicleRegistration || '—'}) • {b.pickupStop} → {b.dropStop}
+                    {b.delayMinutes ? ` • +${b.delayMinutes}m delay` : ''}
+                    {b.delayReason ? ` • Note: ${b.delayReason}` : ''}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showUserModal && (
+        <div style={s.modalBackdrop} onClick={() => setShowUserModal(false)}>
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setUsrErr('');
+              if (usrForm.fullName.trim().length < 2 || usrForm.mobileNumber.trim().length < 6 || (!editingUserId && usrForm.password.length < 6)) {
+                setUsrErr(editingUserId ? 'Name and mobile are required.' : 'Name, mobile, and password (6+ chars) are required.');
+                return;
+              }
+              try {
+                if (editingUserId) {
+                  await adminApi.patch(`/admin/users/${editingUserId}`, {
+                    fullName: usrForm.fullName.trim(),
+                    mobileNumber: usrForm.mobileNumber.trim(),
+                    email: usrForm.email.trim() || undefined,
+                    dateOfBirth: usrForm.dateOfBirth,
+                    preferredPickup: usrForm.preferredPickup.trim() || undefined,
+                    preferredDrop: usrForm.preferredDrop.trim() || undefined,
+                    preferredTime: usrForm.preferredTime.trim() || undefined,
+                    preferredDropTime: usrForm.preferredDropTime.trim() || undefined,
+                    preferredCarType: usrForm.preferredCarType,
+                  });
+                  toast('User updated!');
+                } else {
+                  await adminApi.post('/auth/register', {
+                    role: 'CUSTOMER',
+                    fullName: usrForm.fullName.trim(),
+                    mobileNumber: usrForm.mobileNumber.trim(),
+                    email: usrForm.email.trim() || undefined,
+                    password: usrForm.password,
+                    dateOfBirth: usrForm.dateOfBirth,
+                    acceptedTerms: true,
+                    preferredPickup: usrForm.preferredPickup.trim() || undefined,
+                    preferredDrop: usrForm.preferredDrop.trim() || undefined,
+                    preferredTime: usrForm.preferredTime.trim() || undefined,
+                    preferredDropTime: usrForm.preferredDropTime.trim() || undefined,
+                    preferredCarType: usrForm.preferredCarType,
+                  });
+                  toast('User created!');
+                }
+                setShowUserModal(false);
+                setEditingUserId(null);
+                setUsrForm({ fullName: '', mobileNumber: '', email: '', password: '', dateOfBirth: '1996-04-12', preferredPickup: '', preferredDrop: '', preferredTime: '', preferredDropTime: '', preferredCarType: 'Sedan' });
+                loadAll();
+              } catch (err: any) {
+                setUsrErr(err?.response?.data?.message || 'Failed to save user');
+              }
+            }}
+            style={{ ...s.loginCard, maxWidth: 640, maxHeight: '90vh', overflowY: 'auto' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h2 style={{ margin: 0 }}>{editingUserId ? 'Edit User' : 'Create New User'}</h2>
+              <button type="button" style={s.btnLightSm} onClick={() => setShowUserModal(false)}>✕</button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+              <div><label style={s.lbl}>Full Name</label><input style={s.inp} placeholder="Full Name" value={usrForm.fullName} onChange={(e) => setUsrForm({ ...usrForm, fullName: e.target.value })} required /></div>
+              <div><label style={s.lbl}>Mobile Number</label><input style={s.inp} placeholder="+91..." value={usrForm.mobileNumber} onChange={(e) => setUsrForm({ ...usrForm, mobileNumber: e.target.value })} required /></div>
+              <div><label style={s.lbl}>Email (Optional)</label><input style={s.inp} type="email" placeholder="user@example.com" value={usrForm.email} onChange={(e) => setUsrForm({ ...usrForm, email: e.target.value })} /></div>
+              {!editingUserId && (
+                <div><label style={s.lbl}>Password (min 6 chars)</label><input style={s.inp} type="password" placeholder="Password" value={usrForm.password} onChange={(e) => setUsrForm({ ...usrForm, password: e.target.value })} required /></div>
+              )}
+              <div><label style={s.lbl}>Date of Birth</label><DateInputDMY style={s.inp} value={usrForm.dateOfBirth} onChange={(v) => setUsrForm({ ...usrForm, dateOfBirth: v })} /></div>
+              <div><label style={s.lbl}>Preferred Pickup</label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="e.g. Kharadi" value={usrForm.preferredPickup} onChange={(v) => setUsrForm({ ...usrForm, preferredPickup: v })} /></div>
+              <div><label style={s.lbl}>Preferred Drop</label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="e.g. Hinjewadi" value={usrForm.preferredDrop} onChange={(v) => setUsrForm({ ...usrForm, preferredDrop: v })} /></div>
+              <div><label style={s.lbl}>Pickup Time</label><input style={s.inp} type="time" value={usrForm.preferredTime} onChange={(e) => setUsrForm({ ...usrForm, preferredTime: e.target.value })} /></div>
+              <div><label style={s.lbl}>Drop Time</label><input style={s.inp} type="time" value={usrForm.preferredDropTime} onChange={(e) => setUsrForm({ ...usrForm, preferredDropTime: e.target.value })} /></div>
+              <div><label style={s.lbl}>Preferred Car Type</label><select style={s.inp} value={usrForm.preferredCarType} onChange={(e) => setUsrForm({ ...usrForm, preferredCarType: e.target.value })}><option value="Sedan">Sedan</option><option value="SUV">SUV</option><option value="Hatchback">Hatchback</option><option value="7 Seater">7 Seater</option></select></div>
+            </div>
+            {usrErr ? <div style={{ color: '#dc2626', fontSize: 12, marginTop: 8 }}>{usrErr}</div> : null}
+            <button type="submit" style={{ ...s.btnDark, marginTop: 14, width: '100%' }}>{editingUserId ? 'Save Changes' : 'Create User Account'}</button>
+          </form>
+        </div>
+      )}
+
+      {showRegModal && (
+        <div style={s.modalBackdrop}>
+          <form onSubmit={handleRegisterDriver} style={{ ...s.loginCard, maxWidth: 720, maxHeight: '90vh', overflowY: 'auto' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h2 style={{ margin: 0 }}>Register New Driver</h2>
+              <button type="button" style={s.btnLightSm} onClick={() => setShowRegModal(false)}>✕</button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+              <div><label style={s.lbl}>Full Name</label><input style={s.inp} placeholder="Full Name" value={regForm.fullName} onChange={(e) => setRegForm({ ...regForm, fullName: e.target.value })} /></div>
+              <div><label style={s.lbl}>Mobile Number</label><input style={s.inp} placeholder="Mobile (+91...)" value={regForm.mobileNumber} onChange={(e) => setRegForm({ ...regForm, mobileNumber: e.target.value })} /></div>
+              <div><label style={s.lbl}>Email (Optional)</label><input style={s.inp} type="email" placeholder="driver@example.com" value={regForm.email} onChange={(e) => setRegForm({ ...regForm, email: e.target.value })} /></div>
+              <div><label style={s.lbl}>Password (min 6 chars)</label><input style={s.inp} type="password" placeholder="Password (6+ chars)" value={regForm.password} onChange={(e) => setRegForm({ ...regForm, password: e.target.value })} /></div>
+              <div><label style={s.lbl}>Date of Birth (18+)</label><DateInputDMY style={s.inp} value={regForm.dateOfBirth} onChange={(v) => setRegForm({ ...regForm, dateOfBirth: v })} /></div>
+              <div><label style={s.lbl}>Home Address</label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="Home Address" value={regForm.homeAddress} onChange={(v) => setRegForm({ ...regForm, homeAddress: v })} /></div>
+              <div><label style={s.lbl}>Office Address</label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="Office Address" value={regForm.officeAddress} onChange={(v) => setRegForm({ ...regForm, officeAddress: v })} /></div>
+              <div><label style={s.lbl}>Car Type</label><select style={s.inp} value={regForm.carType} onChange={(e) => setRegForm({ ...regForm, carType: e.target.value })}><option value="Sedan">Sedan (4 Seats)</option><option value="SUV">SUV (6 Seats)</option><option value="Hatchback">Hatchback (4 Seats)</option><option value="7 Seater">7 Seater (6 Seats)</option></select></div>
+              <div><label style={s.lbl}>Vehicle Registration</label><input style={s.inp} placeholder="MH-12-AB-1234" value={regForm.regNo} onChange={(e) => setRegForm({ ...regForm, regNo: e.target.value })} /></div>
+              <div><label style={s.lbl}>Vehicle Model</label><input style={s.inp} placeholder="Swift Dzire" value={regForm.model} onChange={(e) => setRegForm({ ...regForm, model: e.target.value })} /></div>
+              <div><label style={s.lbl}>Vehicle Colour</label><input style={s.inp} placeholder="White" value={regForm.colour} onChange={(e) => setRegForm({ ...regForm, colour: e.target.value })} /></div>
+            </div>
+            {regErr ? <div style={{ color: '#dc2626', fontSize: 12, marginTop: 8 }}>{regErr}</div> : null}
+            <button type="submit" style={{ ...s.btnDark, marginTop: 14, width: '100%' }}>Create Driver Account</button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const s: Record<string, React.CSSProperties> = {
+  shell: { display: 'flex', flexDirection: 'column', height: '100vh', background: '#f3f4f6', fontFamily: 'system-ui, sans-serif' },
+  header: { background: '#0f0f10', color: '#fff', padding: '0 20px', height: 54, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 },
+  menuBtn: { background: '#27272a', color: '#fff', border: '1px solid #3f3f46', borderRadius: 6, padding: '5px 8px', cursor: 'pointer', display: 'inline-flex' },
+  pill: { padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: '#fff' },
+  workspace: { flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' },
+  sidebar: { width: 224, background: '#0b1120', color: '#cbd5e1', display: 'flex', flexDirection: 'column', flexShrink: 0, overflowY: 'auto' },
+  sbNav: { flex: 1, padding: '8px 6px 8px 8px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 0 },
+  sbItem: { display: 'flex', alignItems: 'center', gap: 11, padding: '6px 12px', borderRadius: 10, border: '1px solid transparent', background: 'transparent', color: '#94a3b8', fontSize: 13.5, fontWeight: 600, cursor: 'pointer', textAlign: 'left', width: '100%' },
+  sbItemActive: { background: 'rgba(16,185,129,0.14)', borderColor: 'rgba(16,185,129,0.35)', color: '#34d399' },
+  main: { flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 },
+  page: { flex: 1, padding: '18px 22px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 },
+  filterTop: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 12 },
+  searchPanel: { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: '12px 16px', display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' },
+  tableWrap: { flex: 1, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, overflow: 'auto' },
+  table: { width: '100%', borderCollapse: 'collapse', fontSize: 13, textAlign: 'left' },
+  th: { position: 'sticky', top: 0, background: '#f8fafc', borderBottom: '1px solid #e5e7eb', padding: '11px 12px', fontSize: 11, fontWeight: 700, color: '#52525b', textTransform: 'uppercase', whiteSpace: 'nowrap' },
+  td: { padding: 12, borderBottom: '1px solid #f1f5f9', verticalAlign: 'middle' },
+  muted: { fontSize: 12, color: '#71717a' },
+  lbl: { display: 'block', fontSize: 11, fontWeight: 700, color: '#52525b', textTransform: 'uppercase', marginBottom: 4 },
+  inp: { width: '100%', height: 38, padding: '0 10px', border: '1px solid #d4d4d8', borderRadius: 8, fontSize: 13, background: '#fff', boxSizing: 'border-box' },
+  btnDark: { background: '#111', color: '#fff', border: 'none', borderRadius: 8, padding: '0 16px', height: 38, fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  btnLight: { background: '#fff', color: '#111', border: '1px solid #d4d4d8', borderRadius: 8, padding: '0 14px', height: 38, fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  btnLightSm: { background: '#fff', color: '#111', border: '1px solid #d4d4d8', borderRadius: 6, padding: '4px 10px', fontSize: 12, fontWeight: 700, cursor: 'pointer' },
+  btnGreen: { background: '#10b981', color: '#052e16', border: 'none', borderRadius: 6, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 },
+  btnOutlineDark: { background: '#27272a', color: '#fff', border: '1px solid #3f3f46', borderRadius: 6, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' },
+  copyBtn: { background: 'none', border: '1px solid #e5e7eb', borderRadius: 5, padding: '2px 6px', fontSize: 11, cursor: 'pointer' },
+  badge: { display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 11, fontWeight: 700 },
+  kpiGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 },
+  kpiCard: { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 14, padding: 16 },
+  panelBox: { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 14, padding: 16 },
+  loginWrap: { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f3f4f6', padding: 20 },
+  loginCard: { width: '100%', maxWidth: 380, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 16, padding: 24, boxShadow: '0 4px 16px rgba(0,0,0,0.06)' },
+  modalBackdrop: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 },
+};

@@ -67,7 +67,9 @@ export const LoginScreen: React.FC = () => {
     setBusy(true);
     try {
       await saveServerUrl(serverUrl);
+      const regRole = role === 'CUSTOMER' ? 'CUSTOMER' : 'DRIVER';
       const res = await api.post('/auth/register', {
+        role: regRole,
         fullName: fullName.trim(),
         mobileNumber: mobileNumber.trim(),
         password,
@@ -85,7 +87,7 @@ export const LoginScreen: React.FC = () => {
           `Reference ${data.verificationReference}: Enter the 6-digit verification code sent to the parent/guardian.`
         );
       } else {
-        await login(mobileNumber.trim(), password, 'DRIVER');
+        await login(mobileNumber.trim(), password, regRole);
       }
     } catch (err: any) {
       Alert.alert('Registration Failed', err?.response?.data?.message || 'Unable to register.');
@@ -169,7 +171,7 @@ export const LoginScreen: React.FC = () => {
           </Text>
 
           <View style={styles.roleSwitch}>
-            {(['DRIVER', 'ADMIN'] as const).map((r) => (
+            {(['DRIVER', 'CUSTOMER', 'ADMIN'] as const).map((r) => (
               <TouchableOpacity
                 key={r}
                 activeOpacity={0.85}
@@ -180,7 +182,7 @@ export const LoginScreen: React.FC = () => {
                 style={[styles.roleBtn, role === r && styles.roleBtnActive]}
               >
                 <Text style={[styles.roleText, role === r && styles.roleTextActive]}>
-                  {r === 'DRIVER' ? 'Driver' : 'Admin'}
+                  {r === 'DRIVER' ? 'Driver' : r === 'CUSTOMER' ? 'Customer' : 'Admin'}
                 </Text>
               </TouchableOpacity>
             ))}
@@ -217,7 +219,9 @@ export const LoginScreen: React.FC = () => {
                 style={[styles.loginBtn, busy && styles.loginBtnDisabled]}
               >
                 <Text style={styles.loginBtnText}>
-                  {busy ? 'Signing in...' : `Continue as ${role === 'DRIVER' ? 'Driver' : 'Admin'}`}
+                  {busy
+                    ? 'Signing in...'
+                    : `Continue as ${role === 'DRIVER' ? 'Driver' : role === 'CUSTOMER' ? 'Customer' : 'Admin'}`}
                 </Text>
               </TouchableOpacity>
             ) : mode === 'REGISTER' ? (

@@ -43,8 +43,8 @@ export const TripsPage: React.FC = () => {
                 <td>{t.driverName || '-'}</td>
                 <td>{t.vehicleRegistration || '-'}</td>
                 <td>{t.distanceMeters ? `${(t.distanceMeters / 1000).toFixed(2)} km` : '-'}</td>
-                <td>{t.startedAt ? new Date(t.startedAt).toLocaleString() : '-'}</td>
-                <td>{t.completedAt ? new Date(t.completedAt).toLocaleString() : '-'}</td>
+                <td>{t.startedAt ? new Date(t.startedAt).toLocaleString('en-GB') : '-'}</td>
+                <td>{t.completedAt ? new Date(t.completedAt).toLocaleString('en-GB') : '-'}</td>
               </tr>
             ))}
           </tbody>

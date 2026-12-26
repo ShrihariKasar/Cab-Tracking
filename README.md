@@ -1,11 +1,12 @@
-# FleetPulse — Cab Live Tracking Application
+# FleetPulse — Cab Live Tracking & Ride-Sharing Platform
 
-Corporate cab live GPS tracking application built with **React Native + TypeScript** (shared Driver & Admin mobile app), **Node.js + Express + Socket.IO**, **PostgreSQL** (with embedded `@electric-sql/pglite` support for zero-install local runs), and **Firebase Cloud Messaging**.
+Corporate cab live GPS tracking and ride-sharing platform built with **Django 5 + `python-socketio` + Uvicorn ASGI** (`backend-django/`), **React 18 + TypeScript + Vite** (`admin/` web portals for Admin, Driver, and Passenger), and **React Native + TypeScript** (`mobile/` Android & iOS app).
 
 ## Live Hosted Links (Production Backend — Render)
 
-- **Driver Web Portal:** https://fleetpulse-backend-w864.onrender.com/driver
 - **Admin Live Monitor:** https://fleetpulse-backend-w864.onrender.com/monitor
+- **Driver Web Portal:** https://fleetpulse-backend-w864.onrender.com/driver
+- **User / Passenger Portal:** https://fleetpulse-backend-w864.onrender.com/user
 - **API Base URL:** `https://fleetpulse-backend-w864.onrender.com/api` (default in the mobile app)
 - **Health Check:** https://fleetpulse-backend-w864.onrender.com/api/health
 - **Privacy Policy:** https://fleetpulse-backend-w864.onrender.com/privacy-policy
@@ -13,58 +14,79 @@ Corporate cab live GPS tracking application built with **React Native + TypeScri
 
 ## Monorepo Structure
 
-- `mobile/` — Shared React Native + TypeScript app (Driver & Admin roles, background GPS tracking, offline queue, Keychain/Keystore token storage, Google Maps, runtime Server URL config)
-- `backend/` — Node.js + Express + TypeScript REST API, Socket.IO real-time tracking gateway, PostgreSQL schema & migrations, FCM push alerts, plus `/driver` and `/monitor` web views for instant field testing
-- `scripts/` — `start-field-test.ps1` launcher for backend + Cloudflare/ngrok HTTPS tunnel
-- `screenshots/` — Mobile UI (`375×812`, `320×568`) and live field-test screenshots
-- `documentation/` — Setup, database, GPS tracking, security, and testing documentation
+- `backend-django/` — Django 5 + ASGI (`uvicorn`) + `python-socketio` backend: REST API, real-time GPS & ride WebSocket events, SQLite/PostgreSQL database, JWT authentication, and dynamic serving of the built `admin/dist/` web portals
+- `admin/` — React 18 + TypeScript + Vite web application providing three portals:
+  - `/monitor` — Admin Fleet Console (sidebar navigation, dashboard, live vehicle map, driver registration, fixed route management, seat & booking management, ride history)
+  - `/driver` — Driver Web Portal (live GPS ride tracking, multi-stop & fixed routes, home/office address presets, car type & seat availability management, passenger OTP verification, ride history, editable profile)
+  - `/user` — Passenger Web Portal (stop-aware ride search, visual car seat layout, seat booking with OTP confirmation, seat-switch requests, delay / not-coming status updates, ride history, editable profile)
+- `mobile/` — Shared React Native + TypeScript app (Android & iOS, Driver & Admin roles, background GPS tracking, offline queue, Keychain/Keystore token storage, road-following maps, place search, ride history, profile & vehicle editing)
+- `scripts/` — Helper scripts such as `start-field-test.ps1`
+- `screenshots/` — Mobile UI (`375×812`) and live field-test screenshots
+- `documentation/` — Setup, API, database, GPS tracking, security, and deployment documentation
 
-## Quick Start (Live Field Test: Laptop + Phone)
+## Key Features
 
-1. **Configure & Migrate Database**:
-   ```powershell
-   cd backend
-   cp .env.example .env
-   # Use DATABASE_URL=pglite://./data/pgdata for zero-install local PostgreSQL, or your PostgreSQL URI
-   npm install
-   npm run migrate
-   npx tsx src/database/seed.ts
-   ```
-   Seeded test accounts:
-   - **Admin:** `+15550000001` / `Admin@1234`
-   - **Driver:** `+15550000002` / `Driver@1234` (`KA-01-AB-1234`)
+- **Real-Time Live Tracking:** Live GPS streaming over Socket.IO with road-following OSRM routes, moving vehicle markers, driver contact details, and recent ride history.
+- **Multi-Stop & Fixed Routes:** Drivers and admins can configure start/end points, middle stops, and fixed recurring routes with assigned stop members; passengers can search rides matching their pickup and drop-off stops.
+- **Visual Seat Layout & OTP Verification:** Interactive car seat map (with right-hand driver orientation) showing open/taken seats. Confirming a seat generates a passenger OTP to share with the driver for boarding verification.
+- **Passenger Ride Controls:** Delay (`+10m`) and `Not Coming` notifications, plus seat-switch requests with reasons.
+- **Persistent Sessions & Tabs:** Login sessions and active portal tabs (`Active`, `Ride History`, `Profile`, and Admin sidebar views) persist across browser refreshes.
 
-2. **Open Live Portals**:
-   - **Laptop (Admin Live Map):** Open https://fleetpulse-backend-w864.onrender.com/monitor
-   - **Phone (Driver GPS Tracker):** Open https://fleetpulse-backend-w864.onrender.com/driver (or use the FleetPulse mobile app) and tap **START RIDE**.
+## Quick Start (Local Development & LAN Field Test)
 
-## Local Running Commands
-
-### Backend API & Web Portals
+### 1. Build the Web Portals (`admin/`)
+`backend-django` serves the compiled bundle from `admin/dist/`:
 ```powershell
-cd backend
+cd admin
 npm install
-npm run migrate
-npm run dev
+npm run build
 ```
 
-### Mobile App (React Native)
+### 2. Configure, Migrate & Run Backend (`backend-django/`)
+```powershell
+cd backend-django
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+python manage.py migrate
+python manage.py migrate_sql
+python manage.py seed_data
+
+.\.venv\Scripts\uvicorn.exe fleetpulse.asgi:application --host 0.0.0.0 --port 4000
+```
+
+Seeded test accounts:
+- **Admin:** `+15550000001` / `Admin@1234`
+- **Driver:** `+15550000002` / `Driver@1234` (`KA-01-AB-1234`)
+
+### 3. Open Local or LAN Portals
+- **Admin Monitor:** `http://localhost:4000/monitor` (or `http://<YOUR_LAN_IP>:4000/monitor`)
+- **Driver Portal:** `http://localhost:4000/driver` (or `http://<YOUR_LAN_IP>:4000/driver`)
+- **User Portal:** `http://localhost:4000/user` (or `http://<YOUR_LAN_IP>:4000/user`)
+
+## Additional Commands
+
+### Web Frontend Dev Server (`admin/`)
+```powershell
+cd admin
+npm run dev
+npm run typecheck
+```
+
+### Mobile App (`mobile/`)
 ```powershell
 cd mobile
 npm install --legacy-peer-deps
 npm start
 # In another terminal:
 npm run android
+# Or on macOS for iOS:
+npm run ios
 ```
 
-### Build & Test Commands
+### Mobile Typecheck & Tests
 ```powershell
-# Backend build + Vitest suite
-cd backend
-npm run build
-npm test
-
-# Mobile TypeScript check + Jest suite
 cd mobile
 npm run typecheck
 npm test

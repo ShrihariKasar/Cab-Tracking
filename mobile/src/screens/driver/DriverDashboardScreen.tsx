@@ -36,6 +36,9 @@ export const DriverDashboardScreen: React.FC = () => {
   const [rideStarted, setRideStarted] = useState(false);
   const [pickupAddress, setPickupAddress] = useState('');
   const [destinationAddress, setDestinationAddress] = useState('');
+  const [middleStopsText, setMiddleStopsText] = useState('');
+  const [activeBookings, setActiveBookings] = useState<any[]>([]);
+  const [activeSwitches, setActiveSwitches] = useState<any[]>([]);
   const [savedHomeAddress, setSavedHomeAddress] = useState(user?.homeAddress || '');
   const [savedOfficeAddress, setSavedOfficeAddress] = useState(user?.officeAddress || '');
   const [startCoords, setStartCoords] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -203,12 +206,18 @@ export const DriverDashboardScreen: React.FC = () => {
         return;
       }
 
+      const parsedStops = middleStopsText
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((stopName) => ({ stopName }));
       const startRes = await api.post('/rides/start', {
         ...currentCoords,
         pickupAddress: pickupAddress.trim() || 'Current GPS Location',
         destinationAddress: destinationAddress.trim() || undefined,
         destinationLatitude: destCoords?.latitude,
         destinationLongitude: destCoords?.longitude,
+        stops: parsedStops,
       });
       const startedRideId = startRes.data?.data?.rideId || `local-${Date.now()}`;
       recordLocalRide({
@@ -312,7 +321,11 @@ export const DriverDashboardScreen: React.FC = () => {
           <View style={styles.flexText}>
             <Text style={styles.greeting}>{getTimeGreeting()}</Text>
             <Text style={[styles.driverName, { fontSize: scaleFont(17) }]}>{user?.fullName}</Text>
-            <Text style={styles.vehicleSub}>{user?.vehicle?.registrationNumber || 'No Vehicle Assigned'}</Text>
+            <Text style={styles.vehicleSub}>
+              {user?.vehicle?.registrationNumber
+                ? `${user.vehicle.registrationNumber} • ${user.vehicle.carType || 'Sedan'} (${Math.max(0, (user.vehicle.totalSeats || 4) - (user.vehicle.occupiedSeats?.length || 0))}/${user.vehicle.totalSeats || 4} seats)`
+                : 'No Vehicle Assigned'}
+            </Text>
           </View>
         </View>
         <TouchableOpacity
@@ -423,6 +436,13 @@ export const DriverDashboardScreen: React.FC = () => {
               placeholder="To (village, shop, city e.g. Pune)"
               placeholderTextColor={Theme.colors.textSecondary}
               style={styles.routeInput}
+            />
+            <TextInput
+              value={middleStopsText}
+              onChangeText={setMiddleStopsText}
+              placeholder="Middle Stops (comma separated e.g. Stop 2, Stop 3, Stop 4)"
+              placeholderTextColor={Theme.colors.textSecondary}
+              style={[styles.routeInput, { marginTop: 6 }]}
             />
             {activeField === 'pickup' && suggestions.length === 0 ? (
               <TouchableOpacity onPress={handleUseCurrentLocation} style={styles.currentLocBanner}>

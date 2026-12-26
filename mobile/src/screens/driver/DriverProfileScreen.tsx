@@ -16,6 +16,16 @@ import { api } from '../../services/api';
 import { getLocalRideHistory } from '../../services/secureStorage';
 import { useResponsive } from '../../utils/responsive';
 
+const CAR_TYPES = ['Sedan', 'SUV', 'Hatchback', '7 Seater'] as const;
+type CarType = (typeof CAR_TYPES)[number];
+
+const SEATS_BY_TYPE: Record<CarType, string[]> = {
+  Sedan: ['1A', '2A', '2B', '2C'],
+  Hatchback: ['1A', '2A', '2B', '2C'],
+  SUV: ['1A', '2A', '2B', '2C', '3A', '3B'],
+  '7 Seater': ['1A', '2A', '2B', '2C', '3A', '3B'],
+};
+
 export const DriverProfileScreen: React.FC = () => {
   const { user, updateUser, logout } = useAuth();
   const insets = useSafeAreaInsets();
@@ -27,6 +37,9 @@ export const DriverProfileScreen: React.FC = () => {
   const [regNumber, setRegNumber] = useState(user?.vehicle?.registrationNumber || '');
   const [carModel, setCarModel] = useState(user?.vehicle?.model || '');
   const [carColour, setCarColour] = useState(user?.vehicle?.colour || '');
+  const [carType, setCarType] = useState<CarType>(user?.vehicle?.carType || 'Sedan');
+  const [occupiedSeats, setOccupiedSeats] = useState<string[]>(user?.vehicle?.occupiedSeats || []);
+  const [savingSeats, setSavingSeats] = useState(false);
   const [saving, setSaving] = useState(false);
   const [rideHistory, setRideHistory] = useState<
     Array<{
@@ -128,11 +141,49 @@ export const DriverProfileScreen: React.FC = () => {
     );
   };
 
+  const activeCarType: CarType = (user?.vehicle?.carType as CarType) || carType || 'Sedan';
+  const activeSeats = SEATS_BY_TYPE[activeCarType] || SEATS_BY_TYPE.Sedan;
+  const totalSeats = activeSeats.length;
+  const validOccupied = occupiedSeats.filter((s) => activeSeats.includes(s));
+  const availableSeats = Math.max(0, totalSeats - validOccupied.length);
+
+  const handleToggleSeat = async (seatId: string) => {
+    if (!user || savingSeats) return;
+    const isTaken = validOccupied.includes(seatId);
+    const nextOccupied = isTaken
+      ? validOccupied.filter((s) => s !== seatId)
+      : [...validOccupied, seatId];
+    const prevOccupied = occupiedSeats;
+    setOccupiedSeats(nextOccupied);
+    setSavingSeats(true);
+    try {
+      await api.patch(`/drivers/${user.id}`, { occupiedSeats: nextOccupied });
+      if (user.vehicle) {
+        updateUser({
+          ...user,
+          vehicle: {
+            ...user.vehicle,
+            carType: activeCarType,
+            totalSeats,
+            occupiedSeats: nextOccupied,
+          },
+        });
+      }
+    } catch (err: any) {
+      setOccupiedSeats(prevOccupied);
+      Alert.alert('Seat Update Failed', err?.response?.data?.message || 'Unable to update seat status.');
+    } finally {
+      setSavingSeats(false);
+    }
+  };
+
   const handleSave = async () => {
     if (!user || !fullName.trim()) return;
     setSaving(true);
     try {
       const hasVehicle = regNumber.trim() && carModel.trim() && carColour.trim();
+      const targetSeats = SEATS_BY_TYPE[carType] || SEATS_BY_TYPE.Sedan;
+      const filteredOccupied = occupiedSeats.filter((s) => targetSeats.includes(s));
       await api.patch(`/drivers/${user.id}`, {
         fullName: fullName.trim(),
         homeAddress: homeAddress.trim() || null,
@@ -143,10 +194,14 @@ export const DriverProfileScreen: React.FC = () => {
                 registrationNumber: regNumber.trim(),
                 model: carModel.trim(),
                 colour: carColour.trim(),
+                carType,
+                totalSeats: targetSeats.length,
+                occupiedSeats: filteredOccupied,
               },
             }
           : {}),
       });
+      setOccupiedSeats(filteredOccupied);
       updateUser({
         ...user,
         fullName: fullName.trim(),
@@ -158,6 +213,9 @@ export const DriverProfileScreen: React.FC = () => {
               registrationNumber: regNumber.trim(),
               model: carModel.trim(),
               colour: carColour.trim(),
+              carType,
+              totalSeats: targetSeats.length,
+              occupiedSeats: filteredOccupied,
             }
           : user.vehicle,
       });
@@ -203,9 +261,97 @@ export const DriverProfileScreen: React.FC = () => {
         </View>
         <InfoRow label="Registration" value={user?.vehicle?.registrationNumber || 'Not Assigned'} />
         <View style={styles.divider} />
+        <InfoRow label="Car Type" value={activeCarType} />
+        <View style={styles.divider} />
         <InfoRow label="Model" value={user?.vehicle?.model || '-'} />
         <View style={styles.divider} />
         <InfoRow label="Colour" value={user?.vehicle?.colour || '-'} />
+        <View style={styles.divider} />
+        <InfoRow label="Seats Available" value={`${availableSeats} / ${totalSeats} available`} />
+      </View>
+
+      <View style={[styles.card, Theme.shadow.card]}>
+        <View style={[styles.cardHeader, { justifyContent: 'space-between' }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <AppIcon name="users" size={18} color={Theme.colors.text} />
+            <Text style={styles.sectionTitle}>Seat Availability Map</Text>
+          </View>
+          <View style={styles.seatBadge}>
+            <Text style={styles.seatBadgeText}>{availableSeats}/{totalSeats} Free</Text>
+          </View>
+        </View>
+        <Text style={styles.seatHint}>Tap any seat to mark it Taken or Available</Text>
+        <View style={styles.cabinBox}>
+          <View style={styles.seatRow}>
+            {(['1A'] as string[]).map((seatId) => {
+              const taken = validOccupied.includes(seatId);
+              return (
+                <TouchableOpacity
+                  key={seatId}
+                  onPress={() => handleToggleSeat(seatId)}
+                  disabled={savingSeats}
+                  style={[styles.seatPill, taken ? styles.seatPillTaken : styles.seatPillOpen]}
+                >
+                  <Text style={[styles.seatCode, taken ? styles.seatTextTaken : styles.seatTextOpen]}>{seatId}</Text>
+                  <Text style={[styles.seatState, taken ? styles.seatTextTaken : styles.seatStateOpen]}>
+                    {taken ? 'Taken' : 'Open'}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+            <View style={styles.driverSeatPill}>
+              <Text style={styles.driverSeatText}>Driver</Text>
+            </View>
+          </View>
+          <View style={styles.seatRow}>
+            {['2A', '2B', '2C'].map((seatId) => {
+              const taken = validOccupied.includes(seatId);
+              return (
+                <TouchableOpacity
+                  key={seatId}
+                  onPress={() => handleToggleSeat(seatId)}
+                  disabled={savingSeats}
+                  style={[styles.seatPill, taken ? styles.seatPillTaken : styles.seatPillOpen]}
+                >
+                  <Text style={[styles.seatCode, taken ? styles.seatTextTaken : styles.seatTextOpen]}>{seatId}</Text>
+                  <Text style={[styles.seatState, taken ? styles.seatTextTaken : styles.seatStateOpen]}>
+                    {taken ? 'Taken' : 'Open'}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          {activeSeats.includes('3A') ? (
+            <View style={styles.seatRow}>
+              {['3A', '3B'].map((seatId) => {
+                const taken = validOccupied.includes(seatId);
+                return (
+                  <TouchableOpacity
+                    key={seatId}
+                    onPress={() => handleToggleSeat(seatId)}
+                    disabled={savingSeats}
+                    style={[styles.seatPill, taken ? styles.seatPillTaken : styles.seatPillOpen]}
+                  >
+                    <Text style={[styles.seatCode, taken ? styles.seatTextTaken : styles.seatTextOpen]}>{seatId}</Text>
+                    <Text style={[styles.seatState, taken ? styles.seatTextTaken : styles.seatStateOpen]}>
+                      {taken ? 'Taken' : 'Open'}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          ) : null}
+        </View>
+        <View style={styles.seatLegendRow}>
+          <View style={styles.seatLegendItem}>
+            <View style={[styles.legendDot, { backgroundColor: '#FFFFFF', borderColor: Theme.colors.border }]} />
+            <Text style={styles.seatHint}>Available</Text>
+          </View>
+          <View style={styles.seatLegendItem}>
+            <View style={[styles.legendDot, { backgroundColor: '#5B21B6', borderColor: '#5B21B6' }]} />
+            <Text style={styles.seatHint}>Taken</Text>
+          </View>
+        </View>
       </View>
 
       <View style={[styles.card, Theme.shadow.card]}>
@@ -218,6 +364,22 @@ export const DriverProfileScreen: React.FC = () => {
             <TextInput value={fullName} onChangeText={setFullName} placeholder="Full Name" style={styles.input} />
             <TextInput value={homeAddress} onChangeText={setHomeAddress} placeholder="Home Address" style={styles.input} />
             <TextInput value={officeAddress} onChangeText={setOfficeAddress} placeholder="Office Address" style={styles.input} />
+            <View style={styles.carTypeRow}>
+              {CAR_TYPES.map((typeOption) => {
+                const selected = carType === typeOption;
+                return (
+                  <TouchableOpacity
+                    key={typeOption}
+                    onPress={() => setCarType(typeOption)}
+                    style={[styles.carTypeChip, selected ? styles.carTypeChipActive : null]}
+                  >
+                    <Text style={[styles.carTypeChipText, selected ? styles.carTypeChipTextActive : null]}>
+                      {typeOption}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
             <TextInput
               value={regNumber}
               onChangeText={setRegNumber}
@@ -419,4 +581,62 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   logoutText: { color: Theme.colors.error, fontWeight: '800', fontSize: 15 },
+  carTypeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  carTypeChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: Theme.colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  carTypeChipActive: { backgroundColor: '#5B21B6', borderColor: '#5B21B6' },
+  carTypeChipText: { fontSize: 13, fontWeight: '700', color: Theme.colors.text },
+  carTypeChipTextActive: { color: '#FFFFFF' },
+  seatBadge: {
+    backgroundColor: '#EEF2FF',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  seatBadgeText: { fontSize: 12, fontWeight: '800', color: '#4338CA' },
+  seatHint: { fontSize: 12, color: Theme.colors.textSecondary },
+  cabinBox: {
+    backgroundColor: '#F5F3FF',
+    borderRadius: 14,
+    padding: 12,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: '#E9D5FF',
+  },
+  seatRow: { flexDirection: 'row', justifyContent: 'center', gap: 10 },
+  driverSeatPill: {
+    minWidth: 74,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: '#E5E7EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  driverSeatText: { fontSize: 12, fontWeight: '700', color: '#374151' },
+  seatPill: {
+    minWidth: 74,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+  },
+  seatPillOpen: { backgroundColor: '#FFFFFF', borderColor: '#D1D5DB' },
+  seatPillTaken: { backgroundColor: '#5B21B6', borderColor: '#5B21B6' },
+  seatCode: { fontSize: 13, fontWeight: '800' },
+  seatState: { fontSize: 11, fontWeight: '600' },
+  seatTextOpen: { color: Theme.colors.text },
+  seatStateOpen: { color: Theme.colors.textSecondary },
+  seatTextTaken: { color: '#FFFFFF' },
+  seatLegendRow: { flexDirection: 'row', justifyContent: 'center', gap: 18, marginTop: 2 },
+  seatLegendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  legendDot: { width: 12, height: 12, borderRadius: 4, borderWidth: 1 },
 });
