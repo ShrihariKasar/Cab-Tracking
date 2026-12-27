@@ -24,7 +24,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const [token, saved] = await Promise.all([getToken(), getSavedUser()]);
         if (token && saved) {
-          setUser(JSON.parse(saved));
+          const parsed = JSON.parse(saved);
+          if (parsed?.role === 'DRIVER' || parsed?.role === 'CUSTOMER') {
+            setUser(parsed);
+          } else {
+            await clearSession();
+          }
         }
       } finally {
         setLoading(false);

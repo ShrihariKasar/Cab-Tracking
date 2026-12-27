@@ -1,15 +1,21 @@
 import React from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   Battery,
   Bell,
+  Calendar,
   Car,
   CheckCircle,
   ChevronRight,
   Clock,
   Crosshair,
+  Eye,
+  EyeOff,
+  History,
   Home,
+  LogOut,
   MapPin,
   Navigation,
   Phone,
@@ -20,6 +26,7 @@ import {
   Users,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react-native';
 
 export type IconName =
@@ -42,7 +49,14 @@ export type IconName =
   | 'crosshair'
   | 'chevron-right'
   | 'shield'
-  | 'alert';
+  | 'alert'
+  | 'alert-triangle'
+  | 'calendar'
+  | 'eye'
+  | 'eye-off'
+  | 'history'
+  | 'logout'
+  | 'x';
 
 const ICON_MAP = {
   home: Home,
@@ -65,6 +79,13 @@ const ICON_MAP = {
   'chevron-right': ChevronRight,
   shield: ShieldCheck,
   alert: AlertCircle,
+  'alert-triangle': AlertTriangle,
+  calendar: Calendar,
+  eye: Eye,
+  'eye-off': EyeOff,
+  history: History,
+  logout: LogOut,
+  x: X,
 };
 
 export const AppIcon: React.FC<{ name: IconName; size?: number; color?: string; strokeWidth?: number }> = ({

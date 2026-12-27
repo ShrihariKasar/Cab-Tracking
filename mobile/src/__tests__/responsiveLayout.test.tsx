@@ -133,7 +133,9 @@ jest.mock('@react-native-community/netinfo', () => ({
 
 jest.mock('../services/api', () => ({
   api: {
-    get: jest.fn().mockResolvedValue({ data: { data: [] } }),
+    get: jest.fn((url: string) =>
+      Promise.resolve({ data: { data: url === '/customers/me' ? null : [] } })
+    ),
     post: jest.fn().mockResolvedValue({ data: { data: {} } }),
     patch: jest.fn().mockResolvedValue({ data: { data: {} } }),
     interceptors: { request: { use: jest.fn() } },
@@ -165,42 +167,20 @@ jest.mock('../contexts/AuthContext', () => ({
 }));
 
 import { LoginScreen } from '../screens/LoginScreen';
+import { CustomerDashboardScreen } from '../screens/customer/CustomerDashboardScreen';
 import { DriverDashboardScreen } from '../screens/driver/DriverDashboardScreen';
 import { DriverProfileScreen } from '../screens/driver/DriverProfileScreen';
-import { AdminDriversScreen } from '../screens/admin/AdminDriversScreen';
-import { AdminActiveRidesScreen } from '../screens/admin/AdminActiveRidesScreen';
-import { AdminDriverDetailsScreen } from '../screens/admin/AdminDriverDetailsScreen';
-import { AdminLiveMapScreen } from '../screens/admin/AdminLiveMapScreen';
-import { AdminProfileScreen } from '../screens/admin/AdminProfileScreen';
-
-const longDriver = {
-  id: 'drv-1',
-  mobileNumber: '+91 9876543210',
-  fullName: 'Thiruvananthapuram Subramanian Venkataraman',
-  accountStatus: 'ACTIVE' as const,
-  availabilityStatus: 'ON_RIDE' as const,
-  internetConnected: false,
-  gpsEnabled: true,
-  vehicleRegistration: 'KA-01-CORPORATE-FLEET-9999',
-  vehicleModel: 'Toyota Innova Crysta Touring Sport',
-  capturedAt: new Date().toISOString(),
-  rideStatus: 'RIDE_STARTED' as const,
-};
 
 describe('Responsive Layout Validation across 6 Mobile Viewports', () => {
   for (const vp of VIEWPORTS) {
-    it(`renders all Driver and Admin screens cleanly at ${vp.width}x${vp.height}`, async () => {
+    it(`renders all Driver, Customer, and Login screens cleanly at ${vp.width}x${vp.height}`, async () => {
       mockCurrentViewport = vp;
 
       const screens = [
         <LoginScreen key="login" />,
+        <CustomerDashboardScreen key="cust-dash" />,
         <DriverDashboardScreen key="drv-dash" />,
         <DriverProfileScreen key="drv-prof" />,
-        <AdminDriversScreen key="adm-drv" onSelectDriver={jest.fn()} />,
-        <AdminActiveRidesScreen key="adm-rides" onOpenLiveMap={jest.fn()} />,
-        <AdminDriverDetailsScreen key="adm-det" driver={longDriver} onBack={jest.fn()} onViewLiveLocation={jest.fn()} />,
-        <AdminLiveMapScreen key="adm-map" driverId="drv-1" onBack={jest.fn()} />,
-        <AdminProfileScreen key="adm-prof" />,
       ];
 
       for (const screen of screens) {

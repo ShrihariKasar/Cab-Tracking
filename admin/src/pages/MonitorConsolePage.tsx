@@ -8,6 +8,8 @@ import {
   Check,
   CreditCard,
   Download,
+  Eye,
+  EyeOff,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -132,6 +134,7 @@ export const MonitorConsolePage: React.FC = () => {
   // Login form
   const [mobile, setMobile] = useState('+15550000001');
   const [password, setPassword] = useState('Admin@1234');
+  const [showLoginPw, setShowLoginPw] = useState(false);
   const [loginErr, setLoginErr] = useState('');
 
   // Data
@@ -511,14 +514,27 @@ export const MonitorConsolePage: React.FC = () => {
 
   if (!token) {
     return (
-      <div style={s.loginWrap}>
-        <form onSubmit={handleLogin} style={s.loginCard}>
-          <h2 style={{ margin: '0 0 6px' }}>FleetPulse Admin</h2>
-          <p style={{ margin: '0 0 16px', fontSize: 13, color: '#6b7280' }}>Sign in to open the Operations Console.</p>
+      <div style={{ ...s.loginWrap, background: 'radial-gradient(circle at top right, rgba(16,185,129,0.12), transparent 45%), var(--fp-canvas, #f8fafc)' }}>
+        <form onSubmit={handleLogin} className="fp-floating-card" style={s.loginCard}>
+          <div style={{ textAlign: 'center', marginBottom: 18 }}>
+            <div style={{ width: 48, height: 48, borderRadius: 14, background: '#10B981', color: '#052E16', fontWeight: 900, fontSize: 17, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 8px 20px rgba(16,185,129,0.28)' }}>FP</div>
+            <h2 style={{ margin: '12px 0 4px', fontSize: 22, fontWeight: 800 }}>FleetPulse Admin</h2>
+            <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>Sign in to open the Operations Console.</p>
+          </div>
           <label style={s.lbl}>Admin Mobile</label>
           <input style={s.inp} value={mobile} onChange={(e) => setMobile(e.target.value)} />
           <label style={{ ...s.lbl, marginTop: 10 }}>Password</label>
-          <input style={s.inp} type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <div style={{ position: 'relative' }}>
+            <input style={{ ...s.inp, paddingRight: 40 }} type={showLoginPw ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} />
+            <button
+              type="button"
+              aria-label={showLoginPw ? 'Hide password' : 'Show password'}
+              onClick={() => setShowLoginPw((v) => !v)}
+              style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', background: 'transparent', border: 'none', color: '#64748b', cursor: 'pointer', padding: 4, display: 'inline-flex' }}
+            >
+              {showLoginPw ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </div>
           <button type="submit" style={{ ...s.btnDark, width: '100%', marginTop: 14 }}>Sign In &amp; Open Console</button>
           <button
             type="button"

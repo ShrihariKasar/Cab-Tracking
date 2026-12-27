@@ -1,16 +1,16 @@
 import { io, Socket } from 'socket.io-client';
 import { ENV } from '../config/env';
-import { getServerUrl, getToken } from './secureStorage';
+import { getToken } from './secureStorage';
 
 class SocketManager {
   private socket: Socket | null = null;
 
   async connect(): Promise<Socket | null> {
     if (this.socket?.connected) return this.socket;
-    const [token, customOrigin] = await Promise.all([getToken(), getServerUrl()]);
+    const token = await getToken();
     if (!token) return null;
 
-    this.socket = io(customOrigin || ENV.SOCKET_URL, {
+    this.socket = io(ENV.SOCKET_URL, {
       auth: { token },
       transports: ['websocket', 'polling'],
       reconnection: true,

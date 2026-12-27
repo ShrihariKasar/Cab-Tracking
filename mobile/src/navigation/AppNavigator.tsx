@@ -5,24 +5,14 @@ import { AppIcon, IconName } from '../components/AppIcon';
 import { Theme } from '../config/theme';
 import { useAuth } from '../contexts/AuthContext';
 import { LoginScreen } from '../screens/LoginScreen';
-import { AdminActiveRidesScreen } from '../screens/admin/AdminActiveRidesScreen';
-import { AdminConsoleScreen } from '../screens/admin/AdminConsoleScreen';
-import { AdminDriverDetailsScreen } from '../screens/admin/AdminDriverDetailsScreen';
-import { AdminDriversScreen } from '../screens/admin/AdminDriversScreen';
-import { AdminLiveMapScreen } from '../screens/admin/AdminLiveMapScreen';
-import { AdminProfileScreen } from '../screens/admin/AdminProfileScreen';
 import { CustomerDashboardScreen } from '../screens/customer/CustomerDashboardScreen';
 import { DriverDashboardScreen } from '../screens/driver/DriverDashboardScreen';
 import { DriverProfileScreen } from '../screens/driver/DriverProfileScreen';
-import type { DriverListItem } from '../types';
 
 export const AppNavigator: React.FC = () => {
   const { user, loading } = useAuth();
   const insets = useSafeAreaInsets();
   const [driverTab, setDriverTab] = useState<'home' | 'profile'>('home');
-  const [adminTab, setAdminTab] = useState<'drivers' | 'activeRides' | 'console' | 'profile'>('drivers');
-  const [selectedDriver, setSelectedDriver] = useState<DriverListItem | null>(null);
-  const [liveMapDriverId, setLiveMapDriverId] = useState<string | null>(null);
 
   if (loading) {
     return (
@@ -56,38 +46,7 @@ export const AppNavigator: React.FC = () => {
     );
   }
 
-  if (liveMapDriverId) {
-    return <AdminLiveMapScreen driverId={liveMapDriverId} onBack={() => setLiveMapDriverId(null)} />;
-  }
-
-  if (selectedDriver) {
-    return (
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom', 'left', 'right']}>
-        <AdminDriverDetailsScreen
-          driver={selectedDriver}
-          onBack={() => setSelectedDriver(null)}
-          onViewLiveLocation={(id) => setLiveMapDriverId(id)}
-        />
-      </SafeAreaView>
-    );
-  }
-
-  return (
-    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
-      <View style={styles.content}>
-        {adminTab === 'drivers' && <AdminDriversScreen onSelectDriver={setSelectedDriver} />}
-        {adminTab === 'activeRides' && <AdminActiveRidesScreen onOpenLiveMap={setLiveMapDriverId} />}
-        {adminTab === 'console' && <AdminConsoleScreen />}
-        {adminTab === 'profile' && <AdminProfileScreen />}
-      </View>
-      <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-        <TabBtn label="Drivers" icon="users" active={adminTab === 'drivers'} onPress={() => setAdminTab('drivers')} />
-        <TabBtn label="Active Rides" icon="car" active={adminTab === 'activeRides'} onPress={() => setAdminTab('activeRides')} />
-        <TabBtn label="Console" icon="settings" active={adminTab === 'console'} onPress={() => setAdminTab('console')} />
-        <TabBtn label="Profile" icon="user" active={adminTab === 'profile'} onPress={() => setAdminTab('profile')} />
-      </View>
-    </SafeAreaView>
-  );
+  return <LoginScreen />;
 };
 
 const TabBtn: React.FC<{ label: string; icon: IconName; active: boolean; onPress: () => void }> = ({
@@ -96,9 +55,13 @@ const TabBtn: React.FC<{ label: string; icon: IconName; active: boolean; onPress
   active,
   onPress,
 }) => (
-  <TouchableOpacity onPress={onPress} style={styles.tab}>
-    <AppIcon name={icon} size={20} color={active ? Theme.colors.primary : Theme.colors.textSecondary} />
-    <Text style={[styles.tabLabel, { color: active ? Theme.colors.primary : Theme.colors.textSecondary }]}>
+  <TouchableOpacity
+    activeOpacity={0.8}
+    onPress={onPress}
+    style={[styles.tab, active && styles.tabActive]}
+  >
+    <AppIcon name={icon} size={19} color={active ? Theme.colors.accentDark : Theme.colors.textMuted} />
+    <Text style={[styles.tabLabel, { color: active ? Theme.colors.accentDark : Theme.colors.textMuted }]}>
       {label}
     </Text>
   </TouchableOpacity>
@@ -113,16 +76,23 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: Theme.colors.border,
     backgroundColor: Theme.colors.secondary,
-    paddingTop: 8,
-    minHeight: 58,
+    paddingTop: 6,
+    paddingHorizontal: 10,
+    gap: 8,
+    minHeight: 62,
   },
   tab: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 46,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 4,
+    borderRadius: 12,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
     gap: 3,
+  },
+  tabActive: {
+    backgroundColor: Theme.colors.accentSoft,
   },
   tabLabel: { fontSize: 11, fontWeight: '700', textAlign: 'center', flexShrink: 1 },
 });

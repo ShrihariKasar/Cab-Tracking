@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { ENV } from '../config/env';
-import { getServerUrl, getToken } from './secureStorage';
+import { getToken } from './secureStorage';
 
 export const api = axios.create({
   baseURL: ENV.API_URL,
@@ -9,10 +9,8 @@ export const api = axios.create({
 });
 
 api.interceptors.request.use(async (config) => {
-  const [token, customOrigin] = await Promise.all([getToken(), getServerUrl()]);
-  if (customOrigin) {
-    config.baseURL = `${customOrigin}/api`;
-  }
+  const token = await getToken();
+  config.baseURL = ENV.API_URL;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
