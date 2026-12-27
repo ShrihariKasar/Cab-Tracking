@@ -121,7 +121,7 @@ def _car_stops_for_driver(driver_id: str):
                rr.assigned_seats AS "assignedSeats", rr.status, rr.notes,
                c.full_name AS "customerName", c.gender AS "customerGender"
         FROM ride_requests rr
-        JOIN customers c ON c.id = rr.customer_id
+        JOIN customers c ON c.id::text = rr.customer_id
         WHERE rr.driver_id = %s AND rr.status IN ('ASSIGNED', 'IN_PROGRESS')
         ORDER BY rr.created_at ASC
         """,
@@ -182,8 +182,8 @@ def dispatch_requests(request):
                        COALESCE(v.car_type, 'Sedan') AS "carType", COALESCE(v.total_seats, 4) AS "totalSeats",
                        dl.latitude AS "driverLat", dl.longitude AS "driverLng"
                 FROM ride_requests rr
-                JOIN customers c ON c.id = rr.customer_id
-                LEFT JOIN drivers d ON d.id = rr.driver_id
+                JOIN customers c ON c.id::text = rr.customer_id
+                LEFT JOIN drivers d ON d.id::text = rr.driver_id
                 LEFT JOIN vehicles v ON v.driver_id = d.id
                 LEFT JOIN driver_locations dl ON dl.driver_id = d.id
                 WHERE rr.customer_id = %s
@@ -232,7 +232,7 @@ def dispatch_requests(request):
                        rr.status, rr.updated_at AS "updatedAt",
                        c.full_name AS "customerName", c.gender AS "customerGender"
                 FROM ride_requests rr
-                JOIN customers c ON c.id = rr.customer_id
+                JOIN customers c ON c.id::text = rr.customer_id
                 WHERE rr.driver_id = %s AND rr.status IN ('COMPLETED', 'CANCELLED', 'NOT_COMING')
                 ORDER BY rr.updated_at DESC LIMIT 50
                 """,
@@ -269,8 +269,8 @@ def dispatch_requests(request):
                        v.registration_number AS "vehicleRegistration",
                        COALESCE(v.car_type, 'Sedan') AS "carType", COALESCE(v.total_seats, 4) AS "totalSeats"
                 FROM ride_requests rr
-                JOIN customers c ON c.id = rr.customer_id
-                LEFT JOIN drivers d ON d.id = rr.driver_id
+                JOIN customers c ON c.id::text = rr.customer_id
+                LEFT JOIN drivers d ON d.id::text = rr.driver_id
                 LEFT JOIN vehicles v ON v.driver_id = d.id
                 WHERE COALESCE(rr.attendance_status, 'COMING') != 'ABSENT_HIDDEN'
                 ORDER BY rr.created_at DESC

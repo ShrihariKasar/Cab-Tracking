@@ -40,7 +40,13 @@ export const LoginScreen: React.FC = () => {
     try {
       await login(mobileNumber.trim(), password, role);
     } catch (err: any) {
-      Alert.alert('Login Failed', err?.response?.data?.message || 'Invalid mobile number or password.');
+      if (!err?.response) {
+        Alert.alert('Connection Error', 'Unable to reach server. Please check your internet connection.');
+      } else if (err.response.status >= 500) {
+        Alert.alert('Server Unavailable', 'Server is starting up or unavailable (500). Please retry in a moment.');
+      } else {
+        Alert.alert('Login Failed', err?.response?.data?.message || 'Invalid mobile number or password.');
+      }
     } finally {
       setBusy(false);
     }

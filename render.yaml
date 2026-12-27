@@ -4,7 +4,7 @@ services:
     runtime: python
     rootDir: backend
     buildCommand: pip install -r requirements.txt
-    startCommand: python -m uvicorn fleetpulse.asgi:application --host 0.0.0.0 --port $PORT
+    startCommand: python manage.py migrate_sql && python manage.py seed_data && python -m uvicorn fleetpulse.asgi:application --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV

@@ -1,6 +1,7 @@
 import json
 import re
 import secrets
+import uuid
 from datetime import date, datetime, timezone
 import bcrypt
 from django.conf import settings
@@ -237,21 +238,26 @@ def login(request):
 
     if role in ("ADMIN", "MASTER_ADMIN"):
         for col_def in (
-            "ALTER TABLE admins ADD COLUMN admin_role TEXT DEFAULT 'ADMIN'",
-            "ALTER TABLE admins ADD COLUMN company_name TEXT DEFAULT 'FleetPulse'",
+            "ALTER TABLE admins ADD COLUMN IF NOT EXISTS admin_role TEXT DEFAULT 'ADMIN'",
+            "ALTER TABLE admins ADD COLUMN IF NOT EXISTS company_name TEXT DEFAULT 'FleetPulse'",
         ):
             try:
                 execute(col_def)
             except Exception:
-                pass
+                try:
+                    execute(col_def.replace(" IF NOT EXISTS", ""))
+                except Exception:
+                    pass
         if not fetch_one("SELECT id FROM admins WHERE mobile_number = %s", ["+15550000000"]):
             m_hash = hash_password("Master@1234")
+            from django.db import connection as _conn
+            bool_true = 1 if _conn.vendor == "sqlite" else True
             execute(
                 """
                 INSERT INTO admins (id, mobile_number, full_name, password_hash, is_active, admin_role, company_name)
-                VALUES (%s, %s, %s, %s, 1, 'MASTER_ADMIN', 'All Companies')
+                VALUES (%s, %s, %s, %s, %s, 'MASTER_ADMIN', 'All Companies')
                 """,
-                [f"master-{secrets.token_hex(6)}", "+15550000000", "Master Admin", m_hash],
+                [str(uuid.uuid4()), "+15550000000", "Master Admin", m_hash, bool_true],
             )
         else:
             execute("UPDATE admins SET admin_role = 'MASTER_ADMIN', company_name = 'All Companies' WHERE mobile_number = %s", ["+15550000000"])
