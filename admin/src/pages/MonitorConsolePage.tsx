@@ -310,6 +310,7 @@ export const MonitorConsolePage: React.FC = () => {
     s.on('disconnect', () => setSocketLive(false));
     s.on('driver:ride:started', loadAll);
     s.on('driver:ride:ended', loadAll);
+    s.on('dispatch:updated', loadAll);
     s.on('admin:location:updated', (p: any) => {
       setDrivers((prev) =>
         prev.map((d) => (d.id === p.driverId ? { ...d, latitude: p.latitude, longitude: p.longitude, capturedAt: p.capturedAt } : d))

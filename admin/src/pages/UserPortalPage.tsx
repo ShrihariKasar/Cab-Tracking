@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { motion } from 'framer-motion';
 import { AlertTriangle, CalendarClock, ChevronLeft, ChevronRight, Clock, Eye, EyeOff, History, MapPin, Menu, Navigation, User, X } from 'lucide-react';
+import { io } from 'socket.io-client';
 import { PlaceAutocompleteInput } from '../components/PlaceAutocompleteInput';
 import { DateInputDMY } from '../components/DateInputDMY';
 import { RouteStopsMap, RouteMapStop } from '../components/RouteStopsMap';
@@ -120,8 +121,13 @@ export const UserPortalPage: React.FC = () => {
   useEffect(() => {
     if (!token) return;
     loadData(token);
+    const s = io('/', { auth: { token } });
+    s.on('dispatch:updated', () => loadData(token));
     const id = setInterval(() => loadData(token), 6000);
-    return () => clearInterval(id);
+    return () => {
+      clearInterval(id);
+      s.disconnect();
+    };
   }, [token]);
 
   const handleLogin = async (e: React.FormEvent) => {

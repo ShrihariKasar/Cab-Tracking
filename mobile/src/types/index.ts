@@ -15,6 +15,7 @@ export interface AuthUser {
   role: UserRole;
   mobileNumber: string;
   fullName: string;
+  email?: string | null;
   photoUrl?: string | null;
   homeAddress?: string | null;
   officeAddress?: string | null;
@@ -31,6 +32,7 @@ export interface DriverListItem {
   id: string;
   mobileNumber: string;
   fullName: string;
+  email?: string | null;
   photoUrl?: string | null;
   homeAddress?: string | null;
   officeAddress?: string | null;

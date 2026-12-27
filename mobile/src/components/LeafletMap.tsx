@@ -31,20 +31,20 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
-    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #eef2f6; }
+    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #f1f5f9; }
     .cab-dot {
-      width: 34px; height: 34px; border-radius: 50%; background: #000; color: #fff;
-      border: 3px solid #fff; box-shadow: 0 3px 10px rgba(0,0,0,0.35);
+      width: 34px; height: 34px; border-radius: 50%; background: #0f172a; color: #fff;
+      border: 3px solid #fff; box-shadow: 0 4px 14px rgba(15,23,42,0.35);
       display: flex; align-items: center; justify-content: center; font-size: 16px;
     }
-    .cab-dot.active { border-color: #16a34a; }
-    .cab-dot.offline { border-color: #dc2626; }
+    .cab-dot.active { border-color: #10b981; box-shadow: 0 0 0 4px rgba(16,185,129,0.28), 0 4px 14px rgba(15,23,42,0.35); }
+    .cab-dot.offline { border-color: #ef4444; }
     .pin {
-      color: #fff; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 800;
-      border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.3); font-family: system-ui, sans-serif;
+      color: #fff; padding: 4px 9px; border-radius: 999px; font-size: 10px; font-weight: 800;
+      letter-spacing: 0.4px; border: 2px solid #fff; box-shadow: 0 3px 10px rgba(15,23,42,0.28); font-family: system-ui, sans-serif;
     }
-    .pin.start { background: #16a34a; }
-    .pin.end { background: #dc2626; }
+    .pin.start { background: #10b981; color: #052e16; }
+    .pin.end { background: #0f172a; color: #fff; }
   </style>
 </head>
 <body>
@@ -96,7 +96,7 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
       const pts = (payload.route || []).map(function(p) { return [p.latitude, p.longitude]; });
       if (pts.length > 1) {
         if (routeLine) routeLine.setLatLngs(pts);
-        else routeLine = L.polyline(pts, { color: '#2563EB', weight: 5, opacity: 0.9 }).addTo(map);
+        else routeLine = L.polyline(pts, { color: '#10B981', weight: 5, opacity: 0.95 }).addTo(map);
 
         const boundsPts = pts.slice();
         boundsPts.push([v.latitude, v.longitude]);

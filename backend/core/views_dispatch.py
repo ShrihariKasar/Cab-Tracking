@@ -2,12 +2,21 @@ import json
 import secrets
 from datetime import datetime, timezone
 import requests as http_requests
+from asgiref.sync import async_to_sync
 from django.http import JsonResponse
 from .auth import json_body, require_admin, require_auth
 from .db import execute, fetch_all, fetch_one
 from .infra import GEOCODE_CB, cache_get, cache_set
+from .socket_gateway import sio
 
 _DISPATCH_TABLE_READY = False
+
+
+def _emit_dispatch_update(kind: str, meta: dict | None = None):
+    try:
+        async_to_sync(sio.emit)("dispatch:updated", {"kind": kind, **(meta or {})})
+    except Exception:
+        pass
 
 SEATS_BY_TYPE = {
     "Sedan": ["1A", "2A", "2B", "2C"],
@@ -365,6 +374,7 @@ def dispatch_requests(request):
         from .views_notifications import create_notification
         cust_name = request.auth_user.get("fullName") or "Passenger"
         create_notification("ADMIN", "ALL", "New Ride Request", f"{cust_name} ({req_type}): {pickup} → {drop}", "info")
+        _emit_dispatch_update("REQUEST_CREATED", {"requestId": rid, "customerId": sub})
         return JsonResponse({"success": True, "data": {"id": rid, "status": "PENDING"}}, status=201)
 
     return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
@@ -434,6 +444,7 @@ def assign_car_to_request(request, req_id: str):
     seats_txt = ", ".join(allocated)
     create_notification("CUSTOMER", rr["customer_id"], "Cab Assigned", f"{drv['full_name']} assigned • Seat(s): {seats_txt}", "success")
     create_notification("DRIVER", driver_id, "New Passenger Assigned", f"Seat(s) {seats_txt}: {rr['pickup_address']} → {rr['drop_address']}", "success")
+    _emit_dispatch_update("ASSIGNED", {"requestId": req_id, "driverId": driver_id, "customerId": rr["customer_id"]})
     return JsonResponse({"success": True, "data": {"driverId": driver_id, "assignedSeats": allocated, "status": "ASSIGNED"}})
 
 
@@ -460,6 +471,7 @@ def update_dispatch_status(request, req_id: str):
             if not sched_at:
                 return JsonResponse({"success": False, "message": "New date & time is required"}, status=400)
             notes = (body.get("notes") or rr.get("notes") or "").strip() or None
+            prev_driver_id = rr.get("driver_id")
             execute(
                 """
                 UPDATE ride_requests
@@ -469,6 +481,11 @@ def update_dispatch_status(request, req_id: str):
                 """,
                 [sched_at, notes, now_iso, req_id],
             )
+            from .views_notifications import create_notification
+            create_notification("ADMIN", "ALL", "Ride Rescheduled", f"Ride {req_id} rescheduled to {sched_at} ({rr['pickup_address']}).", "warning")
+            if prev_driver_id:
+                create_notification("DRIVER", prev_driver_id, "Passenger Rescheduled", f"Passenger rescheduled ride ({rr['pickup_address']}). Seat freed.", "warning")
+            _emit_dispatch_update("RESCHEDULED", {"requestId": req_id, "customerId": rr["customer_id"], "driverId": prev_driver_id})
             return JsonResponse({"success": True, "data": {"status": "PENDING", "scheduledAt": sched_at}})
         if action == "ATTENDANCE":
             att = (body.get("attendance") or "").strip().upper()
@@ -479,6 +496,11 @@ def update_dispatch_status(request, req_id: str):
                     "UPDATE ride_requests SET attendance_status = 'COMING', updated_at = %s WHERE id = %s",
                     [now_iso, req_id],
                 )
+                from .views_notifications import create_notification
+                create_notification("ADMIN", "ALL", "Passenger Coming", f"Passenger confirmed COMING for ride {req_id}.", "success")
+                if rr.get("driver_id"):
+                    create_notification("DRIVER", rr["driver_id"], "Passenger Coming", f"Passenger confirmed COMING ({rr['pickup_address']}).", "success")
+                _emit_dispatch_update("ATTENDANCE", {"requestId": req_id, "attendance": "COMING", "customerId": rr["customer_id"], "driverId": rr.get("driver_id")})
                 return JsonResponse({"success": True, "data": {"attendanceStatus": "COMING", "hiddenFromAdmin": False}})
             # Evaluate 2-hour rule before scheduled_at
             is_before_2h = False
@@ -491,6 +513,7 @@ def update_dispatch_status(request, req_id: str):
                         is_before_2h = True
                 except Exception:
                     is_before_2h = False
+            prev_driver_id = rr.get("driver_id")
             if is_before_2h:
                 execute(
                     """
@@ -501,6 +524,11 @@ def update_dispatch_status(request, req_id: str):
                     """,
                     [now_iso, req_id],
                 )
+                from .views_notifications import create_notification
+                create_notification("ADMIN", "ALL", "Passenger Absent (>2h)", f"Passenger marked Not Coming (>2h notice) for ride {req_id}.", "warning")
+                if prev_driver_id:
+                    create_notification("DRIVER", prev_driver_id, "Passenger Not Coming", f"Passenger marked Not Coming ({rr['pickup_address']}). Seat freed.", "warning")
+                _emit_dispatch_update("ATTENDANCE", {"requestId": req_id, "attendance": "ABSENT_HIDDEN", "customerId": rr["customer_id"], "driverId": prev_driver_id})
                 return JsonResponse({"success": True, "data": {"attendanceStatus": "ABSENT_HIDDEN", "hiddenFromAdmin": True}})
             execute(
                 """
@@ -511,6 +539,11 @@ def update_dispatch_status(request, req_id: str):
                 """,
                 [now_iso, req_id],
             )
+            from .views_notifications import create_notification
+            create_notification("ADMIN", "ALL", "Passenger Not Coming", f"Passenger marked Not Coming (<2h notice) for ride {req_id}.", "warning")
+            if prev_driver_id:
+                create_notification("DRIVER", prev_driver_id, "Passenger Not Coming", f"Passenger marked Not Coming ({rr['pickup_address']}). Seat freed.", "warning")
+            _emit_dispatch_update("ATTENDANCE", {"requestId": req_id, "attendance": "NOT_COMING", "customerId": rr["customer_id"], "driverId": prev_driver_id})
             return JsonResponse({"success": True, "data": {"attendanceStatus": "NOT_COMING", "hiddenFromAdmin": False}})
         if status != "CANCELLED":
             return JsonResponse({"success": False, "message": "Customers can only cancel or reschedule their own request"}, status=403)
@@ -539,6 +572,7 @@ def update_dispatch_status(request, req_id: str):
             create_notification("CUSTOMER", rr["customer_id"], "Trip Started", "Your driver has started the trip and is heading to your stop.", "success")
         elif status == "COMPLETED":
             create_notification("CUSTOMER", rr["customer_id"], "Trip Completed", "Your trip is complete. Thank you for riding with FleetPulse!", "success")
+    _emit_dispatch_update("STATUS_CHANGED", {"requestId": req_id, "status": status, "customerId": rr["customer_id"], "driverId": rr.get("driver_id")})
     return JsonResponse({"success": True, "data": {"status": status}})
 
 
@@ -599,6 +633,9 @@ def assign_club_to_car(request):
             """,
             [driver_id, drv["vehicle_id"], json.dumps(allocated), now_iso, rid],
         )
+        from .views_notifications import create_notification
+        seats_txt = ", ".join(allocated)
+        create_notification("CUSTOMER", rr["customer_id"], "Cab Assigned", f"{drv['full_name']} assigned • Seat(s): {seats_txt}", "success")
         assigned_count += 1
 
     if assigned_count == 0:
@@ -606,6 +643,9 @@ def assign_club_to_car(request):
             {"success": False, "message": f"Car capacity full ({len(used)}/{total_seats} seats used). No requests assigned."},
             status=400,
         )
+    from .views_notifications import create_notification
+    create_notification("DRIVER", driver_id, "New Passengers Assigned", f"{assigned_count} passenger stop(s) assigned to your vehicle.", "success")
+    _emit_dispatch_update("CLUB_ASSIGNED", {"driverId": driver_id, "assignedCount": assigned_count})
     return JsonResponse({"success": True, "data": {"assignedCount": assigned_count, "skippedCount": skipped_count}})
 
 

@@ -23,7 +23,7 @@ import { useResponsive } from '../utils/responsive';
 export const LoginScreen: React.FC = () => {
   const { login } = useAuth();
   const insets = useSafeAreaInsets();
-  const { horizontalPadding, scaleFont } = useResponsive();
+  const { scaleFont } = useResponsive();
 
   const [role, setRole] = useState<Exclude<UserRole, 'ADMIN'>>('DRIVER');
   const [mobileNumber, setMobileNumber] = useState('');
@@ -59,49 +59,54 @@ export const LoginScreen: React.FC = () => {
     >
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[
-          styles.scrollContent,
-          {
-            paddingHorizontal: horizontalPadding,
-            paddingTop: Math.max(insets.top, 24),
-            paddingBottom: Math.max(insets.bottom, 24),
-          },
-        ]}
+        contentContainerStyle={styles.scrollContent}
+        bounces={false}
       >
-        <View style={styles.inner}>
-          <View style={[styles.card, Theme.shadow.floating]}>
-            <View style={styles.brandCenter}>
-              <View style={styles.logoBadge}>
-                <Image
-                  source={require('../assets/playstore-icon-512.png')}
-                  style={styles.logoMark}
-                  accessibilityLabel="FleetPulse Logo"
+        {/* Full-bleed Midnight Hero Header */}
+        <View style={[styles.hero, { paddingTop: Math.max(insets.top + 28, 52) }]}>
+          <View style={styles.heroAccentRing} />
+          <View style={styles.heroContent}>
+            <View style={styles.logoBadge}>
+              <Image
+                source={require('../assets/playstore-icon-512.png')}
+                style={styles.logoMark}
+                accessibilityLabel="FleetPulse Logo"
+              />
+            </View>
+            <Text style={styles.heroEyebrow}>FLEETPULSE MOBILITY</Text>
+            <Text style={[styles.heroTitle, { fontSize: scaleFont(30) }]}>Welcome back</Text>
+            <Text style={styles.heroSub}>Smart corporate commute, right on time</Text>
+          </View>
+        </View>
+
+        {/* Overlapping White Elevated Sheet */}
+        <View style={[styles.sheet, Theme.shadow.floating, { paddingBottom: Math.max(insets.bottom + 24, 32) }]}>
+          <View style={styles.grabHandle} />
+
+          <View style={styles.roleSwitch}>
+            {(['DRIVER', 'CUSTOMER'] as const).map((r) => (
+              <TouchableOpacity
+                key={r}
+                activeOpacity={0.85}
+                onPress={() => setRole(r)}
+                style={[styles.roleBtn, role === r && styles.roleBtnActive]}
+              >
+                <AppIcon
+                  name={r === 'DRIVER' ? 'car' : 'user'}
+                  size={15}
+                  color={role === r ? '#FFFFFF' : Theme.colors.textSecondary}
                 />
-              </View>
-              <Text style={styles.brandName}>FleetPulse</Text>
-              <Text style={[styles.title, { fontSize: scaleFont(24) }]}>Welcome back</Text>
-              <Text style={[styles.subtitle, { fontSize: scaleFont(13) }]}>
-                Sign in to your mobility &amp; commute workspace
-              </Text>
-            </View>
+                <Text style={[styles.roleText, role === r && styles.roleTextActive]}>
+                  {r === 'DRIVER' ? 'Driver' : 'Customer'}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
 
-            <View style={styles.roleSwitch}>
-              {(['DRIVER', 'CUSTOMER'] as const).map((r) => (
-                <TouchableOpacity
-                  key={r}
-                  activeOpacity={0.85}
-                  onPress={() => setRole(r)}
-                  style={[styles.roleBtn, role === r && styles.roleBtnActive]}
-                >
-                  <Text style={[styles.roleText, role === r && styles.roleTextActive]}>
-                    {r === 'DRIVER' ? 'Driver' : 'Customer'}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>MOBILE NUMBER</Text>
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>MOBILE NUMBER</Text>
+            <View style={styles.inputRow}>
+              <AppIcon name="phone" size={16} color={Theme.colors.textMuted} />
               <TextInput
                 value={mobileNumber}
                 onChangeText={setMobileNumber}
@@ -109,63 +114,70 @@ export const LoginScreen: React.FC = () => {
                 placeholderTextColor={Theme.colors.textMuted}
                 keyboardType="phone-pad"
                 textContentType="telephoneNumber"
-                style={styles.input}
+                style={styles.inputInner}
               />
             </View>
+          </View>
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>PASSWORD</Text>
-              <View style={styles.passwordWrap}>
-                <TextInput
-                  value={password}
-                  onChangeText={setPassword}
-                  placeholder="Enter password"
-                  placeholderTextColor={Theme.colors.textMuted}
-                  secureTextEntry={!showPassword}
-                  textContentType="password"
-                  style={styles.passwordInput}
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>PASSWORD</Text>
+            <View style={styles.inputRow}>
+              <AppIcon name="shield" size={16} color={Theme.colors.textMuted} />
+              <TextInput
+                value={password}
+                onChangeText={setPassword}
+                placeholder="Enter password"
+                placeholderTextColor={Theme.colors.textMuted}
+                secureTextEntry={!showPassword}
+                textContentType="password"
+                style={styles.inputInner}
+              />
+              <TouchableOpacity
+                onPress={() => setShowPassword((v) => !v)}
+                style={styles.eyeBtn}
+                accessibilityRole="button"
+                accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+              >
+                <AppIcon
+                  name={showPassword ? 'eye-off' : 'eye'}
+                  size={18}
+                  color={Theme.colors.textMuted}
                 />
-                <TouchableOpacity
-                  onPress={() => setShowPassword((v) => !v)}
-                  style={styles.eyeBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
-                >
-                  <AppIcon
-                    name={showPassword ? 'eye-off' : 'eye'}
-                    size={18}
-                    color={Theme.colors.textMuted}
-                  />
-                </TouchableOpacity>
-              </View>
+              </TouchableOpacity>
             </View>
+          </View>
 
+          <TouchableOpacity
+            activeOpacity={0.85}
+            disabled={busy}
+            onPress={handleLogin}
+            style={[styles.loginBtn, busy && styles.loginBtnDisabled]}
+          >
+            <Text style={styles.loginBtnText}>
+              {busy
+                ? 'Signing in...'
+                : `Continue as ${role === 'DRIVER' ? 'Driver' : 'Customer'}`}
+            </Text>
+            {!busy && <AppIcon name="chevron-right" size={18} color="#FFFFFF" />}
+          </TouchableOpacity>
+
+          <View style={styles.trustRow}>
+            <AppIcon name="check-circle" size={14} color={Theme.colors.accentDark} />
+            <Text style={styles.trustText}>Secured with VR Call Privacy &amp; Live Tracking</Text>
+          </View>
+
+          <View style={styles.legalRow}>
             <TouchableOpacity
-              activeOpacity={0.85}
-              disabled={busy}
-              onPress={handleLogin}
-              style={[styles.loginBtn, busy && styles.loginBtnDisabled]}
+              onPress={() => Linking.openURL(`${ENV.API_URL.replace(/\/api\/?$/, '')}/privacy-policy`).catch(() => {})}
             >
-              <Text style={styles.loginBtnText}>
-                {busy
-                  ? 'Signing in...'
-                  : `Continue as ${role === 'DRIVER' ? 'Driver' : 'Customer'}`}
-              </Text>
+              <Text style={styles.legalText}>Privacy Policy</Text>
             </TouchableOpacity>
-
-            <View style={styles.legalRow}>
-              <TouchableOpacity
-                onPress={() => Linking.openURL(`${ENV.API_URL.replace(/\/api\/?$/, '')}/privacy-policy`).catch(() => {})}
-              >
-                <Text style={styles.legalText}>Privacy Policy</Text>
-              </TouchableOpacity>
-              <Text style={styles.legalDot}>•</Text>
-              <TouchableOpacity
-                onPress={() => Linking.openURL(`${ENV.API_URL.replace(/\/api\/?$/, '')}/terms-and-conditions`).catch(() => {})}
-              >
-                <Text style={styles.legalText}>Terms &amp; Conditions</Text>
-              </TouchableOpacity>
-            </View>
+            <Text style={styles.legalDot}>•</Text>
+            <TouchableOpacity
+              onPress={() => Linking.openURL(`${ENV.API_URL.replace(/\/api\/?$/, '')}/terms-and-conditions`).catch(() => {})}
+            >
+              <Text style={styles.legalText}>Terms &amp; Conditions</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </ScrollView>
@@ -174,81 +186,120 @@ export const LoginScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: Theme.colors.background },
-  scrollContent: { flexGrow: 1, justifyContent: 'center', alignItems: 'center' },
-  inner: { width: '100%', maxWidth: 420 },
-  card: {
-    width: '100%',
-    backgroundColor: Theme.colors.surface,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    padding: 26,
-    gap: 14,
+  flex: { flex: 1, backgroundColor: Theme.colors.surface },
+  scrollContent: { flexGrow: 1, backgroundColor: Theme.colors.surface },
+  hero: {
+    backgroundColor: Theme.colors.darkHeader,
+    paddingHorizontal: 24,
+    paddingBottom: 54,
+    position: 'relative',
+    overflow: 'hidden',
   },
-  brandCenter: { alignItems: 'center', marginBottom: 6 },
+  heroAccentRing: {
+    position: 'absolute',
+    right: -60,
+    top: -50,
+    width: 210,
+    height: 210,
+    borderRadius: 105,
+    borderWidth: 28,
+    borderColor: 'rgba(16,185,129,0.16)',
+  },
+  heroContent: {
+    alignItems: 'center',
+    gap: 6,
+  },
   logoBadge: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
+    width: 62,
+    height: 62,
+    borderRadius: 18,
     backgroundColor: Theme.colors.accent,
     padding: 3,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 10,
+    marginBottom: 8,
   },
-  logoMark: { width: 50, height: 50, borderRadius: 13 },
-  brandName: { fontSize: 13, fontWeight: '800', color: Theme.colors.accentDark, letterSpacing: 0.6, textTransform: 'uppercase' },
-  title: { fontWeight: '800', color: Theme.colors.text, letterSpacing: -0.4, marginTop: 4 },
-  subtitle: { color: Theme.colors.textMuted, marginTop: 3, textAlign: 'center' },
+  logoMark: { width: 56, height: 56, borderRadius: 15 },
+  heroEyebrow: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: Theme.colors.accent,
+    letterSpacing: 1.4,
+  },
+  heroTitle: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    letterSpacing: -0.6,
+    marginTop: 2,
+  },
+  heroSub: {
+    color: '#94A3B8',
+    fontSize: 13.5,
+    fontWeight: '500',
+    textAlign: 'center',
+  },
+  sheet: {
+    flex: 1,
+    backgroundColor: Theme.colors.surface,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    marginTop: -24,
+    paddingHorizontal: 22,
+    paddingTop: 12,
+    gap: 16,
+  },
+  grabHandle: {
+    alignSelf: 'center',
+    width: 42,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: Theme.colors.border,
+    marginBottom: 4,
+  },
   roleSwitch: {
     flexDirection: 'row',
-    backgroundColor: Theme.colors.border,
-    borderRadius: 12,
+    backgroundColor: Theme.colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    borderRadius: 14,
     padding: 4,
     gap: 4,
   },
   roleBtn: {
     flex: 1,
-    minHeight: 44,
-    borderRadius: 10,
+    minHeight: 46,
+    borderRadius: 11,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
     paddingHorizontal: 8,
   },
   roleBtnActive: { backgroundColor: Theme.colors.primary },
-  roleText: { fontWeight: '700', color: Theme.colors.textSecondary, textAlign: 'center', fontSize: 14 },
-  roleTextActive: { color: Theme.colors.secondary },
-  fieldGroup: { gap: 5 },
-  label: { fontSize: 11, fontWeight: '700', color: Theme.colors.textMuted, letterSpacing: 0.5 },
-  input: {
+  roleText: { fontWeight: '700', color: Theme.colors.textSecondary, fontSize: 14 },
+  roleTextActive: { color: '#FFFFFF' },
+  fieldGroup: { gap: 6 },
+  label: { fontSize: 11, fontWeight: '800', color: Theme.colors.textMuted, letterSpacing: 0.6 },
+  inputRow: {
     width: '100%',
-    minHeight: 46,
-    backgroundColor: Theme.colors.surfaceMuted,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 14.5,
-    color: Theme.colors.text,
-  },
-  passwordWrap: {
-    width: '100%',
+    minHeight: 50,
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
     backgroundColor: Theme.colors.surfaceMuted,
     borderWidth: 1,
     borderColor: Theme.colors.border,
-    borderRadius: 12,
+    borderRadius: 14,
+    paddingLeft: 14,
+    paddingRight: 4,
   },
-  passwordInput: {
+  inputInner: {
     flex: 1,
-    minHeight: 46,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 14.5,
+    minHeight: 48,
+    fontSize: 15,
+    fontWeight: '600',
     color: Theme.colors.text,
+    paddingVertical: 10,
   },
   eyeBtn: {
     minWidth: 44,
@@ -258,18 +309,40 @@ const styles = StyleSheet.create({
   },
   loginBtn: {
     width: '100%',
-    minHeight: 50,
+    minHeight: 54,
     backgroundColor: Theme.colors.primary,
-    borderRadius: 12,
+    borderRadius: 16,
     paddingVertical: 14,
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 4,
+    gap: 6,
+    marginTop: 6,
   },
-  loginBtnDisabled: { opacity: 0.65 },
-  loginBtnText: { color: Theme.colors.secondary, fontWeight: '800', fontSize: 14.5, textAlign: 'center' },
-  legalRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, marginTop: 4 },
+  loginBtnDisabled: { opacity: 0.6 },
+  loginBtnText: { color: '#FFFFFF', fontWeight: '800', fontSize: 15.5 },
+  trustRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: Theme.colors.accentSoft,
+  },
+  trustText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Theme.colors.accentDark,
+  },
+  legalRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 2,
+  },
   legalText: { fontSize: 12.5, fontWeight: '600', color: Theme.colors.textMuted },
   legalDot: { fontSize: 12, color: Theme.colors.textMuted },
 });

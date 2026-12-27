@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Image, Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '../../components/AppIcon';
@@ -13,7 +13,6 @@ import {
   type PrivacyPreferences,
 } from '../../services/analyticsGuard';
 import { api } from '../../services/api';
-import { getLocalRideHistory } from '../../services/secureStorage';
 import { useResponsive } from '../../utils/responsive';
 
 const CAR_TYPES = ['Sedan', 'SUV', 'Hatchback', '7 Seater'] as const;
@@ -31,7 +30,12 @@ export const DriverProfileScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
   const { horizontalPadding, scaleFont } = useResponsive();
   const [editing, setEditing] = useState(false);
+  const editingRef = useRef(false);
+  useEffect(() => {
+    editingRef.current = editing;
+  }, [editing]);
   const [fullName, setFullName] = useState(user?.fullName || '');
+  const [email, setEmail] = useState(user?.email || '');
   const [homeAddress, setHomeAddress] = useState(user?.homeAddress || '');
   const [officeAddress, setOfficeAddress] = useState(user?.officeAddress || '');
   const [regNumber, setRegNumber] = useState(user?.vehicle?.registrationNumber || '');
@@ -41,33 +45,37 @@ export const DriverProfileScreen: React.FC = () => {
   const [occupiedSeats, setOccupiedSeats] = useState<string[]>(user?.vehicle?.occupiedSeats || []);
   const [savingSeats, setSavingSeats] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [rideHistory, setRideHistory] = useState<
-    Array<{
-      id: string;
-      status: string;
-      startTime: string;
-      endTime?: string | null;
-      pickupAddress?: string | null;
-      destinationAddress?: string | null;
-    }>
-  >([]);
   const [privacyPrefs, setPrivacyPrefs] = useState<PrivacyPreferences>(getPrivacyPreferences());
 
-  const loadHistory = async () => {
-    const local = await getLocalRideHistory();
+  const loadDriverProfile = async () => {
+    if (!user?.id) return;
     try {
-      const res = await api.get('/rides/history');
-      const serverRows = res.data?.data || [];
-      setRideHistory(serverRows.length > 0 ? serverRows : local);
+      const res = await api.get(`/drivers/${user.id}`);
+      const d = res.data?.data;
+      if (d && !editingRef.current) {
+        setFullName(d.fullName || user.fullName || '');
+        setEmail(d.email || '');
+        setHomeAddress(d.homeAddress || '');
+        setOfficeAddress(d.officeAddress || '');
+        if (d.vehicle) {
+          setRegNumber(d.vehicle.registrationNumber || '');
+          setCarModel(d.vehicle.model || '');
+          setCarColour(d.vehicle.colour || '');
+          setCarType((d.vehicle.carType as CarType) || 'Sedan');
+          if (Array.isArray(d.vehicle.occupiedSeats)) {
+            setOccupiedSeats(d.vehicle.occupiedSeats);
+          }
+        }
+      }
     } catch {
-      setRideHistory(local);
+      // ignore transient errors
     }
   };
 
   useEffect(() => {
     if (user?.id) {
       loadPrivacyPreferences(user.id).then(setPrivacyPrefs);
-      loadHistory();
+      loadDriverProfile();
     }
   }, [user?.id]);
 
@@ -186,6 +194,7 @@ export const DriverProfileScreen: React.FC = () => {
       const filteredOccupied = occupiedSeats.filter((s) => targetSeats.includes(s));
       await api.patch(`/drivers/${user.id}`, {
         fullName: fullName.trim(),
+        email: email.trim() || null,
         homeAddress: homeAddress.trim() || null,
         officeAddress: officeAddress.trim() || null,
         ...(hasVehicle
@@ -205,6 +214,7 @@ export const DriverProfileScreen: React.FC = () => {
       updateUser({
         ...user,
         fullName: fullName.trim(),
+        email: email.trim() || null,
         homeAddress: homeAddress.trim() || null,
         officeAddress: officeAddress.trim() || null,
         vehicle: hasVehicle
@@ -362,6 +372,7 @@ export const DriverProfileScreen: React.FC = () => {
         {editing ? (
           <>
             <TextInput value={fullName} onChangeText={setFullName} placeholder="Full Name" style={styles.input} />
+            <TextInput value={email} onChangeText={setEmail} placeholder="Email (optional)" keyboardType="email-address" autoCapitalize="none" style={styles.input} />
             <TextInput value={homeAddress} onChangeText={setHomeAddress} placeholder="Home Address" style={styles.input} />
             <TextInput value={officeAddress} onChangeText={setOfficeAddress} placeholder="Office Address" style={styles.input} />
             <View style={styles.carTypeRow}>
@@ -404,32 +415,6 @@ export const DriverProfileScreen: React.FC = () => {
           <TouchableOpacity onPress={() => setEditing(true)} style={styles.blackBtn}>
             <Text style={styles.blackBtnText}>Edit Profile &amp; Vehicle</Text>
           </TouchableOpacity>
-        )}
-      </View>
-
-      <View style={[styles.card, Theme.shadow.card]}>
-        <View style={[styles.cardHeader, { justifyContent: 'space-between' }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <AppIcon name="clock" size={18} color={Theme.colors.text} />
-            <Text style={styles.sectionTitle}>Ride History</Text>
-          </View>
-          <TouchableOpacity onPress={loadHistory}>
-            <Text style={{ fontSize: 12, fontWeight: '700', color: Theme.colors.primary }}>Refresh</Text>
-          </TouchableOpacity>
-        </View>
-        {rideHistory.length === 0 ? (
-          <Text style={styles.infoLabel}>No rides recorded yet.</Text>
-        ) : (
-          rideHistory.slice(0, 10).map((item) => (
-            <View key={item.id} style={{ paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: Theme.colors.border }}>
-              <Text style={styles.infoVal}>
-                {(item.pickupAddress || 'GPS Start') + (item.destinationAddress ? ` → ${item.destinationAddress}` : '')}
-              </Text>
-              <Text style={styles.infoLabel}>
-                {item.status === 'RIDE_STARTED' ? 'Active' : 'Completed'} • {new Date(item.startTime).toLocaleString()}
-              </Text>
-            </View>
-          ))
         )}
       </View>
 

@@ -14,10 +14,12 @@ async def connect(sid, environ, auth):
     try:
         user = verify_token(token)
         await sio.save_session(sid, {"user": user})
-        if user.get("role") == "ADMIN":
+        if user.get("role") in ("ADMIN", "MASTER_ADMIN"):
             await sio.enter_room(sid, "admins")
         elif user.get("role") == "DRIVER":
             await sio.enter_room(sid, f"driver:{user['sub']}")
+        elif user.get("role") == "CUSTOMER":
+            await sio.enter_room(sid, f"customer:{user['sub']}")
     except Exception:
         return False
 
@@ -40,8 +42,7 @@ async def handle_driver_location(sid, data):
         "SELECT id::text FROM rides WHERE driver_id = %s AND status = 'RIDE_STARTED' ORDER BY start_time DESC LIMIT 1",
         [driver_id],
     )
-    if not active_ride:
-        return
+    ride_id = active_ride["id"] if active_ride else None
 
     now_iso = datetime.now(timezone.utc).isoformat()
     execute(
@@ -57,17 +58,19 @@ async def handle_driver_location(sid, data):
           last_synced_at = NOW(),
           updated_at = NOW()
         """,
-        [driver_id, active_ride["id"], lat, lng, acc, captured],
+        [driver_id, ride_id, lat, lng, acc, captured],
     )
-    execute(
-        "INSERT INTO ride_location_history (ride_id, driver_id, latitude, longitude, accuracy, captured_at) VALUES (%s, %s, %s, %s, %s, %s)",
-        [active_ride["id"], driver_id, lat, lng, acc, captured],
-    )
+    execute("UPDATE drivers SET gps_enabled = TRUE, updated_at = NOW() WHERE id = %s", [driver_id])
+    if active_ride:
+        execute(
+            "INSERT INTO ride_location_history (ride_id, driver_id, latitude, longitude, accuracy, captured_at) VALUES (%s, %s, %s, %s, %s, %s)",
+            [active_ride["id"], driver_id, lat, lng, acc, captured],
+        )
     await sio.emit(
         "admin:location:updated",
         {
             "driverId": driver_id,
-            "rideId": active_ride["id"],
+            "rideId": ride_id,
             "latitude": lat,
             "longitude": lng,
             "accuracy": acc,
@@ -75,4 +78,8 @@ async def handle_driver_location(sid, data):
             "lastSyncedAt": now_iso,
         },
         room="admins",
+    )
+    await sio.emit(
+        "dispatch:updated",
+        {"type": "GPS", "driverId": driver_id, "latitude": lat, "longitude": lng},
     )

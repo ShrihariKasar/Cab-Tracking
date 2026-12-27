@@ -3,11 +3,13 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 import bcrypt
+from asgiref.sync import async_to_sync
 from django.conf import settings
 from django.http import FileResponse, JsonResponse
 from .auth import json_body, require_admin, require_auth
 from .db import execute, fetch_all, fetch_one
 from .infra import hash_password
+from .socket_gateway import sio
 from .views_auth import calculate_age_years
 
 _DRV_COL_READY = False
@@ -293,10 +295,13 @@ def driver_location_endpoint(request, driver_id: str):
             "SELECT id::text FROM rides WHERE driver_id = %s AND status = 'RIDE_STARTED' ORDER BY start_time DESC LIMIT 1",
             [driver_id],
         )
-        if not active_ride:
-            return JsonResponse({"success": False, "message": "No active ride in progress"}, status=400)
+        ride_id = active_ride["id"] if active_ride else None
         latest_synced = None
+        last_pt = None
         for pt in points:
+            if pt.get("latitude") is None or pt.get("longitude") is None:
+                continue
+            captured_at = pt.get("capturedAt") or datetime.now(timezone.utc).isoformat()
             row = fetch_one(
                 """
                 INSERT INTO driver_locations (driver_id, ride_id, latitude, longitude, accuracy, captured_at, last_synced_at, updated_at)
@@ -311,13 +316,37 @@ def driver_location_endpoint(request, driver_id: str):
                   updated_at = NOW()
                 RETURNING last_synced_at
                 """,
-                [driver_id, active_ride["id"], pt["latitude"], pt["longitude"], pt.get("accuracy", 0), pt["capturedAt"]],
+                [driver_id, ride_id, pt["latitude"], pt["longitude"], pt.get("accuracy", 0), captured_at],
             )
             latest_synced = row["last_synced_at"] if row else latest_synced
-            execute(
-                "INSERT INTO ride_location_history (ride_id, driver_id, latitude, longitude, accuracy, captured_at) VALUES (%s, %s, %s, %s, %s, %s)",
-                [active_ride["id"], driver_id, pt["latitude"], pt["longitude"], pt.get("accuracy", 0), pt["capturedAt"]],
-            )
+            last_pt = (pt["latitude"], pt["longitude"], pt.get("accuracy", 0), captured_at)
+            if active_ride:
+                execute(
+                    "INSERT INTO ride_location_history (ride_id, driver_id, latitude, longitude, accuracy, captured_at) VALUES (%s, %s, %s, %s, %s, %s)",
+                    [active_ride["id"], driver_id, pt["latitude"], pt["longitude"], pt.get("accuracy", 0), captured_at],
+                )
+        if last_pt is not None:
+            execute("UPDATE drivers SET gps_enabled = TRUE, updated_at = NOW() WHERE id = %s", [driver_id])
+            try:
+                async_to_sync(sio.emit)(
+                    "admin:location:updated",
+                    {
+                        "driverId": driver_id,
+                        "rideId": ride_id,
+                        "latitude": last_pt[0],
+                        "longitude": last_pt[1],
+                        "accuracy": last_pt[2],
+                        "capturedAt": last_pt[3],
+                        "lastSyncedAt": str(latest_synced or datetime.now(timezone.utc).isoformat()),
+                    },
+                    room="admins",
+                )
+                async_to_sync(sio.emit)(
+                    "dispatch:updated",
+                    {"type": "GPS", "driverId": driver_id, "latitude": last_pt[0], "longitude": last_pt[1]},
+                )
+            except Exception:
+                pass
         return JsonResponse({"success": True, "data": {"syncedCount": len(points), "lastSyncedAt": latest_synced}})
 
     if request.method == "GET":

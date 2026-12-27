@@ -7,12 +7,13 @@ import { useAuth } from '../contexts/AuthContext';
 import { LoginScreen } from '../screens/LoginScreen';
 import { CustomerDashboardScreen } from '../screens/customer/CustomerDashboardScreen';
 import { DriverDashboardScreen } from '../screens/driver/DriverDashboardScreen';
+import { DriverHistoryScreen } from '../screens/driver/DriverHistoryScreen';
 import { DriverProfileScreen } from '../screens/driver/DriverProfileScreen';
 
 export const AppNavigator: React.FC = () => {
   const { user, loading } = useAuth();
   const insets = useSafeAreaInsets();
-  const [driverTab, setDriverTab] = useState<'home' | 'profile'>('home');
+  const [driverTab, setDriverTab] = useState<'roster' | 'history' | 'profile'>('roster');
 
   if (loading) {
     return (
@@ -36,10 +37,17 @@ export const AppNavigator: React.FC = () => {
     return (
       <SafeAreaView style={styles.safe} edges={['left', 'right']}>
         <View style={styles.content}>
-          {driverTab === 'home' ? <DriverDashboardScreen /> : <DriverProfileScreen />}
+          {driverTab === 'roster' ? (
+            <DriverDashboardScreen />
+          ) : driverTab === 'history' ? (
+            <DriverHistoryScreen />
+          ) : (
+            <DriverProfileScreen />
+          )}
         </View>
         <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-          <TabBtn label="Home" icon="home" active={driverTab === 'home'} onPress={() => setDriverTab('home')} />
+          <TabBtn label="Roster" icon="home" active={driverTab === 'roster'} onPress={() => setDriverTab('roster')} />
+          <TabBtn label="History" icon="history" active={driverTab === 'history'} onPress={() => setDriverTab('history')} />
           <TabBtn label="Profile" icon="user" active={driverTab === 'profile'} onPress={() => setDriverTab('profile')} />
         </View>
       </SafeAreaView>

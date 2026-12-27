@@ -1,643 +1,721 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
-  Animated,
-  Image,
-  Keyboard,
-  KeyboardAvoidingView,
-  Linking,
-  Platform,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '../../components/AppIcon';
-import { FloatingBottomSheet } from '../../components/FloatingBottomSheet';
 import { LeafletMap } from '../../components/LeafletMap';
-import { StatusPill } from '../../components/StatusPill';
-import { getTimeGreeting, Theme } from '../../config/theme';
+import {
+  NotificationBellButton,
+  NotificationOverlay,
+  useNotifications,
+} from '../../components/NotificationBell';
+import { Theme } from '../../config/theme';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../services/api';
 import { gpsService, type GpsStatusSnapshot } from '../../services/gpsService';
-import { reverseGeocode, searchPlaces, type PlaceSuggestion } from '../../services/locationSearch';
-import { recordLocalRide } from '../../services/secureStorage';
-import { useResponsive } from '../../utils/responsive';
-import { fetchRoadRoute, type LatLngPoint } from '../../utils/routing';
+import { socketManager } from '../../services/socket';
+
+const PUNE_CENTER = { latitude: 18.5204, longitude: 73.8567 };
+
+function needsNightGuard(gender?: string | null, timeRef?: string | null): boolean {
+  if ((gender || '').trim().toLowerCase() !== 'female') return false;
+  let hour: number | null = null;
+  if (timeRef) {
+    const d = new Date(timeRef);
+    const hm = String(timeRef).match(/(?:T|\s|^)(\d{2}):(\d{2})/);
+    if (!Number.isNaN(d.getTime())) hour = d.getHours();
+    else if (hm) hour = Number(hm[1]);
+  } else {
+    hour = new Date().getHours();
+  }
+  if (hour === null || Number.isNaN(hour)) return false;
+  return hour >= 19 || hour < 7;
+}
+
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (v: number) => (v * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function estLabel(km: number): string {
+  const mins = Math.max(2, Math.round((km / 24) * 60));
+  return `${km.toFixed(1)} km · ~${mins} min`;
+}
+
+function fmtDateTime(raw?: string | null): string {
+  if (!raw) return 'Immediate';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return String(raw).slice(0, 16);
+  return d.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+function badgePalette(status: string): { bg: string; fg: string } {
+  const s = (status || '').toUpperCase();
+  if (s === 'IN_PROGRESS' || s === 'STARTED') return { bg: 'rgba(59,130,246,0.16)', fg: '#2563EB' };
+  if (s === 'ASSIGNED' || s === 'COMPLETED') return { bg: 'rgba(16,185,129,0.16)', fg: '#059669' };
+  if (s === 'PENDING' || s === 'SCHEDULED') return { bg: 'rgba(245,158,11,0.16)', fg: '#D97706' };
+  return { bg: Theme.colors.surfaceMuted, fg: Theme.colors.textSecondary };
+}
 
 export const DriverDashboardScreen: React.FC = () => {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const insets = useSafeAreaInsets();
-  const { horizontalPadding, scaleFont } = useResponsive();
-  const [gps, setGps] = useState<GpsStatusSnapshot>(gpsService.getSnapshot());
-  const [rideStarted, setRideStarted] = useState(false);
-  const [pickupAddress, setPickupAddress] = useState('');
-  const [destinationAddress, setDestinationAddress] = useState('');
-  const [middleStopsText, setMiddleStopsText] = useState('');
-  const [activeBookings, setActiveBookings] = useState<any[]>([]);
-  const [activeSwitches, setActiveSwitches] = useState<any[]>([]);
-  const [savedHomeAddress, setSavedHomeAddress] = useState(user?.homeAddress || '');
-  const [savedOfficeAddress, setSavedOfficeAddress] = useState(user?.officeAddress || '');
-  const [startCoords, setStartCoords] = useState<{ latitude: number; longitude: number } | null>(null);
-  const [destCoords, setDestCoords] = useState<{ latitude: number; longitude: number } | null>(null);
-  const [routeCoords, setRouteCoords] = useState<LatLngPoint[]>([]);
-  const [activeField, setActiveField] = useState<'pickup' | 'dest' | null>(null);
-  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
-  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [busy, setBusy] = useState(false);
+  const notif = useNotifications(8000);
 
-  const handlePlaceType = (field: 'pickup' | 'dest', text: string) => {
-    if (field === 'pickup') setPickupAddress(text);
-    else {
-      setDestinationAddress(text);
-      setDestCoords(null);
-    }
-    setActiveField(field);
-    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
-    if (text.trim().length < 2) {
-      setSuggestions([]);
-      return;
-    }
-    const near = gps.lastCapturedLocation
-      ? { latitude: gps.lastCapturedLocation.latitude, longitude: gps.lastCapturedLocation.longitude }
-      : { latitude: lat, longitude: lng };
-    searchTimerRef.current = setTimeout(async () => {
-      const results = await searchPlaces(text, near);
-      setSuggestions(results);
-    }, 180);
-  };
+  const [driverInfo, setDriverInfo] = useState<any>(null);
+  const [requests, setRequests] = useState<any[]>([]);
+  const [carStops, setCarStops] = useState<any[]>([]);
+  const [filledSeats, setFilledSeats] = useState(0);
+  const [totalSeats, setTotalSeats] = useState(user?.vehicle?.totalSeats || 4);
+  const [refreshing, setRefreshing] = useState(false);
+  const [busyReqId, setBusyReqId] = useState<string | null>(null);
+  const [gpsSnap, setGpsSnap] = useState<GpsStatusSnapshot>(() => gpsService.getSnapshot());
+  const mountedRef = useRef(true);
 
-  const handleUseCurrentLocation = async () => {
-    setActiveField(null);
-    setSuggestions([]);
-    Keyboard?.dismiss?.();
+  const loadDispatch = useCallback(async () => {
     try {
-      const hasPerm = await gpsService.checkAndRequestPermissions();
-      if (!hasPerm) return;
-      const coords = gps.lastCapturedLocation || (await gpsService.getCurrentPosition());
-      const addr = await reverseGeocode(coords.latitude, coords.longitude);
-      setPickupAddress(addr);
+      const res = await api.get('/dispatch/requests');
+      const data = res.data?.data || {};
+      if (!mountedRef.current) return;
+      if (data && !Array.isArray(data)) {
+        setDriverInfo(data.driver || null);
+        setRequests(Array.isArray(data.requests) ? data.requests : []);
+        setCarStops(Array.isArray(data.carStops) ? data.carStops : []);
+        setFilledSeats(Number(data.filledSeats || 0));
+        setTotalSeats(Math.max(1, Number(data.totalSeats || data.driver?.totalSeats || 4)));
+      }
     } catch {
-      setPickupAddress('Current GPS Location');
+      // ignore transient network errors during poll
     }
-  };
-
-  const applyAddressPreset = async (target: 'pickup' | 'dest', kind: 'HOME' | 'OFFICE') => {
-    const addr = (kind === 'HOME' ? savedHomeAddress : savedOfficeAddress).trim();
-    if (!addr) {
-      Alert.alert(
-        `${kind === 'HOME' ? 'Home' : 'Office'} Address Not Set`,
-        'Ask your admin to add this address or type it manually.'
-      );
-      return;
-    }
-    setActiveField(null);
-    setSuggestions([]);
-    Keyboard?.dismiss?.();
-    if (target === 'pickup') {
-      setPickupAddress(addr);
-      return;
-    }
-    setDestinationAddress(addr);
-    const near = gps.lastCapturedLocation
-      ? { latitude: gps.lastCapturedLocation.latitude, longitude: gps.lastCapturedLocation.longitude }
-      : { latitude: lat, longitude: lng };
-    const matches = await searchPlaces(addr, near);
-    if (matches[0]) {
-      setDestCoords({ latitude: matches[0].latitude, longitude: matches[0].longitude });
-    }
-  };
-
-  const handleSwapAddresses = async () => {
-    const prevPickup = pickupAddress;
-    const prevDest = destinationAddress;
-    setPickupAddress(prevDest);
-    setDestinationAddress(prevPickup);
-    setDestCoords(null);
-    setActiveField(null);
-    setSuggestions([]);
-    if (prevPickup.trim()) {
-      const matches = await searchPlaces(prevPickup.trim(), { latitude: lat, longitude: lng });
-      if (matches[0]) {
-        setDestCoords({ latitude: matches[0].latitude, longitude: matches[0].longitude });
-      }
-    }
-  };
-
-  const selectSuggestion = (item: PlaceSuggestion) => {
-    if (activeField === 'pickup') {
-      setPickupAddress(item.displayName);
-    } else {
-      setDestinationAddress(item.displayName);
-      setDestCoords({ latitude: item.latitude, longitude: item.longitude });
-    }
-    setSuggestions([]);
-    setActiveField(null);
-    Keyboard?.dismiss?.();
-  };
-  const statusScale = useRef(new Animated.Value(1)).current;
+  }, []);
 
   useEffect(() => {
-    const unsub = gpsService.subscribe(setGps);
-    gpsService.checkAndRequestPermissions().then((ok) => {
-      if (ok) {
-        gpsService.getCurrentPosition().catch(() => {});
-      }
-    });
-    gpsService.checkConnectivity();
-    if (user?.id) {
-      api
-        .get(`/drivers/${user.id}`)
-        .then((res) => {
-          const d = res.data?.data;
-          if (d?.homeAddress) setSavedHomeAddress(d.homeAddress);
-          if (d?.officeAddress) setSavedOfficeAddress(d.officeAddress);
-          if (d?.rideStatus === 'RIDE_STARTED') {
-            setRideStarted(true);
-            if (d.pickupAddress) setPickupAddress(d.pickupAddress);
-            if (d.destinationAddress) setDestinationAddress(d.destinationAddress);
-            if (d.latitude && d.longitude) {
-              setStartCoords({ latitude: d.latitude, longitude: d.longitude });
-            }
-            if (d.destinationLatitude && d.destinationLongitude) {
-              setDestCoords({ latitude: d.destinationLatitude, longitude: d.destinationLongitude });
-            }
-          }
-        })
-        .catch(() => {});
-    }
-    return unsub;
-  }, [user?.id]);
+    mountedRef.current = true;
+    const unsubGps = gpsService.subscribe(setGpsSnap);
+    loadDispatch();
+    const timer = setInterval(loadDispatch, 5000);
 
-  const pulseStatus = () => {
-    Animated.sequence([
-      Animated.timing(statusScale, { toValue: 1.05, duration: 140, useNativeDriver: true }),
-      Animated.timing(statusScale, { toValue: 1, duration: 140, useNativeDriver: true }),
-    ]).start();
+    let activeSock: any = null;
+    const onDispatchUpdate = () => {
+      loadDispatch();
+      notif.load();
+    };
+    socketManager.connect().then((s) => {
+      if (s && mountedRef.current) {
+        activeSock = s;
+        s.on?.('dispatch:updated', onDispatchUpdate);
+      }
+    }).catch(() => {});
+
+    return () => {
+      mountedRef.current = false;
+      unsubGps();
+      clearInterval(timer);
+      activeSock?.off?.('dispatch:updated', onDispatchUpdate);
+    };
+  }, [loadDispatch]);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await Promise.all([loadDispatch(), notif.load()]);
+    setRefreshing(false);
   };
 
-  const handleStartRide = async () => {
-    if (!user || busy || rideStarted) return;
-    setBusy(true);
+  const toggleLiveGps = async () => {
+    if (!user?.id) return;
+    if (gpsSnap.trackingActive) {
+      await gpsService.stopRideTracking();
+      Alert.alert('GPS Stopped', 'Live location sharing has been paused.');
+      return;
+    }
+    const ok = await gpsService.checkAndRequestPermissions();
+    if (!ok) {
+      Alert.alert('Permission Needed', 'Please enable location access to share live cab GPS.');
+      return;
+    }
     try {
-      const hasPerm = await gpsService.checkAndRequestPermissions();
-      if (!hasPerm) return;
-
-      const hasInternet = await gpsService.checkConnectivity();
-      if (!hasInternet) {
-        Alert.alert(
-          'No Internet Connection',
-          'Please turn ON your mobile data or Wi-Fi to share your live location.'
-        );
-        return;
-      }
-
-      let currentCoords;
-      try {
-        currentCoords = await gpsService.getCurrentPosition();
-      } catch {
-        Alert.alert('Location Disabled', 'Please turn ON your device location to start your ride.', [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Open Settings', onPress: () => Linking.openSettings() },
-        ]);
-        return;
-      }
-
-      const parsedStops = middleStopsText
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .map((stopName) => ({ stopName }));
-      const startRes = await api.post('/rides/start', {
-        ...currentCoords,
-        pickupAddress: pickupAddress.trim() || 'Current GPS Location',
-        destinationAddress: destinationAddress.trim() || undefined,
-        destinationLatitude: destCoords?.latitude,
-        destinationLongitude: destCoords?.longitude,
-        stops: parsedStops,
-      });
-      const startedRideId = startRes.data?.data?.rideId || `local-${Date.now()}`;
-      recordLocalRide({
-        id: startedRideId,
-        status: 'RIDE_STARTED',
-        startTime: startRes.data?.data?.startTime || new Date().toISOString(),
-        pickupAddress: pickupAddress.trim() || 'Current GPS Location',
-        destinationAddress: destinationAddress.trim() || null,
-      });
-      setStartCoords({ latitude: currentCoords.latitude, longitude: currentCoords.longitude });
       await gpsService.startRideTracking(user.id);
-      setRideStarted(true);
-      setActiveField(null);
-      setSuggestions([]);
-      Keyboard?.dismiss?.();
-      pulseStatus();
+      Alert.alert('GPS Live', 'Your live location is now synced with Admin and assigned passengers.');
     } catch (err: any) {
-      if (err?.response?.status === 409) {
-        setRideStarted(true);
-        Alert.alert('Ride Already Active', 'You already have an active ride in progress.');
-      } else {
-        Alert.alert('Start Ride Error', err?.response?.data?.message || 'Unable to start ride.');
-      }
+      Alert.alert('GPS Error', err?.message || 'Unable to start live GPS sharing.');
+    }
+  };
+
+  const updateTripStatus = async (reqId: string, status: 'IN_PROGRESS' | 'COMPLETED') => {
+    setBusyReqId(reqId);
+    try {
+      await api.patch(`/dispatch/requests/${reqId}/status`, { status });
+      Alert.alert(
+        status === 'IN_PROGRESS' ? 'Trip Started' : 'Trip Completed',
+        status === 'IN_PROGRESS'
+          ? 'Passenger and Admin have been notified.'
+          : 'Seat freed and ride moved to History.'
+      );
+      await Promise.all([loadDispatch(), notif.load()]);
+    } catch (err: any) {
+      Alert.alert('Update Failed', err?.response?.data?.message || 'Unable to update trip status.');
     } finally {
-      setBusy(false);
+      setBusyReqId(null);
     }
   };
 
-  const handleEndRide = () => {
-    Alert.alert('End Ride', 'Are you sure you want to end the current ride?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'End Ride',
-        style: 'destructive',
-        onPress: async () => {
-          setBusy(true);
-          try {
-            const last = gpsService.getSnapshot().lastCapturedLocation;
-            await gpsService.stopRideTracking();
-            const endRes = await api.post('/rides/end', last || {});
-            if (endRes.data?.data?.rideId) {
-              recordLocalRide({
-                id: endRes.data.data.rideId,
-                status: 'RIDE_ENDED',
-                startTime: new Date().toISOString(),
-                endTime: endRes.data.data.endTime || new Date().toISOString(),
-                pickupAddress: pickupAddress.trim() || 'Current GPS Location',
-                destinationAddress: destinationAddress.trim() || null,
-              });
-            }
-            setRideStarted(false);
-            pulseStatus();
-          } catch (err: any) {
-            Alert.alert('End Ride Error', err?.response?.data?.message || 'Unable to end ride.');
-          } finally {
-            setBusy(false);
-          }
-        },
-      },
-    ]);
-  };
-
-  const lat = gps.lastCapturedLocation?.latitude ?? 12.9716;
-  const lng = gps.lastCapturedLocation?.longitude ?? 77.5946;
-  const accuracyText = gps.lastCapturedLocation ? `±${Math.round(gps.lastCapturedLocation.accuracy)}m` : 'Locating';
-
-  useEffect(() => {
-    if (destCoords) {
-      let active = true;
-      fetchRoadRoute({ latitude: lat, longitude: lng }, destCoords).then((pts) => {
-        if (active) setRouteCoords(pts);
+  const handleVrCall = async (req: any) => {
+    try {
+      const res = await api.post('/dispatch/vr-call', {
+        targetRole: 'CUSTOMER',
+        targetId: req.customerId,
+        targetName: req.customerName || 'Passenger',
       });
-      return () => {
-        active = false;
-      };
+      const d = res.data?.data || {};
+      Alert.alert(
+        'VR Call Connected',
+        `Bridging call with ${d.targetName || req.customerName || 'Passenger'}\nRef: ${d.bridgeId || 'VR-LIVE'}\n(${d.maskedLine || 'Number Hidden'})`
+      );
+    } catch (err: any) {
+      Alert.alert('VR Call Failed', err?.response?.data?.message || 'Unable to connect virtual call.');
     }
-    setRouteCoords([]);
-  }, [destCoords, lat, lng]);
+  };
+
+  const driverLat =
+    gpsSnap.lastCapturedLocation?.latitude ??
+    (driverInfo?.latitude != null ? Number(driverInfo.latitude) : null);
+  const driverLng =
+    gpsSnap.lastCapturedLocation?.longitude ??
+    (driverInfo?.longitude != null ? Number(driverInfo.longitude) : null);
+
+  const primaryStop = requests.find((r) => r.status === 'IN_PROGRESS') || requests[0] || carStops[0] || null;
+  const mapVehicleCoord =
+    driverLat != null && driverLng != null
+      ? { latitude: driverLat, longitude: driverLng }
+      : primaryStop?.pickupLat != null && primaryStop?.pickupLng != null
+      ? { latitude: Number(primaryStop.pickupLat), longitude: Number(primaryStop.pickupLng) }
+      : PUNE_CENTER;
+  const mapStartCoord =
+    primaryStop?.pickupLat != null && primaryStop?.pickupLng != null
+      ? { latitude: Number(primaryStop.pickupLat), longitude: Number(primaryStop.pickupLng) }
+      : null;
+  const mapDestCoord =
+    primaryStop?.dropLat != null && primaryStop?.dropLng != null
+      ? { latitude: Number(primaryStop.dropLat), longitude: Number(primaryStop.dropLng) }
+      : null;
+
+  const pct = Math.min(100, Math.round((filledSeats / Math.max(1, totalSeats)) * 100));
+  const vehiclePlate = driverInfo?.vehicleRegistration || user?.vehicle?.registrationNumber || 'UNASSIGNED';
+  const vehicleLabel = `${driverInfo?.vehicleModel || user?.vehicle?.model || 'Fleet Vehicle'} · ${driverInfo?.carType || user?.vehicle?.carType || 'Sedan'}`;
 
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
-    >
-      {/* Top Floating Header */}
-      <View
-        style={[
-          styles.topHeader,
-          { paddingHorizontal: horizontalPadding, paddingTop: Math.max(insets.top, 12) },
-        ]}
+    <View style={styles.screen}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={Theme.colors.accent} />}
       >
-        <View style={styles.headerLeft}>
-          {user?.photoUrl ? (
-            <Image source={{ uri: user.photoUrl }} style={styles.avatar} />
-          ) : (
-            <View style={styles.avatarFallback}>
-              <Text style={styles.initials}>{(user?.fullName || 'DR').slice(0, 2).toUpperCase()}</Text>
-            </View>
-          )}
-          <View style={styles.flexText}>
-            <Text style={styles.greeting}>{getTimeGreeting()}</Text>
-            <Text style={[styles.driverName, { fontSize: scaleFont(17) }]}>{user?.fullName}</Text>
-            <Text style={styles.vehicleSub}>
-              {user?.vehicle?.registrationNumber
-                ? `${user.vehicle.registrationNumber} • ${user.vehicle.carType || 'Sedan'} (${Math.max(0, (user.vehicle.totalSeats || 4) - (user.vehicle.occupiedSeats?.length || 0))}/${user.vehicle.totalSeats || 4} seats)`
-                : 'No Vehicle Assigned'}
-            </Text>
-          </View>
-        </View>
-        <TouchableOpacity
-          style={styles.bellBtn}
-          accessibilityLabel="Notifications"
-          onPress={() => Alert.alert('Notifications', 'All fleet notifications are up to date.')}
-        >
-          <AppIcon name="bell" size={20} color={Theme.colors.text} />
-        </TouchableOpacity>
-      </View>
-
-      {/* Main Map Area */}
-      <View style={[styles.mapContainer, activeField ? styles.mapContainerCompact : null]}>
-        <LeafletMap
-          vehicleCoord={{ latitude: lat, longitude: lng }}
-          startCoord={rideStarted ? startCoords : null}
-          destCoord={destCoords}
-          routeCoords={routeCoords}
-          active={rideStarted}
-          offline={!gps.internetConnected}
-        />
-
-        {/* Floating GPS & Connectivity Pills */}
-        <View style={[styles.mapOverlayPills, { left: horizontalPadding, right: horizontalPadding }]}>
-          <StatusPill
-            icon="navigation"
-            label={gps.gpsEnabled ? `GPS ${accuracyText}` : 'GPS unavailable'}
-            tone={gps.gpsEnabled ? 'success' : 'error'}
+        {/* Map-First Top Hero */}
+        <View style={styles.mapHero}>
+          <LeafletMap
+            vehicleCoord={mapVehicleCoord}
+            startCoord={mapStartCoord}
+            destCoord={mapDestCoord}
+            active={gpsSnap.trackingActive || requests.some((r) => r.status === 'IN_PROGRESS')}
+            offline={!gpsSnap.internetConnected}
           />
-          <StatusPill
-            icon={gps.internetConnected ? 'wifi' : 'wifi-off'}
-            label={gps.internetConnected ? 'Online' : 'Offline'}
-            tone={gps.internetConnected ? 'neutral' : 'error'}
-          />
-        </View>
-      </View>
-
-      {/* Bottom Floating Sheet */}
-      <FloatingBottomSheet style={{ paddingHorizontal: horizontalPadding }}>
-        <Animated.View style={[styles.sheetHeader, { transform: [{ scale: statusScale }] }]}>
-          <View style={styles.flexText}>
-            <Text style={styles.sheetEyebrow}>
-              {rideStarted ? 'ACTIVE RIDE' : 'READY FOR DISPATCH'}
-            </Text>
-            <Text style={[styles.sheetTitle, { fontSize: scaleFont(18) }]}>
-              {rideStarted ? 'Live GPS Sharing Active' : 'You are Available'}
-            </Text>
-          </View>
-          <StatusPill
-            icon={rideStarted ? 'check-circle' : 'clock'}
-            label={rideStarted ? 'Active' : 'Idle'}
-            tone={rideStarted ? 'success' : 'neutral'}
-          />
-        </Animated.View>
-
-        {gps.statusMessage ? <Text style={styles.warnText}>{gps.statusMessage}</Text> : null}
-
-        {gps.lastSyncedAt ? (
-          <View style={styles.syncRow}>
-            <AppIcon name="clock" size={14} color={Theme.colors.textSecondary} />
-            <Text style={styles.syncText}>
-              Last synced: {new Date(gps.lastSyncedAt).toLocaleTimeString()}
-              {gps.queuedCount > 0 ? ` • ${gps.queuedCount} queued` : ''}
-            </Text>
-          </View>
-        ) : null}
-
-        {!rideStarted ? (
-          <View style={styles.routeInputGroup}>
-            <View style={styles.pickupRow}>
-              <TextInput
-                value={pickupAddress}
-                onFocus={() => setActiveField('pickup')}
-                onChangeText={(t) => handlePlaceType('pickup', t)}
-                placeholder="From (village, shop, or leave blank for GPS)"
-                placeholderTextColor={Theme.colors.textSecondary}
-                style={[styles.routeInput, styles.pickupInputFlex]}
-              />
-              <TouchableOpacity
-                onPress={handleUseCurrentLocation}
-                style={styles.gpsNowBtn}
-                accessibilityLabel="Use my current location"
-              >
-                <AppIcon name="crosshair" size={18} color={Theme.colors.primary} />
-              </TouchableOpacity>
-            </View>
-            <View style={styles.presetRow}>
-              <TouchableOpacity onPress={() => applyAddressPreset('pickup', 'HOME')} style={styles.presetChip}>
-                <Text style={styles.presetChipText}>From: Home</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => applyAddressPreset('pickup', 'OFFICE')} style={styles.presetChip}>
-                <Text style={styles.presetChipText}>From: Office</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={handleSwapAddresses} style={styles.presetChip}>
-                <Text style={styles.presetChipText}>Swap ⇅</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => applyAddressPreset('dest', 'HOME')} style={styles.presetChip}>
-                <Text style={styles.presetChipText}>To: Home</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => applyAddressPreset('dest', 'OFFICE')} style={styles.presetChip}>
-                <Text style={styles.presetChipText}>To: Office</Text>
-              </TouchableOpacity>
-            </View>
-            <TextInput
-              value={destinationAddress}
-              onFocus={() => setActiveField('dest')}
-              onChangeText={(t) => handlePlaceType('dest', t)}
-              placeholder="To (village, shop, city e.g. Pune)"
-              placeholderTextColor={Theme.colors.textSecondary}
-              style={styles.routeInput}
-            />
-            <TextInput
-              value={middleStopsText}
-              onChangeText={setMiddleStopsText}
-              placeholder="Middle Stops (comma separated e.g. Stop 2, Stop 3, Stop 4)"
-              placeholderTextColor={Theme.colors.textSecondary}
-              style={[styles.routeInput, { marginTop: 6 }]}
-            />
-            {activeField === 'pickup' && suggestions.length === 0 ? (
-              <TouchableOpacity onPress={handleUseCurrentLocation} style={styles.currentLocBanner}>
-                <AppIcon name="navigation" size={14} color={Theme.colors.primary} />
-                <Text style={styles.currentLocText}>Use My Current GPS Location</Text>
-              </TouchableOpacity>
-            ) : null}
-            {suggestions.length > 0 ? (
-              <ScrollView
-                style={styles.suggestionsBox}
-                keyboardShouldPersistTaps="handled"
-                nestedScrollEnabled
-              >
-                {suggestions.slice(0, 6).map((s) => (
-                  <TouchableOpacity
-                    key={s.placeId}
-                    onPress={() => selectSuggestion(s)}
-                    style={styles.suggestionItem}
-                  >
-                    <AppIcon name="location" size={14} color={Theme.colors.primary} />
-                    <Text style={styles.suggestionText}>
-                      {s.displayName}
-                      {s.distanceKm !== undefined ? ` (${s.distanceKm} km)` : ''}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            ) : null}
-            <TouchableOpacity
-              activeOpacity={0.85}
-              disabled={busy}
-              onPress={handleStartRide}
-              style={styles.primaryBlackBtn}
-            >
-              <Text style={styles.primaryBtnText}>{busy ? 'Starting Ride...' : 'START RIDE'}</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <View style={styles.routeInputGroup}>
-            {destinationAddress.trim() || pickupAddress.trim() ? (
-              <Text style={styles.routeSummaryText}>
-                {(pickupAddress.trim() || 'Current GPS') +
-                  (destinationAddress.trim() ? ` → ${destinationAddress.trim()}` : '')}
+          <View style={[styles.floatingHeader, { top: Math.max(insets.top, 10) }]}>
+            <View style={styles.brandChip}>
+              <View style={styles.fpMark}>
+                <Text style={styles.fpMarkText}>FP</Text>
+              </View>
+              <Text style={styles.brandName} numberOfLines={1}>
+                {(user?.fullName || 'Driver').split(' ')[0]}
               </Text>
-            ) : null}
-            <TouchableOpacity
-              activeOpacity={0.85}
-              disabled={busy}
-              onPress={handleEndRide}
-              style={styles.endRideBtn}
-            >
-              <Text style={styles.primaryBtnText}>{busy ? 'Ending Ride...' : 'END RIDE'}</Text>
+            </View>
+            <View style={styles.headerActions}>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={toggleLiveGps}
+                style={[styles.gpsPill, gpsSnap.trackingActive ? styles.gpsPillLive : styles.gpsPillOff]}
+              >
+                <View style={[styles.gpsDot, gpsSnap.trackingActive && styles.gpsDotLive]} />
+                <Text style={styles.gpsPillText}>{gpsSnap.trackingActive ? 'GPS Live' : 'Share GPS'}</Text>
+              </TouchableOpacity>
+              <NotificationBellButton unreadCount={notif.unreadCount} onPress={notif.toggleOpen} />
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={logout}
+                accessibilityLabel="Sign Out"
+                style={styles.floatIconBtn}
+              >
+                <AppIcon name="logout" size={16} color={Theme.colors.text} />
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+
+        {/* Overlapping Rounded Cockpit Sheet */}
+        <View style={[styles.mainSheet, Theme.shadow.floating]}>
+          <View style={styles.grabHandle} />
+
+          {/* Vehicle & Seat Capacity Card */}
+          <View style={[styles.vehicleCard, Theme.shadow.card]}>
+            <View style={styles.vehicleTopRow}>
+              <View style={styles.vehicleLeft}>
+                <View style={styles.vehicleIconCircle}>
+                  <AppIcon name="car" size={18} color="#10B981" />
+                </View>
+                <View style={styles.vehicleTextWrap}>
+                  <Text style={styles.vehicleTitle} numberOfLines={1}>{vehicleLabel}</Text>
+                  <Text style={styles.vehicleSub}>
+                    {requests.length} active stop{requests.length === 1 ? '' : 's'} assigned
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.plateBadge}>
+                <Text style={styles.plateText}>{vehiclePlate}</Text>
+              </View>
+            </View>
+
+            <View style={styles.capSection}>
+              <View style={styles.capLabelRow}>
+                <Text style={styles.capLabel}>Seat Occupancy</Text>
+                <Text style={styles.capCount}>{filledSeats} / {totalSeats} Seats Filled</Text>
+              </View>
+              <View style={styles.capTrack}>
+                <View style={[styles.capFill, { width: `${pct}%` }]} />
+              </View>
+            </View>
+          </View>
+
+          {/* Assigned Passenger Stops Section */}
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionHeading}>Assigned Passengers ({requests.length})</Text>
+            <TouchableOpacity onPress={handleRefresh} style={styles.refreshChip}>
+              <Text style={styles.refreshText}>Refresh</Text>
             </TouchableOpacity>
           </View>
-        )}
-      </FloatingBottomSheet>
-    </KeyboardAvoidingView>
+
+          {requests.length === 0 ? (
+            <View style={styles.emptyBox}>
+              <AppIcon name="users" size={28} color={Theme.colors.textMuted} />
+              <Text style={styles.emptyTitle}>No assigned passengers yet</Text>
+              <Text style={styles.emptySub}>
+                When Admin assigns riders to your vehicle, their stops will appear here automatically.
+              </Text>
+            </View>
+          ) : (
+            requests.map((r, idx) => {
+              const pal = badgePalette(r.status);
+              const showGuard = needsNightGuard(r.customerGender, r.scheduledAt || r.createdAt);
+              const hasPickup = r.pickupLat != null && r.pickupLng != null;
+              const hasDrop = r.dropLat != null && r.dropLng != null;
+              const toPickupKm =
+                driverLat != null && driverLng != null && hasPickup
+                  ? haversineKm(driverLat, driverLng, Number(r.pickupLat), Number(r.pickupLng))
+                  : null;
+              const tripKm =
+                hasPickup && hasDrop
+                  ? haversineKm(Number(r.pickupLat), Number(r.pickupLng), Number(r.dropLat), Number(r.dropLng))
+                  : null;
+              const busy = busyReqId === r.id;
+
+              return (
+                <View key={r.id} style={[styles.stopCard, Theme.shadow.card]}>
+                  <View style={styles.stopTopRow}>
+                    <View style={styles.stopIdentity}>
+                      <View style={styles.stopNum}>
+                        <Text style={styles.stopNumText}>{idx + 1}</Text>
+                      </View>
+                      <View style={styles.stopNameWrap}>
+                        <Text style={styles.passengerName} numberOfLines={1}>
+                          {r.customerName || 'Passenger'}
+                        </Text>
+                        <Text style={styles.stopMeta}>
+                          {fmtDateTime(r.scheduledAt)} · Seat {(r.assignedSeats || []).join(', ') || r.seatsRequested || 1}
+                        </Text>
+                      </View>
+                    </View>
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={() => handleVrCall(r)}
+                      accessibilityLabel="VR Call Passenger"
+                      style={styles.vrBtn}
+                    >
+                      <AppIcon name="phone" size={16} color="#059669" />
+                    </TouchableOpacity>
+                  </View>
+
+                  <View style={styles.badgeRow}>
+                    <View style={[styles.statusBadge, { backgroundColor: pal.bg }]}>
+                      <Text style={[styles.statusText, { color: pal.fg }]}>
+                        {(r.status || 'ASSIGNED').replace('_', ' ')}
+                      </Text>
+                    </View>
+                    {showGuard && (
+                      <View style={styles.guardBadge}>
+                        <AppIcon name="shield" size={11} color="#7C3AED" />
+                        <Text style={styles.guardText}>Guard Assigned</Text>
+                      </View>
+                    )}
+                    {r.attendanceStatus === 'NOT_COMING' && (
+                      <View style={[styles.statusBadge, { backgroundColor: 'rgba(239,68,68,0.14)' }]}>
+                        <Text style={[styles.statusText, { color: '#DC2626' }]}>NOT COMING</Text>
+                      </View>
+                    )}
+                  </View>
+
+                  {/* Unified A -> B Route Timeline */}
+                  <View style={styles.abCard}>
+                    <View style={styles.abRail}>
+                      <View style={styles.abBadgeA}>
+                        <Text style={styles.abBadgeAText}>A</Text>
+                      </View>
+                      <View style={styles.abDash} />
+                      <View style={styles.abBadgeB}>
+                        <Text style={styles.abBadgeBText}>B</Text>
+                      </View>
+                    </View>
+                    <View style={styles.abTexts}>
+                      <View style={styles.abStopBlock}>
+                        <Text style={styles.tinyLbl}>PICKUP</Text>
+                        <Text style={styles.abAddr} numberOfLines={2}>{r.pickupAddress || '—'}</Text>
+                      </View>
+                      <View style={styles.abDivider} />
+                      <View style={styles.abStopBlock}>
+                        <Text style={styles.tinyLbl}>DROP</Text>
+                        <Text style={styles.abAddr} numberOfLines={2}>{r.dropAddress || '—'}</Text>
+                      </View>
+                    </View>
+                  </View>
+
+                  {(toPickupKm != null || tripKm != null) && (
+                    <View style={styles.etaRow}>
+                      {toPickupKm != null && (
+                        <View style={styles.etaChip}>
+                          <AppIcon name="navigation" size={12} color="#059669" />
+                          <Text style={styles.etaText}>To Pickup: {estLabel(toPickupKm)}</Text>
+                        </View>
+                      )}
+                      {tripKm != null && (
+                        <View style={styles.etaChip}>
+                          <AppIcon name="clock" size={12} color={Theme.colors.textSecondary} />
+                          <Text style={styles.etaText}>Trip: {estLabel(tripKm)}</Text>
+                        </View>
+                      )}
+                    </View>
+                  )}
+
+                  {r.notes ? (
+                    <Text style={styles.noteText}>Note: {r.notes}</Text>
+                  ) : null}
+
+                  {/* Trip Actions — NO Cancel button allowed for drivers */}
+                  {r.status === 'ASSIGNED' && (
+                    <TouchableOpacity
+                      disabled={busy}
+                      onPress={() => updateTripStatus(r.id, 'IN_PROGRESS')}
+                      style={[styles.primaryCta, busy && styles.btnDisabled]}
+                    >
+                      <AppIcon name="navigation" size={16} color="#FFFFFF" />
+                      <Text style={styles.primaryCtaText}>{busy ? 'Starting...' : 'Start Trip'}</Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {r.status === 'IN_PROGRESS' && (
+                    <TouchableOpacity
+                      disabled={busy}
+                      onPress={() => updateTripStatus(r.id, 'COMPLETED')}
+                      style={[styles.completeCta, busy && styles.btnDisabled]}
+                    >
+                      <AppIcon name="check-circle" size={16} color="#FFFFFF" />
+                      <Text style={styles.primaryCtaText}>{busy ? 'Completing...' : 'Complete & Free Seat'}</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              );
+            })
+          )}
+        </View>
+      </ScrollView>
+
+      <NotificationOverlay
+        visible={notif.open}
+        items={notif.items}
+        unreadCount={notif.unreadCount}
+        loading={notif.loading}
+        onClose={() => notif.setOpen(false)}
+        onMarkAllRead={notif.markAllRead}
+        onMarkOneRead={notif.markOneRead}
+      />
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.colors.background },
-  topHeader: {
-    backgroundColor: Theme.colors.secondary,
-    paddingBottom: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: Theme.colors.border,
-  },
-  headerLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  flexText: { flex: 1, flexShrink: 1 },
-  avatar: { width: 46, height: 46, borderRadius: 23 },
-  avatarFallback: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: Theme.colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  initials: { color: '#FFFFFF', fontWeight: '800', fontSize: 15 },
-  greeting: { fontSize: 12, color: Theme.colors.textSecondary, fontWeight: '600' },
-  driverName: { fontWeight: '800', color: Theme.colors.text, flexShrink: 1 },
-  vehicleSub: { fontSize: 12, color: Theme.colors.textSecondary, marginTop: 1 },
-  bellBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: Theme.colors.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  mapContainer: { flex: 1, minHeight: 140, position: 'relative' },
-  mapContainerCompact: { flex: 0, height: 80, minHeight: 80 },
-  map: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  mapOverlayPills: {
+  screen: { flex: 1, backgroundColor: Theme.colors.background },
+  scroll: { flex: 1 },
+  scrollContent: { paddingBottom: 28 },
+  mapHero: { height: 230, width: '100%', backgroundColor: '#E2E8F0', position: 'relative' },
+  floatingHeader: {
     position: 'absolute',
-    top: 12,
+    left: 14,
+    right: 14,
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 8,
   },
-  sheetHeader: {
+  brandChip: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
     alignItems: 'center',
     gap: 8,
-    marginBottom: 10,
+    backgroundColor: 'rgba(255,255,255,0.95)',
+    borderRadius: 999,
+    paddingVertical: 5,
+    paddingLeft: 5,
+    paddingRight: 12,
+    maxWidth: '46%',
   },
-  sheetEyebrow: { fontSize: 11, fontWeight: '800', color: Theme.colors.textSecondary, letterSpacing: 0.8 },
-  sheetTitle: { fontWeight: '800', color: Theme.colors.text, marginTop: 2 },
-  warnText: { fontSize: 13, fontWeight: '700', color: Theme.colors.error, marginBottom: 8 },
-  syncRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12 },
-  syncText: { fontSize: 12, color: Theme.colors.textSecondary, flexShrink: 1 },
-  routeInputGroup: { width: '100%', gap: 8 },
-  presetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  presetChip: {
+  fpMark: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#0F172A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fpMarkText: { color: '#10B981', fontSize: 11, fontWeight: '900' },
+  brandName: { fontSize: 13, fontWeight: '800', color: Theme.colors.text, flexShrink: 1 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  gpsPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  gpsPillLive: { backgroundColor: '#059669' },
+  gpsPillOff: { backgroundColor: 'rgba(15,23,42,0.82)' },
+  gpsDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#94A3B8' },
+  gpsDotLive: { backgroundColor: '#BBF7D0' },
+  gpsPillText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
+  floatIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.95)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mainSheet: {
+    marginTop: -22,
+    backgroundColor: Theme.colors.background,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 20,
+    gap: 14,
+  },
+  grabHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 99,
+    backgroundColor: '#CBD5E1',
+    alignSelf: 'center',
+    marginBottom: 2,
+  },
+  vehicleCard: {
+    backgroundColor: '#0F172A',
+    borderRadius: 20,
+    padding: 16,
+    gap: 14,
+  },
+  vehicleTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  vehicleLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  vehicleIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: 'rgba(16,185,129,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vehicleTextWrap: { flex: 1 },
+  vehicleTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  vehicleSub: { color: '#94A3B8', fontSize: 12, marginTop: 2 },
+  plateBadge: {
+    backgroundColor: '#F59E0B',
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  plateText: { color: '#0F172A', fontSize: 11, fontWeight: '900' },
+  capSection: { gap: 6 },
+  capLabelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  capLabel: { color: '#CBD5E1', fontSize: 11, fontWeight: '700' },
+  capCount: { color: '#10B981', fontSize: 12, fontWeight: '800' },
+  capTrack: {
+    height: 8,
+    borderRadius: 99,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    overflow: 'hidden',
+  },
+  capFill: { height: '100%', backgroundColor: '#10B981', borderRadius: 99 },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  sectionHeading: { fontSize: 16, fontWeight: '800', color: Theme.colors.text },
+  refreshChip: {
     backgroundColor: Theme.colors.surfaceMuted,
     borderRadius: 999,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
   },
-  presetChipText: { fontSize: 11, fontWeight: '700', color: Theme.colors.text },
-  pickupRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  pickupInputFlex: { flex: 1 },
-  gpsNowBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 10,
-    backgroundColor: Theme.colors.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  currentLocBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: Theme.colors.surfaceMuted,
-    borderRadius: 10,
-  },
-  currentLocText: { fontSize: 13, fontWeight: '700', color: Theme.colors.text },
-  routeInput: {
-    width: '100%',
-    minHeight: 44,
-    backgroundColor: Theme.colors.surfaceMuted,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    fontSize: 14,
-    color: Theme.colors.text,
-  },
-  routeSummaryText: { fontSize: 13, fontWeight: '700', color: Theme.colors.text, marginBottom: 4 },
-  suggestionsBox: {
-    width: '100%',
-    maxHeight: 165,
+  refreshText: { fontSize: 11, fontWeight: '800', color: Theme.colors.text },
+  emptyBox: {
     backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    borderRadius: 10,
-  },
-  suggestionItem: {
-    flexDirection: 'row',
+    borderRadius: 20,
+    padding: 28,
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: Theme.colors.border,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
   },
-  suggestionText: { flex: 1, flexShrink: 1, fontSize: 13, color: Theme.colors.text },
-  primaryBlackBtn: {
-    width: '100%',
-    minHeight: 54,
-    backgroundColor: Theme.colors.primary,
-    borderRadius: Theme.radius.button,
+  emptyTitle: { fontSize: 15, fontWeight: '800', color: Theme.colors.text },
+  emptySub: { fontSize: 12, color: Theme.colors.textMuted, textAlign: 'center', lineHeight: 18 },
+  stopCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 15,
+    gap: 11,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  stopTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  stopIdentity: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  stopNum: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    backgroundColor: '#0F172A',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
   },
-  endRideBtn: {
-    width: '100%',
-    minHeight: 54,
-    backgroundColor: Theme.colors.error,
-    borderRadius: Theme.radius.button,
+  stopNumText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  stopNameWrap: { flex: 1 },
+  passengerName: { fontSize: 15, fontWeight: '800', color: Theme.colors.text },
+  stopMeta: { fontSize: 11, color: Theme.colors.textMuted, fontWeight: '600', marginTop: 1 },
+  vrBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(16,185,129,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(16,185,129,0.35)',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
   },
-  primaryBtnText: { color: '#FFFFFF', fontWeight: '800', fontSize: 16, letterSpacing: 0.4 },
+  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  statusBadge: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
+  statusText: { fontSize: 10, fontWeight: '800' },
+  guardBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(124,58,237,0.12)',
+  },
+  guardText: { fontSize: 10, fontWeight: '800', color: '#7C3AED' },
+  abCard: {
+    flexDirection: 'row',
+    gap: 10,
+    backgroundColor: Theme.colors.background,
+    borderRadius: 14,
+    padding: 11,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  abRail: { alignItems: 'center', paddingTop: 4, paddingBottom: 4 },
+  abBadgeA: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#10B981',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  abBadgeAText: { color: '#052E16', fontSize: 10, fontWeight: '900' },
+  abDash: { width: 2, flex: 1, minHeight: 16, backgroundColor: '#CBD5E1', marginVertical: 3 },
+  abBadgeB: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#0F172A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  abBadgeBText: { color: '#FFFFFF', fontSize: 10, fontWeight: '900' },
+  abTexts: { flex: 1, gap: 6 },
+  abStopBlock: { gap: 1 },
+  abDivider: { height: 1, backgroundColor: Theme.colors.border },
+  tinyLbl: { fontSize: 9, fontWeight: '800', color: Theme.colors.textMuted, letterSpacing: 0.5 },
+  abAddr: { fontSize: 13, fontWeight: '700', color: Theme.colors.text, lineHeight: 18 },
+  etaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  etaChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Theme.colors.surfaceMuted,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  etaText: { fontSize: 11, fontWeight: '700', color: Theme.colors.textSecondary },
+  noteText: { fontSize: 12, color: Theme.colors.textSecondary, fontStyle: 'italic' },
+  primaryCta: {
+    minHeight: 48,
+    borderRadius: 14,
+    backgroundColor: '#0F172A',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  completeCta: {
+    minHeight: 48,
+    borderRadius: 14,
+    backgroundColor: '#059669',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  primaryCtaText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  btnDisabled: { opacity: 0.55 },
 });

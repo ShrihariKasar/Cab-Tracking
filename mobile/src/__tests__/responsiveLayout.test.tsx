@@ -133,9 +133,17 @@ jest.mock('@react-native-community/netinfo', () => ({
 
 jest.mock('../services/api', () => ({
   api: {
-    get: jest.fn((url: string) =>
-      Promise.resolve({ data: { data: url === '/customers/me' ? null : [] } })
-    ),
+    get: jest.fn((url: string) => {
+      if (url === '/customers/me') return Promise.resolve({ data: { data: null } });
+      if (url === '/notifications') return Promise.resolve({ data: { data: { items: [], unreadCount: 0 } } });
+      if (url === '/dispatch/requests') {
+        return Promise.resolve({
+          data: { data: { driver: null, requests: [], carStops: [], filledSeats: 0, totalSeats: 4, history: [] } },
+        });
+      }
+      if (url.startsWith('/drivers/')) return Promise.resolve({ data: { data: null } });
+      return Promise.resolve({ data: { data: [] } });
+    }),
     post: jest.fn().mockResolvedValue({ data: { data: {} } }),
     patch: jest.fn().mockResolvedValue({ data: { data: {} } }),
     interceptors: { request: { use: jest.fn() } },
@@ -169,6 +177,7 @@ jest.mock('../contexts/AuthContext', () => ({
 import { LoginScreen } from '../screens/LoginScreen';
 import { CustomerDashboardScreen } from '../screens/customer/CustomerDashboardScreen';
 import { DriverDashboardScreen } from '../screens/driver/DriverDashboardScreen';
+import { DriverHistoryScreen } from '../screens/driver/DriverHistoryScreen';
 import { DriverProfileScreen } from '../screens/driver/DriverProfileScreen';
 
 describe('Responsive Layout Validation across 6 Mobile Viewports', () => {
@@ -180,6 +189,7 @@ describe('Responsive Layout Validation across 6 Mobile Viewports', () => {
         <LoginScreen key="login" />,
         <CustomerDashboardScreen key="cust-dash" />,
         <DriverDashboardScreen key="drv-dash" />,
+        <DriverHistoryScreen key="drv-hist" />,
         <DriverProfileScreen key="drv-prof" />,
       ];
 
