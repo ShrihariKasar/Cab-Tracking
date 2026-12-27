@@ -7,6 +7,7 @@ import { PlaceAutocompleteInput } from '../components/PlaceAutocompleteInput';
 import { RouteStopsMap, RouteMapStop } from '../components/RouteStopsMap';
 import { VRCallButton } from '../components/VRCallButton';
 import { VehicleSvg } from '../components/VehicleSvg';
+import { NotificationBell } from '../components/NotificationBell';
 import { CapacityProgress, EmptyState, GuardBadge, RouteTimeline, StatusBadge, calcRouteEst, needsNightGuard } from '../components/MobilityUI';
 import { ThemeToggle, toast } from '../components/AppControls';
 
@@ -248,6 +249,7 @@ export const DriverPortalPage: React.FC = () => {
           <strong className="fp-heading" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 15 }}>Driver · {user?.fullName}</strong>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <NotificationBell tokenKey="fp_driver_token" />
           <ThemeToggle />
           <button
             type="button"

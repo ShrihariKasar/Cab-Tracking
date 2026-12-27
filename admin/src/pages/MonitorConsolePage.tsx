@@ -31,6 +31,7 @@ import { VRCallButton } from '../components/VRCallButton';
 import { PlaceAutocompleteInput } from '../components/PlaceAutocompleteInput';
 import { DateInputDMY } from '../components/DateInputDMY';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { NotificationBell } from '../components/NotificationBell';
 import { VehicleSvg } from '../components/VehicleSvg';
 import { GuardBadge, StatusBadge, calcRouteEst, needsNightGuard } from '../components/MobilityUI';
 import { SkeletonBlock, ThemeToggle, toast, useDebouncedValue } from '../components/AppControls';
@@ -549,6 +550,7 @@ export const MonitorConsolePage: React.FC = () => {
           <span className="fp-admin-title-sep" style={{ color: '#a1a1aa', fontSize: 13, borderLeft: '1px solid #3f3f46', paddingLeft: 12 }}>{activeTitle}</span>
         </div>
         <div className="fp-admin-header-actions">
+          <NotificationBell tokenKey="fp_admin_token" readOnly={isMaster} />
           <ThemeToggle />
           {isMaster && (
             <span style={{ ...s.pill, background: '#f59e0b', color: '#111' }}>

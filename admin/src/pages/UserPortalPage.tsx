@@ -7,6 +7,7 @@ import { DateInputDMY } from '../components/DateInputDMY';
 import { RouteStopsMap, RouteMapStop } from '../components/RouteStopsMap';
 import { VRCallButton } from '../components/VRCallButton';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { NotificationBell } from '../components/NotificationBell';
 import { VehicleSvg } from '../components/VehicleSvg';
 import { CapacityProgress, EmptyState, GuardBadge, RouteTimeline, SegmentedControl, StatusBadge, needsNightGuard } from '../components/MobilityUI';
 import { ThemeToggle, toast } from '../components/AppControls';
@@ -331,6 +332,7 @@ export const UserPortalPage: React.FC = () => {
             <AlertTriangle size={14} />
             <span>SOS</span>
           </button>
+          <NotificationBell tokenKey="fp_cust_token" />
           <ThemeToggle />
           <button type="button" onClick={logout} style={st.btnOutlineDark}>Sign Out</button>
         </div>

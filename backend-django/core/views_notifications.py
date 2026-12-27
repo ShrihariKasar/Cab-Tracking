@@ -1,0 +1,97 @@
+import uuid
+from datetime import datetime, timezone
+from django.http import JsonResponse
+from .auth import json_body, require_auth
+from .db import execute, fetch_all
+
+_NOTIF_TABLE_READY = False
+
+
+def ensure_notifications_table():
+    global _NOTIF_TABLE_READY
+    if _NOTIF_TABLE_READY:
+        return
+    execute(
+        """
+        CREATE TABLE IF NOT EXISTS notifications (
+            id TEXT PRIMARY KEY,
+            recipient_role TEXT NOT NULL,
+            recipient_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            message TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'info',
+            is_read INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    _NOTIF_TABLE_READY = True
+
+
+def create_notification(recipient_role: str, recipient_id: str, title: str, message: str, kind: str = "info"):
+    try:
+        ensure_notifications_table()
+        execute(
+            """
+            INSERT INTO notifications (id, recipient_role, recipient_id, title, message, kind, is_read, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s, 0, %s)
+            """,
+            [
+                f"ntf-{uuid.uuid4().hex[:10]}",
+                recipient_role,
+                str(recipient_id),
+                title,
+                message,
+                kind,
+                datetime.now(timezone.utc).isoformat(),
+            ],
+        )
+    except Exception:
+        pass
+
+
+@require_auth
+def notifications_list(request):
+    if request.method != "GET":
+        return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
+    ensure_notifications_table()
+    role = request.auth_user.get("role")
+    sub = str(request.auth_user.get("sub") or "")
+    target_role = "ADMIN" if role == "MASTER_ADMIN" else role
+    rows = fetch_all(
+        """
+        SELECT id, recipient_role AS "recipientRole", recipient_id AS "recipientId",
+               title, message, kind, is_read AS "isRead", created_at AS "createdAt"
+        FROM notifications
+        WHERE recipient_role = %s AND (recipient_id = %s OR recipient_id = 'ALL')
+        ORDER BY created_at DESC
+        LIMIT 40
+        """,
+        [target_role, sub],
+    )
+    unread = sum(1 for r in rows if not r.get("isRead"))
+    return JsonResponse({"success": True, "data": {"items": rows, "unreadCount": unread}})
+
+
+@require_auth
+def notifications_mark_read(request):
+    if request.method != "PATCH":
+        return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
+    ensure_notifications_table()
+    role = request.auth_user.get("role")
+    if role == "MASTER_ADMIN":
+        return JsonResponse({"success": False, "message": "Master Admin has read-only access"}, status=403)
+    sub = str(request.auth_user.get("sub") or "")
+    body = json_body(request)
+    nid = (body.get("id") or "").strip()
+    if body.get("all"):
+        execute(
+            "UPDATE notifications SET is_read = 1 WHERE recipient_role = %s AND (recipient_id = %s OR recipient_id = 'ALL')",
+            [role, sub],
+        )
+    elif nid:
+        execute(
+            "UPDATE notifications SET is_read = 1 WHERE id = %s AND recipient_role = %s AND (recipient_id = %s OR recipient_id = 'ALL')",
+            [nid, role, sub],
+        )
+    return JsonResponse({"success": True})

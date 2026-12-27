@@ -692,6 +692,8 @@ def trigger_sos(request):
             now,
         ],
     )
+    from .views_notifications import create_notification
+    create_notification("ADMIN", "ALL", "SOS EMERGENCY ALERT", f"{cust.get('full_name') if cust else 'Passenger'} triggered an SOS alert!", "error")
 
     sms_sent = False
     sms_provider = "none"

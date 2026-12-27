@@ -362,6 +362,9 @@ def dispatch_requests(request):
             """,
             [rid, sub, pickup, drop, p_lat, p_lng, d_lat, d_lng, req_type, scheduled_at, seats_req, notes, now_iso, now_iso],
         )
+        from .views_notifications import create_notification
+        cust_name = request.auth_user.get("fullName") or "Passenger"
+        create_notification("ADMIN", "ALL", "New Ride Request", f"{cust_name} ({req_type}): {pickup} → {drop}", "info")
         return JsonResponse({"success": True, "data": {"id": rid, "status": "PENDING"}}, status=201)
 
     return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
@@ -427,6 +430,10 @@ def assign_car_to_request(request, req_id: str):
         """,
         [driver_id, drv["vehicle_id"], json.dumps(allocated), now_iso, req_id],
     )
+    from .views_notifications import create_notification
+    seats_txt = ", ".join(allocated)
+    create_notification("CUSTOMER", rr["customer_id"], "Cab Assigned", f"{drv['full_name']} assigned • Seat(s): {seats_txt}", "success")
+    create_notification("DRIVER", driver_id, "New Passenger Assigned", f"Seat(s) {seats_txt}: {rr['pickup_address']} → {rr['drop_address']}", "success")
     return JsonResponse({"success": True, "data": {"driverId": driver_id, "assignedSeats": allocated, "status": "ASSIGNED"}})
 
 
@@ -521,8 +528,17 @@ def update_dispatch_status(request, req_id: str):
             "UPDATE ride_requests SET status = 'CANCELLED', driver_id = NULL, vehicle_id = NULL, assigned_seats = '[]', updated_at = %s WHERE id = %s",
             [now_iso, req_id],
         )
+        from .views_notifications import create_notification
+        create_notification("ADMIN", "ALL", "Ride Cancelled", f"Ride {req_id} was cancelled ({rr['pickup_address']}).", "warning")
+        if rr.get("driver_id"):
+            create_notification("DRIVER", rr["driver_id"], "Passenger Cancelled", f"Passenger cancelled ride ({rr['pickup_address']}). Seat freed.", "warning")
     else:
         execute("UPDATE ride_requests SET status = %s, updated_at = %s WHERE id = %s", [status, now_iso, req_id])
+        from .views_notifications import create_notification
+        if status == "IN_PROGRESS":
+            create_notification("CUSTOMER", rr["customer_id"], "Trip Started", "Your driver has started the trip and is heading to your stop.", "success")
+        elif status == "COMPLETED":
+            create_notification("CUSTOMER", rr["customer_id"], "Trip Completed", "Your trip is complete. Thank you for riding with FleetPulse!", "success")
     return JsonResponse({"success": True, "data": {"status": status}})
 
 

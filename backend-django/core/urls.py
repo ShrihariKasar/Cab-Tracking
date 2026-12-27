@@ -1,6 +1,6 @@
 from django.http import HttpResponse, JsonResponse
 from django.urls import path, re_path
-from . import views_auth, views_complaints, views_compliance, views_customer, views_dispatch, views_drivers, views_fixed_routes, views_monitor, views_places, views_rides, views_schedules, views_sos
+from . import views_auth, views_complaints, views_compliance, views_customer, views_dispatch, views_drivers, views_fixed_routes, views_monitor, views_notifications, views_places, views_rides, views_schedules, views_sos
 from .auth import require_admin, require_auth
 from .db import fetch_one
 from .infra import backup_database, get_metrics_snapshot
@@ -109,6 +109,8 @@ urlpatterns = [
     path("api/dispatch/requests/<str:req_id>/status", views_dispatch.update_dispatch_status),
     path("api/dispatch/assign-club", views_dispatch.assign_club_to_car),
     path("api/dispatch/vr-call", views_dispatch.initiate_vr_call),
+    path("api/notifications", views_notifications.notifications_list),
+    path("api/notifications/read", views_notifications.notifications_mark_read),
     path("api/health", health_check),
     path("api/health/metrics", health_metrics),
     path("api/health/backup", trigger_backup),
