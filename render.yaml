@@ -3,7 +3,7 @@ services:
     name: fleetpulse-backend
     runtime: python
     rootDir: backend
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install -r requirements.txt && (cd ../admin && npm ci && npm run build || true)
     startCommand: python manage.py migrate_sql && python manage.py seed_data && python -m uvicorn fleetpulse.asgi:application --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
     envVars:
