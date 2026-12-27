@@ -209,11 +209,28 @@ def register(request):
     )
 
 
+def _mobile_candidates(raw: str) -> list[str]:
+    cleaned = re.sub(r"[\s\-()]+", "", (raw or "").strip())
+    if not cleaned:
+        return []
+    cands: list[str] = [cleaned]
+    digits = re.sub(r"\D", "", cleaned)
+    if len(digits) >= 10:
+        last10 = digits[-10:]
+        for v in (digits, last10, f"+91{last10}", f"+{digits}"):
+            if v not in cands:
+                cands.append(v)
+    return cands
+
+
 def login(request):
     if request.method != "POST":
         return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
     body = json_body(request)
     mobile_number = (body.get("mobileNumber") or "").strip()
+    mob_cands = _mobile_candidates(mobile_number)
+    mob_placeholders = ", ".join(["%s"] * len(mob_cands)) if mob_cands else "%s"
+    mob_params = mob_cands if mob_cands else [""]
     password = body.get("password") or ""
     role = body.get("role") or "DRIVER"
     fcm_token = body.get("fcmToken")
@@ -239,13 +256,13 @@ def login(request):
         else:
             execute("UPDATE admins SET admin_role = 'MASTER_ADMIN', company_name = 'All Companies' WHERE mobile_number = %s", ["+15550000000"])
         admin = fetch_one(
-            """
+            f"""
             SELECT id::text, mobile_number, full_name, password_hash, is_active,
                    COALESCE(admin_role, 'ADMIN') AS admin_role,
                    COALESCE(company_name, 'FleetPulse') AS company_name
-            FROM admins WHERE mobile_number = %s
+            FROM admins WHERE mobile_number IN ({mob_placeholders})
             """,
-            [mobile_number],
+            mob_params,
         )
         if not admin or not admin["is_active"] or not verify_password(password, admin["password_hash"]):
             return JsonResponse({"success": False, "message": "Invalid admin credentials"}, status=401)
@@ -257,12 +274,12 @@ def login(request):
 
     if role == "CUSTOMER":
         cust = fetch_one(
-            """
+            f"""
             SELECT id::text, mobile_number, full_name, password_hash, home_address, office_address,
                    preferred_pickup, preferred_drop, preferred_car_type, preferred_time
-            FROM customers WHERE mobile_number = %s
+            FROM customers WHERE mobile_number IN ({mob_placeholders})
             """,
-            [mobile_number],
+            mob_params,
         )
         if not cust or not verify_password(password, cust["password_hash"]):
             return JsonResponse({"success": False, "message": "Invalid customer credentials"}, status=401)
@@ -289,15 +306,15 @@ def login(request):
         )
 
     drv = fetch_one(
-        """
+        f"""
         SELECT d.id::text, d.mobile_number, d.full_name, d.password_hash, d.photo_url, d.account_status, d.availability_status,
                d.consent_status, d.home_address, d.office_address,
                v.id::text AS vehicle_id, v.registration_number, v.model, v.colour, v.car_type, v.total_seats, v.occupied_seats
         FROM drivers d
         LEFT JOIN vehicles v ON v.driver_id = d.id
-        WHERE d.mobile_number = %s
+        WHERE d.mobile_number IN ({mob_placeholders})
         """,
-        [mobile_number],
+        mob_params,
     )
     if not drv or not verify_password(password, drv["password_hash"]):
         return JsonResponse({"success": False, "message": "Invalid driver credentials"}, status=401)
