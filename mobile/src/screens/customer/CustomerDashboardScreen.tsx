@@ -231,6 +231,30 @@ export const CustomerDashboardScreen: React.FC = () => {
   const todayLocalIso = getLocalTodayIso();
   const todayBookingClosed = isAfter6Pm && (reqType === 'NOW' || schedDate <= todayLocalIso);
 
+  const findDuplicateActiveRide = (pickup: string, drop: string, type: 'NOW' | 'SCHEDULED', dateIso: string) => {
+    const pNorm = pickup.trim().toLowerCase();
+    const dNorm = drop.trim().toLowerCase();
+    const targetDay = type === 'SCHEDULED' ? dateIso.slice(0, 10) : todayLocalIso;
+    return activeRequests.find((r) => {
+      if ((r.pickupAddress || '').trim().toLowerCase() !== pNorm) return false;
+      if ((r.dropAddress || '').trim().toLowerCase() !== dNorm) return false;
+      const rDay = String(r.scheduledAt || r.createdAt || '').slice(0, 10);
+      return (r.requestType === 'NOW' && type === 'NOW') || rDay === targetDay;
+    });
+  };
+
+  const openRescheduleForRide = (existing: any) => {
+    const reqId = existing.id || existing.existingRequestId;
+    if (!reqId) return;
+    const dt = String(existing.scheduledAt || '');
+    setCalSelectedDate(null);
+    setTab('RIDES');
+    setReschedReqId(reqId);
+    setReschedDate(dt.slice(0, 10) || todayLocalIso);
+    setReschedTime(dt.slice(11, 16) || schedTime || '09:00');
+    setReschedNotes(existing.notes || '');
+  };
+
   const submitRideRequest = async (overrideType?: 'NOW' | 'SCHEDULED', overrideDate?: string) => {
     const t = overrideType || reqType;
     const d = overrideDate || schedDate;
@@ -240,6 +264,18 @@ export const CustomerDashboardScreen: React.FC = () => {
     }
     if (isAfter6Pm && (t === 'NOW' || d <= todayLocalIso)) {
       Alert.alert('Booking Closed', 'Same-day ride booking closes at 6:00 PM. Select a future date.');
+      return;
+    }
+    const dup = findDuplicateActiveRide(pickupAddress, dropAddress, t, d);
+    if (dup) {
+      Alert.alert(
+        'Ride Already Exists',
+        'You already have an active ride for this route on this date. Would you like to reschedule it instead?',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Reschedule Ride', onPress: () => openRescheduleForRide(dup) },
+        ]
+      );
       return;
     }
     setSubmitting(true);
@@ -259,7 +295,20 @@ export const CustomerDashboardScreen: React.FC = () => {
       setTab('RIDES');
       loadData();
     } catch (err: any) {
-      Alert.alert('Request Failed', err?.response?.data?.message || 'Unable to submit ride request.');
+      const resp = err?.response;
+      if (resp?.status === 409 && resp?.data?.code === 'DUPLICATE_ROUTE_RIDE' && resp?.data?.data?.existingRequestId) {
+        const ex = resp.data.data;
+        Alert.alert(
+          'Ride Already Exists',
+          resp.data.message || 'You already have an active ride for this route on this date.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Reschedule Ride', onPress: () => openRescheduleForRide(ex) },
+          ]
+        );
+      } else {
+        Alert.alert('Request Failed', resp?.data?.message || 'Unable to submit ride request.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -586,28 +635,28 @@ export const CustomerDashboardScreen: React.FC = () => {
                         <View style={styles.carIconCircle}>
                           <AppIcon name="car" size={17} color={Theme.colors.accentDark} />
                         </View>
-                        <View>
-                          <Text style={styles.assignedDriver}>{r.driverName}</Text>
-                          <Text style={styles.metaText}>
+                        <View style={styles.assignedTextWrap}>
+                          <Text style={styles.assignedDriver} numberOfLines={1}>{r.driverName}</Text>
+                          <Text style={styles.metaText} numberOfLines={1}>
                             {r.carType || 'Sedan'} • Seat {(r.assignedSeats || []).join(', ') || '—'}
                           </Text>
                         </View>
                       </View>
-                      <View style={styles.assignedRight}>
-                        {r.vehicleRegistration ? (
-                          <View style={styles.plateBadge}>
-                            <Text style={styles.plateText}>{r.vehicleRegistration}</Text>
-                          </View>
-                        ) : null}
-                        <TouchableOpacity
-                          onPress={() => handleVrCallDriver(r)}
-                          accessibilityLabel="VR Call Driver"
-                          style={styles.vrCallBtn}
-                        >
-                          <AppIcon name="phone" size={15} color="#059669" />
-                        </TouchableOpacity>
-                      </View>
+                      <TouchableOpacity
+                        onPress={() => handleVrCallDriver(r)}
+                        accessibilityLabel="VR Call Driver"
+                        style={styles.vrCallBtn}
+                      >
+                        <AppIcon name="phone" size={15} color="#059669" />
+                      </TouchableOpacity>
                     </View>
+                    {r.vehicleRegistration ? (
+                      <View style={styles.assignedPlateRow}>
+                        <View style={styles.plateBadge}>
+                          <Text style={styles.plateText}>{r.vehicleRegistration}</Text>
+                        </View>
+                      </View>
+                    ) : null}
                   </View>
                 )}
 
@@ -928,26 +977,26 @@ export const CustomerDashboardScreen: React.FC = () => {
                               <View style={styles.carIconCircle}>
                                 <AppIcon name="car" size={17} color={Theme.colors.accentDark} />
                               </View>
-                              <View>
-                                <Text style={styles.assignedDriver}>{r.driverName}</Text>
-                                <Text style={styles.metaText}>{r.carType || 'Sedan'} • Seat {(r.assignedSeats || []).join(', ') || '—'}</Text>
+                              <View style={styles.assignedTextWrap}>
+                                <Text style={styles.assignedDriver} numberOfLines={1}>{r.driverName}</Text>
+                                <Text style={styles.metaText} numberOfLines={1}>{r.carType || 'Sedan'} • Seat {(r.assignedSeats || []).join(', ') || '—'}</Text>
                               </View>
                             </View>
-                            <View style={styles.assignedRight}>
-                              {r.vehicleRegistration ? (
-                                <View style={styles.plateBadge}>
-                                  <Text style={styles.plateText}>{r.vehicleRegistration}</Text>
-                                </View>
-                              ) : null}
-                              <TouchableOpacity
-                                onPress={() => handleVrCallDriver(r)}
-                                accessibilityLabel="VR Call Driver"
-                                style={styles.vrCallBtn}
-                              >
-                                <AppIcon name="phone" size={15} color="#059669" />
-                              </TouchableOpacity>
-                            </View>
+                            <TouchableOpacity
+                              onPress={() => handleVrCallDriver(r)}
+                              accessibilityLabel="VR Call Driver"
+                              style={styles.vrCallBtn}
+                            >
+                              <AppIcon name="phone" size={15} color="#059669" />
+                            </TouchableOpacity>
                           </View>
+                          {r.vehicleRegistration ? (
+                            <View style={styles.assignedPlateRow}>
+                              <View style={styles.plateBadge}>
+                                <Text style={styles.plateText}>{r.vehicleRegistration}</Text>
+                              </View>
+                            </View>
+                          ) : null}
                           <View style={styles.capBarBg}>
                             <View style={[styles.capBarFill, { width: `${pct}%` }]} />
                           </View>
@@ -1519,11 +1568,13 @@ const styles = StyleSheet.create({
   metaText: { fontSize: 12, fontWeight: '600', color: Theme.colors.textMuted },
   addrText: { fontSize: 13.5, fontWeight: '700', color: Theme.colors.text },
   assignedBox: { padding: 12, borderRadius: 14, backgroundColor: Theme.colors.surfaceMuted, borderWidth: 1, borderColor: Theme.colors.border, gap: 8 },
-  assignedTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  assignedLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
-  carIconCircle: { width: 38, height: 38, borderRadius: 12, backgroundColor: Theme.colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  assignedTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+  assignedLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 },
+  assignedTextWrap: { flex: 1, minWidth: 0 },
+  assignedPlateRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  carIconCircle: { width: 38, height: 38, borderRadius: 12, backgroundColor: Theme.colors.accentSoft, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   assignedDriver: { fontSize: 14.5, fontWeight: '800', color: Theme.colors.text },
-  plateBadge: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 8, backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#F59E0B' },
+  plateBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#F59E0B', alignSelf: 'flex-start' },
   plateText: { fontSize: 11, fontWeight: '900', color: '#78350F' },
   capBarBg: { height: 6, borderRadius: 3, backgroundColor: '#E2E8F0', overflow: 'hidden' },
   capBarFill: { height: '100%', borderRadius: 3, backgroundColor: Theme.colors.accent },

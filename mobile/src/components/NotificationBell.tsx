@@ -1,8 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { AppIcon } from './AppIcon';
 import { Theme } from '../config/theme';
 import { api } from '../services/api';
+import {
+  requestSystemNotificationPermission,
+  showSystemNotification,
+} from '../services/localNotifications';
 
 export interface NotificationItem {
   id: string;
@@ -18,12 +22,29 @@ export function useNotifications(pollMs = 8000) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const initializedRef = useRef(false);
+  const seenIdsRef = useRef<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     try {
       const res = await api.get('/notifications');
       const data = res.data?.data || {};
       const list = Array.isArray(data.items) ? data.items : [];
+      if (!initializedRef.current) {
+        list.forEach((n: NotificationItem) => {
+          if (n?.id) seenIdsRef.current.add(n.id);
+        });
+        initializedRef.current = true;
+      } else {
+        list.forEach((n: NotificationItem) => {
+          if (n?.id && !seenIdsRef.current.has(n.id)) {
+            seenIdsRef.current.add(n.id);
+            if (!n.isRead) {
+              showSystemNotification(n.title, n.message, n.id);
+            }
+          }
+        });
+      }
       setItems(list);
       setUnreadCount(typeof data.unreadCount === 'number' ? data.unreadCount : list.filter((n: NotificationItem) => !n.isRead).length);
     } catch {
@@ -32,6 +53,7 @@ export function useNotifications(pollMs = 8000) {
   }, []);
 
   useEffect(() => {
+    requestSystemNotificationPermission();
     load();
     const id = setInterval(load, pollMs);
     return () => clearInterval(id);

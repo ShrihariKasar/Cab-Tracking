@@ -33,6 +33,7 @@ jest.mock('react-native', () => {
     Alert: { alert: jest.fn() },
     Keyboard: { dismiss: jest.fn() },
     Linking: { openSettings: jest.fn(), openURL: jest.fn().mockResolvedValue(undefined) },
+    NativeModules: {},
     PermissionsAndroid: {
       PERMISSIONS: { ACCESS_FINE_LOCATION: 'fine', ACCESS_COARSE_LOCATION: 'coarse', ACCESS_BACKGROUND_LOCATION: 'bg' },
       RESULTS: { GRANTED: 'granted', NEVER_ASK_AGAIN: 'never_ask_again' },

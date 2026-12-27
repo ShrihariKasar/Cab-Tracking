@@ -350,6 +350,41 @@ def dispatch_requests(request):
                     status=400,
                 )
 
+        target_date = scheduled_at[:10] if (req_type == "SCHEDULED" and scheduled_at) else today_local_str
+        existing = fetch_one(
+            """
+            SELECT id, request_type AS "requestType", scheduled_at AS "scheduledAt", status, notes
+            FROM ride_requests
+            WHERE customer_id = %s
+              AND status IN ('PENDING', 'ASSIGNED', 'IN_PROGRESS')
+              AND LOWER(TRIM(pickup_address)) = LOWER(TRIM(%s))
+              AND LOWER(TRIM(drop_address)) = LOWER(TRIM(%s))
+              AND (
+                (request_type = 'NOW' AND %s = 'NOW')
+                OR SUBSTR(COALESCE(scheduled_at, created_at), 1, 10) = %s
+              )
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            [sub, pickup, drop, req_type, target_date],
+        )
+        if existing:
+            return JsonResponse(
+                {
+                    "success": False,
+                    "code": "DUPLICATE_ROUTE_RIDE",
+                    "message": "You already have an active ride for this route on this date. Please reschedule your existing ride instead.",
+                    "data": {
+                        "existingRequestId": existing["id"],
+                        "requestType": existing.get("requestType"),
+                        "scheduledAt": existing.get("scheduledAt"),
+                        "status": existing.get("status"),
+                        "notes": existing.get("notes"),
+                    },
+                },
+                status=409,
+            )
+
         p_lat = body.get("pickupLat")
         p_lng = body.get("pickupLng")
         if p_lat is None or p_lng is None:

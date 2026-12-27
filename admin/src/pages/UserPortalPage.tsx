@@ -145,10 +145,54 @@ export const UserPortalPage: React.FC = () => {
     }
   };
 
+  const findDuplicateActiveRide = (pickup: string, drop: string, type: 'NOW' | 'SCHEDULED', dateIso: string) => {
+    const pNorm = pickup.trim().toLowerCase();
+    const dNorm = drop.trim().toLowerCase();
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const targetDay = type === 'SCHEDULED' ? dateIso.slice(0, 10) : todayIso;
+    return requests.find((r) => {
+      if (!['PENDING', 'ASSIGNED', 'IN_PROGRESS'].includes((r.status || '').toUpperCase())) return false;
+      if ((r.pickupAddress || '').trim().toLowerCase() !== pNorm) return false;
+      if ((r.dropAddress || '').trim().toLowerCase() !== dNorm) return false;
+      const rDay = String(r.scheduledAt || r.createdAt || '').slice(0, 10);
+      return (r.requestType === 'NOW' && type === 'NOW') || rDay === targetDay;
+    });
+  };
+
+  const promptRescheduleExisting = (existing: any, message?: string) => {
+    const reqId = existing?.id || existing?.existingRequestId;
+    if (!reqId) {
+      toast(message || 'You already have an active ride for this route.', 'error');
+      return;
+    }
+    setConfirmDlg({
+      open: true,
+      title: 'Ride Already Exists',
+      description: message || 'You already have an active ride for this route on this date. Would you like to reschedule it instead?',
+      confirmLabel: 'Reschedule Existing Ride',
+      variant: 'warning',
+      action: async () => {
+        const dt = String(existing.scheduledAt || '');
+        setCalSelectedDate(null);
+        setUserTab('REQUESTS');
+        localStorage.setItem('fp_user_tab', 'REQUESTS');
+        setReschedReqId(reqId);
+        setReschedDate(dt.slice(0, 10) || new Date().toISOString().slice(0, 10));
+        setReschedTime(dt.slice(11, 16) || schedTime || '09:00');
+        setReschedNotes(existing.notes || '');
+      },
+    });
+  };
+
   const submitRideRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pickupAddress.trim() || !dropAddress.trim()) {
       toast('Enter both Pickup and Drop locations', 'error');
+      return;
+    }
+    const dup = findDuplicateActiveRide(pickupAddress, dropAddress, reqType, schedDate);
+    if (dup) {
+      promptRescheduleExisting(dup);
       return;
     }
     setSubmitting(true);
@@ -170,7 +214,11 @@ export const UserPortalPage: React.FC = () => {
       setSeatsRequested(1);
       loadData();
     } catch (err: any) {
-      toast(err?.response?.data?.message || 'Unable to submit request', 'error');
+      if (err?.response?.status === 409 && err?.response?.data?.code === 'DUPLICATE_ROUTE_RIDE') {
+        promptRescheduleExisting(err.response.data.data, err.response.data.message);
+      } else {
+        toast(err?.response?.data?.message || 'Unable to submit request', 'error');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -613,6 +661,11 @@ export const UserPortalPage: React.FC = () => {
                             toast('Enter both Pickup and Drop locations', 'error');
                             return;
                           }
+                          const dup = findDuplicateActiveRide(pickupAddress, dropAddress, 'SCHEDULED', calSelectedDate);
+                          if (dup) {
+                            promptRescheduleExisting(dup);
+                            return;
+                          }
                           setSubmitting(true);
                           try {
                             await api.post(
@@ -635,7 +688,11 @@ export const UserPortalPage: React.FC = () => {
                             localStorage.setItem('fp_user_tab', 'REQUESTS');
                             loadData();
                           } catch (err: any) {
-                            toast(err?.response?.data?.message || 'Unable to submit scheduled ride', 'error');
+                            if (err?.response?.status === 409 && err?.response?.data?.code === 'DUPLICATE_ROUTE_RIDE') {
+                              promptRescheduleExisting(err.response.data.data, err.response.data.message);
+                            } else {
+                              toast(err?.response?.data?.message || 'Unable to submit scheduled ride', 'error');
+                            }
                           } finally {
                             setSubmitting(false);
                           }

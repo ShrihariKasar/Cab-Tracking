@@ -274,13 +274,15 @@ export const DriverDashboardScreen: React.FC = () => {
                 <View style={styles.vehicleIconCircle}>
                   <AppIcon name="car" size={18} color="#10B981" />
                 </View>
-                <View style={styles.vehicleTextWrap}>
+                <View style={[styles.vehicleTextWrap, { minWidth: 0 }]}>
                   <Text style={styles.vehicleTitle} numberOfLines={1}>{vehicleLabel}</Text>
                   <Text style={styles.vehicleSub}>
                     {requests.length} active stop{requests.length === 1 ? '' : 's'} assigned
                   </Text>
                 </View>
               </View>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <View style={styles.plateBadge}>
                 <Text style={styles.plateText}>{vehiclePlate}</Text>
               </View>
