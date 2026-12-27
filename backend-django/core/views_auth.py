@@ -5,7 +5,7 @@ from datetime import date, datetime, timezone
 import bcrypt
 from django.conf import settings
 from django.http import JsonResponse
-from .auth import json_body, sign_token
+from .auth import json_body, require_admin, require_auth, sign_token
 from .db import execute, fetch_one
 from .infra import hash_password, verify_password
 
@@ -28,6 +28,8 @@ def calculate_age_years(dob_str: str, now: datetime | None = None) -> int | None
     return age
 
 
+@require_auth
+@require_admin
 def register(request):
     if request.method != "POST":
         return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
@@ -70,11 +72,15 @@ def register(request):
             execute("ALTER TABLE customers ADD COLUMN preferred_drop_time TEXT")
         except Exception:
             pass
+        try:
+            execute("ALTER TABLE customers ADD COLUMN gender TEXT")
+        except Exception:
+            pass
         cust = fetch_one(
             """
-            INSERT INTO customers (mobile_number, full_name, email, password_hash, date_of_birth, age_years, home_address, office_address, preferred_pickup, preferred_drop, preferred_car_type, preferred_time, preferred_drop_time)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            RETURNING id::text, mobile_number, full_name, email, home_address, office_address, preferred_pickup, preferred_drop, preferred_car_type, preferred_time, preferred_drop_time
+            INSERT INTO customers (mobile_number, full_name, email, password_hash, date_of_birth, age_years, home_address, office_address, preferred_pickup, preferred_drop, preferred_car_type, preferred_time, preferred_drop_time, gender)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING id::text, mobile_number, full_name, email, home_address, office_address, preferred_pickup, preferred_drop, preferred_car_type, preferred_time, preferred_drop_time, gender
             """,
             [
                 mobile_number,
@@ -90,6 +96,7 @@ def register(request):
                 body.get("preferredCarType") or "Sedan",
                 (body.get("preferredTime") or "").strip() or None,
                 (body.get("preferredDropTime") or "").strip() or None,
+                (body.get("gender") or "").strip() or None,
             ],
         )
         token = sign_token({"sub": cust["id"], "role": "CUSTOMER", "mobileNumber": cust["mobile_number"], "fullName": cust["full_name"]})

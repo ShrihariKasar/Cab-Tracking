@@ -23,12 +23,16 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from 'recharts';
 import { io } from 'socket.io-client';
 import { LiveFleetMap } from '../components/LiveFleetMap';
 import { RouteStopsMap, RouteMapStop } from '../components/RouteStopsMap';
 import { VRCallButton } from '../components/VRCallButton';
 import { PlaceAutocompleteInput } from '../components/PlaceAutocompleteInput';
 import { DateInputDMY } from '../components/DateInputDMY';
+import { ConfirmModal } from '../components/ConfirmModal';
+import { VehicleSvg } from '../components/VehicleSvg';
+import { GuardBadge, StatusBadge, calcRouteEst, needsNightGuard } from '../components/MobilityUI';
 import { SkeletonBlock, ThemeToggle, toast, useDebouncedValue } from '../components/AppControls';
 import { adminApi } from '../services/api';
 
@@ -117,6 +121,12 @@ export const MonitorConsolePage: React.FC = () => {
   const [masterScope, setMasterScope] = useState<string>('ALL');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [socketLive, setSocketLive] = useState(false);
+  const [confirmDlg, setConfirmDlg] = useState<{ title: string; description: string; confirmLabel?: string; variant?: 'danger' | 'warning' | 'primary'; onConfirm: () => Promise<void> | void } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [kycRejectModal, setKycRejectModal] = useState<{ id: string; name: string; note: string } | null>(null);
+  const askConfirm = (title: string, description: string, onConfirm: () => Promise<void> | void, variant: 'danger' | 'warning' | 'primary' = 'danger', confirmLabel = 'Confirm') => {
+    setConfirmDlg({ title, description, confirmLabel, variant, onConfirm });
+  };
 
   // Login form
   const [mobile, setMobile] = useState('+15550000001');
@@ -151,7 +161,7 @@ export const MonitorConsolePage: React.FC = () => {
   const [pwDriver, setPwDriver] = useState<{ id: string; fullName: string } | null>(null);
   const [drvNewPw, setDrvNewPw] = useState('');
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
-  const [usrForm, setUsrForm] = useState({ fullName: '', mobileNumber: '', email: '', password: '', dateOfBirth: '1996-04-12', preferredPickup: '', preferredDrop: '', preferredTime: '', preferredDropTime: '', preferredCarType: 'Sedan' });
+  const [usrForm, setUsrForm] = useState({ fullName: '', mobileNumber: '', email: '', gender: '', password: '', dateOfBirth: '1996-04-12', preferredPickup: '', preferredDrop: '', preferredTime: '', preferredDropTime: '', preferredCarType: 'Sedan' });
   const [usrErr, setUsrErr] = useState('');
   const [mapFilterTab, setMapFilterTab] = useState<'ALL' | 'LIVE' | 'IDLE'>('ALL');
   const [mapVehicleType, setMapVehicleType] = useState<string>('');
@@ -319,10 +329,15 @@ export const MonitorConsolePage: React.FC = () => {
       if (rRole === 'MASTER_ADMIN') {
         setActiveNav('admins');
         localStorage.setItem('fp_admin_view', 'admins');
+      } else if (localStorage.getItem('fp_admin_view') === 'admins') {
+        setActiveNav('dispatch');
+        localStorage.setItem('fp_admin_view', 'dispatch');
       }
       setToken(tok);
     } catch (err: any) {
-      setLoginErr(err?.response?.data?.message || 'Invalid admin credentials');
+      const m = err?.response?.data?.message || 'Invalid admin credentials';
+      setLoginErr(m);
+      toast(m, 'error');
     }
   };
 
@@ -413,10 +428,17 @@ export const MonitorConsolePage: React.FC = () => {
     loadAll();
   };
 
-  const handleRemoveStopMember = async (memberId: string) => {
-    if (!window.confirm('Do you really want to remove this member from the route?')) return;
-    await adminApi.delete(`/admin/fixed-routes/members/${memberId}`);
-    loadAll();
+  const handleRemoveStopMember = (memberId: string) => {
+    askConfirm(
+      'Remove Route Member',
+      'Do you really want to remove this member from the route?',
+      async () => {
+        await adminApi.delete(`/admin/fixed-routes/members/${memberId}`);
+        loadAll();
+      },
+      'danger',
+      'Remove',
+    );
   };
 
   const handleCreateSchedule = async (e: React.FormEvent) => {
@@ -452,7 +474,9 @@ export const MonitorConsolePage: React.FC = () => {
     e.preventDefault();
     setRegErr('');
     if (!regForm.fullName.trim() || !regForm.mobileNumber.trim() || regForm.password.length < 6) {
-      setRegErr('Full name, mobile number, and password (6+ chars) are required.');
+      const m = 'Full name, mobile number, and password (6+ chars) are required.';
+      setRegErr(m);
+      toast(m, 'error');
       return;
     }
     try {
@@ -478,7 +502,9 @@ export const MonitorConsolePage: React.FC = () => {
       setShowRegModal(false);
       loadAll();
     } catch (err: any) {
-      setRegErr(err?.response?.data?.message || 'Registration failed');
+      const m = err?.response?.data?.message || 'Registration failed';
+      setRegErr(m);
+      toast(m, 'error');
     }
   };
 
@@ -551,7 +577,7 @@ export const MonitorConsolePage: React.FC = () => {
           <nav style={s.sbNav}>
             {(isMaster
               ? [NAV_ITEMS.find((n) => n.key === 'admins')!, ...NAV_ITEMS.filter((n) => n.key !== 'admins')]
-              : NAV_ITEMS
+              : NAV_ITEMS.filter((n) => n.key !== 'admins')
             ).map(({ key, label, icon: Icon }) => {
               const active = activeNav === key;
               return (
@@ -910,183 +936,125 @@ export const MonitorConsolePage: React.FC = () => {
             });
             const clubs = Object.values(clubsMap);
 
+            const calcKm = (lat1?: number | null, lng1?: number | null, lat2?: number | null, lng2?: number | null): number | null => {
+              if (lat1 == null || lng1 == null || lat2 == null || lng2 == null) return null;
+              const toRad = (v: number) => (v * Math.PI) / 180;
+              const dLat = toRad(Number(lat2) - Number(lat1));
+              const dLng = toRad(Number(lng2) - Number(lng1));
+              const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(Number(lat1))) * Math.cos(toRad(Number(lat2))) * Math.sin(dLng / 2) ** 2;
+              return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            };
+            const activeCars = dispatchCars.filter((c) => c.vehicleId);
+
             return (
               <div className="fp-admin-page" style={s.page}>
-                <div className="fp-kpi-grid" style={s.kpiGrid}>
-                  <div style={s.kpiCard}><div style={s.lbl}>Pending Requests</div><div style={{ fontSize: 24, fontWeight: 800, color: '#d97706' }}>{pendingReqs.length}</div></div>
-                  <div style={s.kpiCard}><div style={s.lbl}>Assigned / Active</div><div style={{ fontSize: 24, fontWeight: 800, color: '#16a34a' }}>{dispatchRequests.filter((r) => r.status === 'ASSIGNED' || r.status === 'IN_PROGRESS').length}</div></div>
-                  <div style={s.kpiCard}><div style={s.lbl}>Scheduled Rides</div><div style={{ fontSize: 24, fontWeight: 800, color: '#4f46e5' }}>{dispatchRequests.filter((r) => r.requestType === 'SCHEDULED').length}</div></div>
-                  <div style={s.kpiCard}><div style={s.lbl}>Cars Available</div><div style={{ fontSize: 24, fontWeight: 800 }}>{dispatchCars.filter((c) => c.vehicleId && c.filledSeats < c.totalSeats).length} / {dispatchCars.filter((c) => c.vehicleId).length}</div></div>
-                </div>
-
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {(['ALL', 'PENDING', 'ASSIGNED', 'SCHEDULED', 'COMPLETED'] as const).map((f) => (
-                      <button
-                        key={f}
-                        type="button"
-                        onClick={() => setReqFilter(f)}
-                        style={{ ...s.btnLightSm, ...(reqFilter === f ? { background: '#0f172a', color: '#fff', borderColor: '#0f172a' } : {}) }}
-                      >
-                        {f}
-                      </button>
-                    ))}
-                  </div>
-                  <button type="button" onClick={loadAll} style={s.btnLightSm}>Refresh</button>
-                </div>
-
-                {clubs.length > 0 && (
+                {activeCars.length === 0 ? (
                   <div style={s.panelBox}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                      <h3 style={{ margin: 0, fontSize: 15 }}>Location-Based User Clubbing ({clubs.length} Route Group{clubs.length > 1 ? 's' : ''})</h3>
-                      <span style={s.muted}>Assign one car to users in a location group</span>
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                      {clubs.map((cl) => {
-                        const chosenDrv =
-                          clubAssignDraft[cl.key] ||
-                          dispatchCars.find((c) => c.vehicleId && c.totalSeats - c.filledSeats >= cl.seatsNeeded)?.driverId ||
-                          dispatchCars.find((c) => c.vehicleId && c.filledSeats < c.totalSeats)?.driverId ||
-                          '';
-                        return (
-                          <div key={cl.key} style={{ padding: 12, borderRadius: 10, border: '1px solid #e5e7eb', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-                              <div>
-                                <strong style={{ fontSize: 14 }}>{cl.label}</strong>
-                                <span style={{ ...s.badge, marginLeft: 8, background: '#eef2ff', color: '#4338ca' }}>
-                                  {cl.requests.length} user(s) • {cl.seatsNeeded} seat(s)
-                                </span>
-                              </div>
-                              {!isMaster && (
-                                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                                  <select
-                                    style={{ ...s.inp, height: 34, fontSize: 12, minWidth: 230, width: 'auto' }}
-                                    value={chosenDrv}
-                                    onChange={(e) => setClubAssignDraft((p) => ({ ...p, [cl.key]: e.target.value }))}
-                                  >
-                                    <option value="">Select Car...</option>
-                                    {dispatchCars.filter((c) => c.vehicleId).map((c) => {
-                                      const free = Math.max(0, c.totalSeats - c.filledSeats);
-                                      return (
-                                        <option key={c.driverId} value={c.driverId} disabled={free === 0}>
-                                          {c.driverName} • {c.vehicleRegistration} ({c.carType} — {free} free / {c.totalSeats}){free === 0 ? ' [FULL]' : ''}
-                                        </option>
-                                      );
-                                    })}
-                                  </select>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleAssignClub(cl.key, cl.requests.map((x) => x.id), cl.seatsNeeded)}
-                                    style={{ ...s.btnGreen, height: 34 }}
-                                  >
-                                    {cl.requests.length > 1 ? `Assign (${cl.requests.length})` : 'Assign'}
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                              {cl.requests.map((rq) => (
-                                <span key={rq.id} style={{ padding: '4px 10px', borderRadius: 8, border: '1px solid #d4d4d8', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                                  <strong>{rq.customerName}</strong> ({rq.seatsRequested}s)
-                                  <VRCallButton tokenKey="fp_admin_token" targetRole="CUSTOMER" targetId={rq.customerId} targetName={rq.customerName} />
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                    <div style={s.muted}>No vehicles available for assignment.</div>
                   </div>
-                )}
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 14 }}>
+                    {activeCars.map((c) => {
+                      const rideLat = c.latitude ?? c.carStops?.[0]?.lat ?? null;
+                      const rideLng = c.longitude ?? c.carStops?.[0]?.lng ?? null;
+                      const free = Math.max(0, Number(c.totalSeats || 4) - Number(c.filledSeats || 0));
+                      const closestUsers = [...pendingReqs]
+                        .map((r) => ({ r, distKm: calcKm(rideLat, rideLng, r.pickupLat, r.pickupLng) }))
+                        .sort((a, b) => {
+                          if (a.distKm === null && b.distKm === null) return 0;
+                          if (a.distKm === null) return 1;
+                          if (b.distKm === null) return -1;
+                          return a.distKm - b.distKm;
+                        });
+                      return (
+                        <div key={c.driverId} style={{ ...s.panelBox, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingBottom: 10, borderBottom: '1px solid var(--fp-border, #e2e8f0)' }}>
+                            <div style={{ minWidth: 0 }}>
+                              <strong style={{ fontSize: 15, display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {c.vehicleModel || c.carType} • {c.vehicleRegistration}
+                              </strong>
+                              <div style={s.muted}>{c.driverName}</div>
+                            </div>
+                            <span style={{ ...s.badge, background: free > 0 ? '#dcfce7' : '#fee2e2', color: free > 0 ? '#15803d' : '#b91c1c', whiteSpace: 'nowrap' }}>
+                              {free} / {c.totalSeats} free
+                            </span>
+                          </div>
 
-                <div className="fp-desktop-table" style={s.tableWrap}>
-                  <table style={s.table}>
-                    <thead>
-                      <tr>
-                        <th style={s.th}>User</th>
-                        <th style={s.th}>Type &amp; Time</th>
-                        <th style={s.th}>Pickup</th>
-                        <th style={s.th}>Drop</th>
-                        <th style={s.th}>Seats</th>
-                        <th style={s.th}>Status</th>
-                        <th style={s.th}>Assign Car (Seat Capacity)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredDispatch.length === 0 ? (
-                        <tr><td colSpan={7} style={{ ...s.td, ...s.muted }}>No ride requests yet.</td></tr>
-                      ) : (
-                        filteredDispatch.map((r) => {
-                          const chosenDriverId =
-                            dispatchAssignDraft[r.id] ||
-                            r.driverId ||
-                            dispatchCars.find((c) => c.vehicleId && c.filledSeats + r.seatsRequested <= c.totalSeats)?.driverId ||
-                            '';
-                          return (
-                            <tr key={r.id}>
-                              <td style={{ ...s.td, whiteSpace: 'nowrap' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                  <strong>{r.customerName}</strong>
-                                  <VRCallButton tokenKey="fp_admin_token" targetRole="CUSTOMER" targetId={r.customerId} targetName={r.customerName} />
-                                </div>
-                              </td>
-                              <td style={{ ...s.td, whiteSpace: 'nowrap' }}>
-                                <span style={{ ...s.badge, background: r.requestType === 'SCHEDULED' ? '#eef2ff' : '#f1f5f9', color: r.requestType === 'SCHEDULED' ? '#4338ca' : '#334155' }}>
-                                  {r.requestType}
-                                </span>
-                                {r.scheduledAt && <div style={s.muted}>{fmtDate(r.scheduledAt)} {r.scheduledAt.slice(11, 16)}</div>}
-                              </td>
-                              <td style={{ ...s.td, minWidth: 140, maxWidth: 220, lineHeight: 1.4 }}>{r.pickupAddress}</td>
-                              <td style={{ ...s.td, minWidth: 140, maxWidth: 220, lineHeight: 1.4 }}>{r.dropAddress}</td>
-                              <td style={{ ...s.td, whiteSpace: 'nowrap' }}><strong>{r.seatsRequested}</strong>{r.assignedSeats?.length ? <div style={s.muted}>({r.assignedSeats.join(', ')})</div> : null}</td>
-                              <td style={{ ...s.td, whiteSpace: 'nowrap' }}>
-                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                                  <span style={{ ...s.badge, background: r.status === 'ASSIGNED' || r.status === 'IN_PROGRESS' ? '#dcfce7' : r.status === 'CANCELLED' || r.status === 'NOT_COMING' ? '#fee2e2' : '#fef3c7', color: r.status === 'ASSIGNED' || r.status === 'IN_PROGRESS' ? '#15803d' : r.status === 'CANCELLED' || r.status === 'NOT_COMING' ? '#b91c1c' : '#92400e' }}>
-                                    {r.status}
-                                  </span>
-                                  {r.attendanceStatus === 'NOT_COMING' && (
-                                    <span style={{ ...s.badge, background: '#fee2e2', color: '#b91c1c' }}>NOT COMING</span>
+                          {closestUsers.length === 0 ? (
+                            <div style={s.muted}>No pending users nearby.</div>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                              {closestUsers.map(({ r, distKm }) => {
+                                const tripEst = calcRouteEst(r.pickupLat, r.pickupLng, r.dropLat, r.dropLng);
+                                const pickupEtaMin = distKm !== null ? Math.max(2, Math.round((distKm / 28) * 60)) : null;
+                                return (
+                                <div
+                                  key={r.id}
+                                  style={{
+                                    padding: '10px 12px',
+                                    borderRadius: 12,
+                                    border: '1px solid var(--fp-border, #e2e8f0)',
+                                    background: 'var(--fp-surface-2, #f8fafc)',
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: 10,
+                                  }}
+                                >
+                                  <div style={{ minWidth: 0, flex: 1 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                      <strong style={{ fontSize: 13.5 }}>{r.customerName}</strong>
+                                      {distKm !== null && (
+                                        <span style={{ fontSize: 11, fontWeight: 700, color: '#059669' }}>
+                                          To Pickup: {distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1)} km`} · ~{pickupEtaMin} min
+                                        </span>
+                                      )}
+                                      {tripEst && (
+                                        <span style={{ fontSize: 11, fontWeight: 700, color: '#2563EB' }}>
+                                          Trip: {tripEst.label}
+                                        </span>
+                                      )}
+                                      {needsNightGuard(r.customerGender, r.scheduledAt || r.createdAt) && <GuardBadge />}
+                                      <VRCallButton tokenKey="fp_admin_token" targetRole="CUSTOMER" targetId={r.customerId} targetName={r.customerName} />
+                                    </div>
+                                    <div style={{ ...s.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 2 }}>
+                                      {r.pickupAddress} → {r.dropAddress}
+                                    </div>
+                                  </div>
+                                  {!isMaster && (
+                                    <button
+                                      type="button"
+                                      disabled={free < Number(r.seatsRequested || 1)}
+                                      onClick={async () => {
+                                        try {
+                                          const res = await adminApi.post(`/dispatch/requests/${r.id}/assign`, { driverId: c.driverId });
+                                          const seats = (res.data?.data?.assignedSeats || []).join(', ');
+                                          toast(`Assigned to ${c.vehicleRegistration} (Seat ${seats})`);
+                                          loadAll();
+                                        } catch (err: any) {
+                                          toast(err?.response?.data?.message || 'Unable to assign car', 'error');
+                                        }
+                                      }}
+                                      style={{ ...s.btnGreen, height: 34, flexShrink: 0, opacity: free < Number(r.seatsRequested || 1) ? 0.45 : 1 }}
+                                    >
+                                      Assign
+                                    </button>
                                   )}
                                 </div>
-                              </td>
-                              <td style={s.td}>
-                                {isMaster || r.status === 'COMPLETED' || r.status === 'CANCELLED' || r.status === 'NOT_COMING' ? (
-                                  <span style={s.muted}>{r.driverName ? `${r.driverName} (${r.vehicleRegistration || '—'})` : (isMaster ? 'Read-Only' : '—')}</span>
-                                ) : (
-                                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', minWidth: 280 }}>
-                                    <select
-                                      style={{ ...s.inp, height: 34, fontSize: 12, flex: 1 }}
-                                      value={chosenDriverId}
-                                      onChange={(e) => setDispatchAssignDraft((p) => ({ ...p, [r.id]: e.target.value }))}
-                                    >
-                                      <option value="">Select Car...</option>
-                                      {dispatchCars.filter((c) => c.vehicleId).map((c) => {
-                                        const full = c.filledSeats + r.seatsRequested > c.totalSeats && c.driverId !== r.driverId;
-                                        return (
-                                          <option key={c.driverId} value={c.driverId} disabled={full}>
-                                            {c.driverName} • {c.vehicleRegistration} ({c.carType} — {c.filledSeats}/{c.totalSeats} seats){full ? ' [FULL]' : ''}
-                                          </option>
-                                        );
-                                      })}
-                                    </select>
-                                    <button type="button" onClick={() => handleAssignDispatchCar(r.id)} style={{ ...s.btnGreen, height: 34 }}>
-                                      {r.driverId ? 'Reassign' : 'Assign Car'}
-                                    </button>
-                                  </div>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })()}
 
-          {activeNav === 'admins' && (() => {
+          {isMaster && activeNav === 'admins' && (() => {
             const companyAdmins = adminsList.filter((a) => a.adminRole !== 'MASTER_ADMIN');
             const totalRev = bookings.filter((b) => b.status !== 'NOT_COMING').reduce((acc, b) => acc + Number(b.fareAmount || seatFare), 0);
             const activeRidesCnt = rides.filter((r) => r.status === 'RIDE_STARTED').length;
@@ -1224,31 +1192,19 @@ export const MonitorConsolePage: React.FC = () => {
                         {days7.reduce((a, d) => a + d.count, 0)} bookings · ₹{days7.reduce((a, d) => a + d.rev, 0).toFixed(0)}
                       </span>
                     </div>
-                    <div style={{ flex: 1, minHeight: 210, display: 'flex', alignItems: 'flex-end', gap: 10, paddingTop: 8 }}>
-                      {days7.map((d) => {
-                        const pct = d.count === 0 ? 0 : Math.max(14, Math.round((d.count / maxDayCount) * 100));
-                        return (
-                          <div key={d.key} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, height: '100%', justifyContent: 'flex-end' }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, color: d.rev > 0 ? '#10b981' : '#64748b' }}>
-                              ₹{d.rev.toFixed(0)}
-                            </span>
-                            <span style={{ fontSize: 10, color: '#94a3b8' }}>{d.count} bk</span>
-                            <div style={{ width: '100%', maxWidth: 36, flex: 1, minHeight: 90, display: 'flex', alignItems: 'flex-end', borderBottom: '1px solid rgba(148,163,184,0.25)' }}>
-                              <div
-                                title={`${d.label}: ${d.count} bookings (₹${d.rev.toFixed(2)})`}
-                                style={{
-                                  width: '100%',
-                                  height: d.count === 0 ? 3 : `${pct}%`,
-                                  background: d.count === 0 ? 'rgba(148,163,184,0.35)' : 'linear-gradient(180deg, #10b981 0%, #059669 100%)',
-                                  borderRadius: d.count === 0 ? 2 : '6px 6px 0 0',
-                                  transition: 'height 0.25s ease',
-                                }}
-                              />
-                            </div>
-                            <span style={{ fontSize: 11, color: '#94a3b8', whiteSpace: 'nowrap', marginTop: 2 }}>{d.label}</span>
-                          </div>
-                        );
-                      })}
+                    <div style={{ flex: 1, minHeight: 215, width: '100%' }}>
+                      <ResponsiveContainer width="100%" height={215}>
+                        <BarChart data={days7} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" vertical={false} />
+                          <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+                          <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+                          <RTooltip
+                            contentStyle={{ background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12, color: '#f8fafc', fontSize: 12 }}
+                            formatter={(val: unknown, name: unknown) => [name === 'rev' ? `₹${Number(val).toFixed(0)}` : String(val), name === 'rev' ? 'Revenue' : 'Bookings']}
+                          />
+                          <Bar dataKey="count" name="bookings" fill="#10b981" radius={[6, 6, 0, 0]} maxBarSize={36} />
+                        </BarChart>
+                      </ResponsiveContainer>
                     </div>
                   </div>
 
@@ -1445,7 +1401,7 @@ export const MonitorConsolePage: React.FC = () => {
             <div className="fp-admin-page" style={s.page}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                 <input style={{ ...s.inp, maxWidth: 320, flex: 1 }} value={usrSearch} onChange={(e) => setUsrSearch(e.target.value)} placeholder="Search customer..." />
-                <button type="button" onClick={() => { setEditingUserId(null); setUsrForm({ fullName: '', mobileNumber: '', email: '', password: '', dateOfBirth: '1996-04-12', preferredPickup: '', preferredDrop: '', preferredTime: '', preferredDropTime: '', preferredCarType: 'Sedan' }); setUsrErr(''); setShowUserModal(true); }} style={{ ...s.btnGreen, padding: '8px 14px', fontSize: 13 }}>
+                <button type="button" onClick={() => { setEditingUserId(null); setUsrForm({ fullName: '', mobileNumber: '', email: '', gender: '', password: '', dateOfBirth: '1996-04-12', preferredPickup: '', preferredDrop: '', preferredTime: '', preferredDropTime: '', preferredCarType: 'Sedan' }); setUsrErr(''); setShowUserModal(true); }} style={{ ...s.btnGreen, padding: '8px 14px', fontSize: 13 }}>
                   <Plus size={15} /> Create User
                 </button>
               </div>
@@ -1480,6 +1436,7 @@ export const MonitorConsolePage: React.FC = () => {
                                   fullName: c.fullName || '',
                                   mobileNumber: c.mobileNumber || '',
                                   email: c.email || '',
+                                  gender: c.gender || '',
                                   password: '',
                                   dateOfBirth: c.dateOfBirth || '1996-04-12',
                                   preferredPickup: c.preferredPickup || '',
@@ -1497,12 +1454,11 @@ export const MonitorConsolePage: React.FC = () => {
                             <button
                               type="button"
                               style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }}
-                              onClick={async () => {
-                                if (!window.confirm(`Delete user ${c.fullName}?`)) return;
+                              onClick={() => askConfirm(`Delete User ${c.fullName}`, `Permanently delete user ${c.fullName}?`, async () => {
                                 await adminApi.delete(`/admin/users/${c.id}`);
                                 toast('User deleted', 'info');
                                 loadAll();
-                              }}
+                              }, 'danger', 'Delete User')}
                             >
                               Delete
                             </button>
@@ -1543,6 +1499,7 @@ export const MonitorConsolePage: React.FC = () => {
                               fullName: c.fullName || '',
                               mobileNumber: c.mobileNumber || '',
                               email: c.email || '',
+                              gender: c.gender || '',
                               password: '',
                               dateOfBirth: c.dateOfBirth || '1996-04-12',
                               preferredPickup: c.preferredPickup || '',
@@ -1560,12 +1517,11 @@ export const MonitorConsolePage: React.FC = () => {
                         <button
                           type="button"
                           style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }}
-                          onClick={async () => {
-                            if (!window.confirm(`Delete user ${c.fullName}?`)) return;
+                          onClick={() => askConfirm(`Delete User ${c.fullName}`, `Permanently delete user ${c.fullName}?`, async () => {
                             await adminApi.delete(`/admin/users/${c.id}`);
                             toast('User deleted', 'info');
                             loadAll();
-                          }}
+                          }, 'danger', 'Delete User')}
                         >
                           Delete
                         </button>
@@ -1665,7 +1621,7 @@ export const MonitorConsolePage: React.FC = () => {
                           <td style={s.td}>
                             <div style={{ display: 'flex', gap: 6 }}>
                               <button type="button" style={{ ...s.btnLightSm, background: '#16a34a', color: '#fff', border: 'none' }} onClick={() => setVerifyDriverId(d.id)}>Verify</button>
-                              <button type="button" style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }} onClick={async () => { const note = window.prompt('Rejection reason (optional):') || ''; await adminApi.patch(`/admin/drivers/${d.id}/kyc`, { kycStatus: 'REJECTED', kycNotes: note }); toast('Driver KYC rejected', 'error'); loadAll(); }}>Reject</button>
+                              <button type="button" style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }} onClick={() => setKycRejectModal({ id: d.id, name: d.fullName, note: '' })}>Reject</button>
                             </div>
                           </td>
                         </tr>
@@ -1690,7 +1646,7 @@ export const MonitorConsolePage: React.FC = () => {
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 8, borderTop: '1px solid #f1f5f9' }}>
                         {d.kycDocUrl && <button type="button" style={s.btnLightSm} onClick={() => setKycPreview({ name: d.fullName, url: d.kycDocUrl })}>View Doc</button>}
                         <button type="button" style={{ ...s.btnLightSm, background: '#16a34a', color: '#fff', border: 'none' }} onClick={() => setVerifyDriverId(d.id)}>Verify</button>
-                        <button type="button" style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }} onClick={async () => { const note = window.prompt('Rejection reason (optional):') || ''; await adminApi.patch(`/admin/drivers/${d.id}/kyc`, { kycStatus: 'REJECTED', kycNotes: note }); toast('Driver KYC rejected', 'error'); loadAll(); }}>Reject</button>
+                        <button type="button" style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }} onClick={() => setKycRejectModal({ id: d.id, name: d.fullName, note: '' })}>Reject</button>
                       </div>
                     </div>
                   );
@@ -1787,16 +1743,20 @@ export const MonitorConsolePage: React.FC = () => {
                   };
                   return (
                     <div key={v.id} style={s.panelBox}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 10 }}>
-                        <div>
-                          <strong style={{ fontSize: 15 }}>{v.model} • {v.registrationNumber}</strong>
-                          <div style={s.muted}>
-                            {v.driverName ? `Driver: ${v.driverName}` : 'Unassigned'} • {v.carType || 'Sedan'} • {v.colour || 'White'}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 10 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                          <VehicleSvg carType={v.carType} size={42} />
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <strong style={{ fontSize: 15 }}>{v.model}</strong>
+                              <span className="fp-plate-badge">{v.registrationNumber}</span>
+                            </div>
+                            <div style={s.muted}>
+                              {v.driverName ? `Driver: ${v.driverName}` : 'Unassigned'} • {v.carType || 'Sedan'} • {v.colour || 'White'}
+                            </div>
                           </div>
                         </div>
-                        <span style={{ ...s.badge, background: v.driverId ? '#dcfce7' : '#fef3c7', color: v.driverId ? '#15803d' : '#92400e' }}>
-                          {v.driverId ? 'ASSIGNED' : 'UNASSIGNED'}
-                        </span>
+                        <StatusBadge status={v.driverId ? 'ASSIGNED' : 'PENDING'} label={v.driverId ? 'ASSIGNED' : 'UNASSIGNED'} />
                       </div>
 
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 10 }}>
@@ -1909,9 +1869,9 @@ export const MonitorConsolePage: React.FC = () => {
                               Reschedule
                             </button>
                             {sr.status === 'SCHEDULED' && (
-                              <button type="button" style={s.btnLightSm} onClick={async () => { if (!window.confirm('Do you really want to cancel this scheduled ride?')) return; await adminApi.patch(`/scheduled-rides/${sr.id}`, { status: 'CANCELLED' }); loadAll(); }}>Cancel</button>
+                              <button type="button" style={s.btnLightSm} onClick={() => askConfirm('Cancel Scheduled Ride', 'Do you really want to cancel this scheduled ride?', async () => { await adminApi.patch(`/scheduled-rides/${sr.id}`, { status: 'CANCELLED' }); loadAll(); }, 'warning', 'Cancel Ride')}>Cancel</button>
                             )}
-                            <button type="button" style={s.btnLightSm} onClick={async () => { if (!window.confirm('Do you really want to delete this scheduled ride?')) return; await adminApi.delete(`/scheduled-rides/${sr.id}`); loadAll(); }}>Delete</button>
+                            <button type="button" style={s.btnLightSm} onClick={() => askConfirm('Delete Scheduled Ride', 'Do you really want to delete this scheduled ride?', async () => { await adminApi.delete(`/scheduled-rides/${sr.id}`); loadAll(); }, 'danger', 'Delete')}>Delete</button>
                           </div>
                           {adminReschedId === sr.id && (
                             <div style={{ display: 'flex', gap: 6, marginTop: 6, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1975,9 +1935,9 @@ export const MonitorConsolePage: React.FC = () => {
                         Reschedule
                       </button>
                       {sr.status === 'SCHEDULED' && (
-                        <button type="button" style={s.btnLightSm} onClick={async () => { if (!window.confirm('Do you really want to cancel this scheduled ride?')) return; await adminApi.patch(`/scheduled-rides/${sr.id}`, { status: 'CANCELLED' }); loadAll(); }}>Cancel</button>
+                        <button type="button" style={s.btnLightSm} onClick={() => askConfirm('Cancel Scheduled Ride', 'Do you really want to cancel this scheduled ride?', async () => { await adminApi.patch(`/scheduled-rides/${sr.id}`, { status: 'CANCELLED' }); loadAll(); }, 'warning', 'Cancel Ride')}>Cancel</button>
                       )}
-                      <button type="button" style={s.btnLightSm} onClick={async () => { if (!window.confirm('Do you really want to delete this scheduled ride?')) return; await adminApi.delete(`/scheduled-rides/${sr.id}`); loadAll(); }}>Delete</button>
+                      <button type="button" style={s.btnLightSm} onClick={() => askConfirm('Delete Scheduled Ride', 'Do you really want to delete this scheduled ride?', async () => { await adminApi.delete(`/scheduled-rides/${sr.id}`); loadAll(); }, 'danger', 'Delete')}>Delete</button>
                     </div>
                     {adminReschedId === sr.id && (
                       <div style={{ display: 'flex', gap: 6, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -2289,7 +2249,7 @@ export const MonitorConsolePage: React.FC = () => {
                       <div>
                         <strong style={{ fontSize: 15 }}>{fr.routeName}</strong> • <span style={s.muted}>{fr.driverName} ({fr.vehicleRegistration || '—'}) • {fr.departureTime || 'Scheduled'}</span>
                       </div>
-                      <button type="button" style={s.btnLightSm} onClick={async () => { if (!window.confirm('Do you really want to delete this fixed route?')) return; await adminApi.delete(`/admin/fixed-routes/${fr.id}`); loadAll(); }}>Delete Route</button>
+                      <button type="button" style={s.btnLightSm} onClick={() => askConfirm('Delete Fixed Route', 'Do you really want to delete this fixed route?', async () => { await adminApi.delete(`/admin/fixed-routes/${fr.id}`); loadAll(); }, 'danger', 'Delete Route')}>Delete Route</button>
                     </div>
                     <div style={{ fontSize: 12, color: '#475569', margin: '8px 0' }}>
                       {(fr.stops || []).map((st: any) => `${st.stopOrder}. ${st.stopName}`).join(' → ')}
@@ -2831,6 +2791,7 @@ export const MonitorConsolePage: React.FC = () => {
                     fullName: usrForm.fullName.trim(),
                     mobileNumber: usrForm.mobileNumber.trim(),
                     email: usrForm.email.trim() || undefined,
+                    gender: usrForm.gender || undefined,
                     password: usrForm.password || undefined,
                     dateOfBirth: usrForm.dateOfBirth,
                     preferredPickup: usrForm.preferredPickup.trim() || undefined,
@@ -2846,6 +2807,7 @@ export const MonitorConsolePage: React.FC = () => {
                     fullName: usrForm.fullName.trim(),
                     mobileNumber: usrForm.mobileNumber.trim(),
                     email: usrForm.email.trim() || undefined,
+                    gender: usrForm.gender || undefined,
                     password: usrForm.password,
                     dateOfBirth: usrForm.dateOfBirth,
                     acceptedTerms: true,
@@ -2859,7 +2821,7 @@ export const MonitorConsolePage: React.FC = () => {
                 }
                 setShowUserModal(false);
                 setEditingUserId(null);
-                setUsrForm({ fullName: '', mobileNumber: '', email: '', password: '', dateOfBirth: '1996-04-12', preferredPickup: '', preferredDrop: '', preferredTime: '', preferredDropTime: '', preferredCarType: 'Sedan' });
+                setUsrForm({ fullName: '', mobileNumber: '', email: '', gender: '', password: '', dateOfBirth: '1996-04-12', preferredPickup: '', preferredDrop: '', preferredTime: '', preferredDropTime: '', preferredCarType: 'Sedan' });
                 loadAll();
               } catch (err: any) {
                 setUsrErr(err?.response?.data?.message || 'Failed to save user');
@@ -2875,6 +2837,15 @@ export const MonitorConsolePage: React.FC = () => {
               <div><label style={s.lbl}>Full Name</label><input style={s.inp} placeholder="Full Name" value={usrForm.fullName} onChange={(e) => setUsrForm({ ...usrForm, fullName: e.target.value })} required /></div>
               <div><label style={s.lbl}>Mobile Number</label><input style={s.inp} placeholder="+91..." value={usrForm.mobileNumber} onChange={(e) => setUsrForm({ ...usrForm, mobileNumber: e.target.value })} required /></div>
               <div><label style={s.lbl}>Email (Optional)</label><input style={s.inp} type="email" placeholder="user@example.com" value={usrForm.email} onChange={(e) => setUsrForm({ ...usrForm, email: e.target.value })} /></div>
+              <div>
+                <label style={s.lbl}>Gender</label>
+                <select style={s.inp} value={usrForm.gender} onChange={(e) => setUsrForm({ ...usrForm, gender: e.target.value })}>
+                  <option value="">Prefer not to say</option>
+                  <option value="Female">Female</option>
+                  <option value="Male">Male</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
               <div>
                 <label style={s.lbl}>{editingUserId ? 'New Password (Optional, 6+ chars)' : 'Password (min 6 chars)'}</label>
                 <input style={s.inp} type="password" placeholder={editingUserId ? 'Leave blank to keep current' : 'Password'} value={usrForm.password} onChange={(e) => setUsrForm({ ...usrForm, password: e.target.value })} required={!editingUserId} />
@@ -2950,42 +2921,142 @@ export const MonitorConsolePage: React.FC = () => {
           </form>
         </div>
       )}
+
+      {kycRejectModal && (
+        <div style={s.modalBackdrop} onClick={() => setKycRejectModal(null)}>
+          <form
+            className="fp-floating-card"
+            style={{ width: '100%', maxWidth: 420, padding: 22 }}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await adminApi.patch(`/admin/drivers/${kycRejectModal.id}/kyc`, {
+                kycStatus: 'REJECTED',
+                kycNotes: kycRejectModal.note.trim(),
+              });
+              toast('Driver KYC rejected', 'error');
+              setKycRejectModal(null);
+              loadAll();
+            }}
+          >
+            <h3 style={{ margin: '0 0 6px', fontSize: 17 }}>Reject Driver KYC</h3>
+            <p style={{ margin: '0 0 12px', fontSize: 13, color: '#64748b' }}>
+              Provide an optional rejection reason for <strong>{kycRejectModal.name}</strong>.
+            </p>
+            <label style={s.lbl}>Rejection Reason (Optional)</label>
+            <input
+              style={s.inp}
+              placeholder="e.g., Blurry driving licence photo"
+              value={kycRejectModal.note}
+              onChange={(e) => setKycRejectModal((p) => (p ? { ...p, note: e.target.value } : null))}
+              autoFocus
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
+              <button type="button" style={s.btnLight} onClick={() => setKycRejectModal(null)}>Cancel</button>
+              <button type="submit" style={{ ...s.btnDark, background: '#dc2626' }}>Reject KYC</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <ConfirmModal
+        open={!!confirmDlg}
+        title={confirmDlg?.title || ''}
+        description={confirmDlg?.description || ''}
+        confirmLabel={confirmDlg?.confirmLabel || 'Confirm'}
+        variant={confirmDlg?.variant || 'danger'}
+        isLoading={confirmBusy}
+        onCancel={() => { if (!confirmBusy) setConfirmDlg(null); }}
+        onConfirm={async () => {
+          if (!confirmDlg || confirmBusy) return;
+          setConfirmBusy(true);
+          try {
+            await confirmDlg.onConfirm();
+            setConfirmDlg(null);
+          } finally {
+            setConfirmBusy(false);
+          }
+        }}
+      />
+
+      <nav className="fp-mobile-bottom-nav" aria-label="Quick Actions">
+        {(isMaster
+          ? [
+              { key: 'admins' as NavKey, label: 'Overview', icon: ShieldCheck },
+              { key: 'dashboard' as NavKey, label: 'Dashboard', icon: LayoutDashboard },
+              { key: 'dispatch' as NavKey, label: 'Dispatch', icon: Ticket },
+              { key: 'map' as NavKey, label: 'Live Map', icon: MapPin },
+            ]
+          : [
+              { key: 'dispatch' as NavKey, label: 'Dispatch', icon: Ticket },
+              { key: 'dashboard' as NavKey, label: 'Dashboard', icon: LayoutDashboard },
+              { key: 'map' as NavKey, label: 'Live Map', icon: MapPin },
+              { key: 'vehicles' as NavKey, label: 'Vehicles', icon: Car },
+            ]
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = activeNav === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              className={`fp-mobile-bottom-btn ${active ? 'active' : ''}`}
+              onClick={() => {
+                setActiveNav(item.key);
+                localStorage.setItem('fp_admin_view', item.key);
+                setSidebarOpen(false);
+              }}
+            >
+              <Icon size={18} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          className={`fp-mobile-bottom-btn ${sidebarOpen ? 'active' : ''}`}
+          onClick={() => setSidebarOpen((v) => !v)}
+        >
+          <Menu size={18} />
+          <span>More</span>
+        </button>
+      </nav>
     </div>
   );
 };
 
 const s: Record<string, React.CSSProperties> = {
-  shell: { display: 'flex', flexDirection: 'column', height: '100vh', background: '#f3f4f6', fontFamily: 'system-ui, sans-serif' },
-  header: { background: '#0f0f10', color: '#fff', padding: '0 20px', height: 54, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 },
-  menuBtn: { background: '#27272a', color: '#fff', border: '1px solid #3f3f46', borderRadius: 6, padding: '5px 8px', cursor: 'pointer', display: 'inline-flex' },
+  shell: { display: 'flex', flexDirection: 'column', height: '100vh', background: 'var(--fp-canvas, #f8fafc)', fontFamily: 'var(--fp-font-body, system-ui, sans-serif)' },
+  header: { background: '#0f172a', color: '#fff', padding: '0 20px', height: 56, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0, borderBottom: '1px solid rgba(255,255,255,0.08)' },
+  menuBtn: { background: 'rgba(255,255,255,0.08)', color: '#fff', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 10, padding: '6px 9px', cursor: 'pointer', display: 'inline-flex' },
   pill: { padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: '#fff' },
   workspace: { flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' },
-  sidebar: { width: 224, background: '#0b1120', color: '#cbd5e1', display: 'flex', flexDirection: 'column', flexShrink: 0, overflowY: 'auto' },
-  sbNav: { flex: 1, padding: '8px 6px 8px 8px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 0 },
-  sbItem: { display: 'flex', alignItems: 'center', gap: 11, padding: '6px 12px', borderRadius: 10, border: '1px solid transparent', background: 'transparent', color: '#94a3b8', fontSize: 13.5, fontWeight: 600, cursor: 'pointer', textAlign: 'left', width: '100%' },
-  sbItemActive: { background: 'rgba(16,185,129,0.14)', borderColor: 'rgba(16,185,129,0.35)', color: '#34d399' },
+  sidebar: { width: 240, background: '#090d16', color: '#cbd5e1', display: 'flex', flexDirection: 'column', flexShrink: 0, overflowY: 'auto', borderRight: '1px solid rgba(255,255,255,0.06)' },
+  sbNav: { flex: 1, padding: '10px 8px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 2 },
+  sbItem: { display: 'flex', alignItems: 'center', gap: 11, padding: '7px 12px', borderRadius: 12, border: '1px solid transparent', background: 'transparent', color: '#94a3b8', fontSize: 13.5, fontWeight: 600, cursor: 'pointer', textAlign: 'left', width: '100%', transition: 'all 0.16s ease' },
+  sbItemActive: { background: 'rgba(16,185,129,0.16)', borderColor: 'rgba(16,185,129,0.38)', color: '#34d399' },
   main: { flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 },
-  page: { flex: 1, padding: '18px 22px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 },
+  page: { flex: 1, padding: '20px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16 },
   filterTop: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 12 },
-  searchPanel: { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: '12px 16px', display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' },
-  tableWrap: { flex: 1, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, overflow: 'auto' },
+  searchPanel: { background: 'var(--fp-surface, #fff)', border: '1px solid var(--fp-border, #e2e8f0)', borderRadius: 16, padding: '14px 16px', display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', boxShadow: 'var(--fp-shadow, 0 10px 30px rgba(15,23,42,0.06))' },
+  tableWrap: { flex: 1, background: 'var(--fp-surface, #fff)', border: '1px solid var(--fp-border, #e2e8f0)', borderRadius: 16, overflow: 'auto', boxShadow: 'var(--fp-shadow, 0 10px 30px rgba(15,23,42,0.06))' },
   table: { width: '100%', borderCollapse: 'collapse', fontSize: 13, textAlign: 'left' },
-  th: { position: 'sticky', top: 0, background: '#f8fafc', borderBottom: '1px solid #e5e7eb', padding: '11px 12px', fontSize: 11, fontWeight: 700, color: '#52525b', textTransform: 'uppercase', whiteSpace: 'nowrap' },
+  th: { position: 'sticky', top: 0, background: 'var(--fp-surface-2, #f8fafc)', borderBottom: '1px solid var(--fp-border, #e2e8f0)', padding: '11px 12px', fontSize: 11, fontWeight: 700, color: '#52525b', textTransform: 'uppercase', whiteSpace: 'nowrap' },
   td: { padding: 12, borderBottom: '1px solid #f1f5f9', verticalAlign: 'middle' },
-  muted: { fontSize: 12, color: '#71717a' },
-  lbl: { display: 'block', fontSize: 11, fontWeight: 700, color: '#52525b', textTransform: 'uppercase', marginBottom: 4 },
-  inp: { width: '100%', height: 38, padding: '0 10px', border: '1px solid #d4d4d8', borderRadius: 8, fontSize: 13, background: '#fff', boxSizing: 'border-box' },
-  btnDark: { background: '#111', color: '#fff', border: 'none', borderRadius: 8, padding: '0 16px', height: 38, fontSize: 13, fontWeight: 700, cursor: 'pointer' },
-  btnLight: { background: '#fff', color: '#111', border: '1px solid #d4d4d8', borderRadius: 8, padding: '0 14px', height: 38, fontSize: 13, fontWeight: 700, cursor: 'pointer' },
-  btnLightSm: { background: '#fff', color: '#111', border: '1px solid #d4d4d8', borderRadius: 6, padding: '4px 10px', fontSize: 12, fontWeight: 700, cursor: 'pointer' },
-  btnGreen: { background: '#10b981', color: '#052e16', border: 'none', borderRadius: 6, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 },
-  btnOutlineDark: { background: '#27272a', color: '#fff', border: '1px solid #3f3f46', borderRadius: 6, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' },
-  copyBtn: { background: 'none', border: '1px solid #e5e7eb', borderRadius: 5, padding: '2px 6px', fontSize: 11, cursor: 'pointer' },
+  muted: { fontSize: 12, color: 'var(--fp-muted, #64748b)' },
+  lbl: { display: 'block', fontSize: 11, fontWeight: 700, color: '#52525b', textTransform: 'uppercase', marginBottom: 4, letterSpacing: '0.03em' },
+  inp: { width: '100%', height: 40, padding: '0 12px', border: '1px solid #d4d4d8', borderRadius: 12, fontSize: 13, background: '#fff', boxSizing: 'border-box' },
+  btnDark: { background: '#0f172a', color: '#fff', border: 'none', borderRadius: 12, padding: '0 16px', height: 40, fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  btnLight: { background: '#fff', color: '#0f172a', border: '1px solid #d4d4d8', borderRadius: 12, padding: '0 14px', height: 40, fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  btnLightSm: { background: '#fff', color: '#0f172a', border: '1px solid #d4d4d8', borderRadius: 10, padding: '5px 11px', fontSize: 12, fontWeight: 700, cursor: 'pointer' },
+  btnGreen: { background: '#10b981', color: '#052e16', border: 'none', borderRadius: 10, padding: '7px 13px', fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 },
+  btnOutlineDark: { background: 'rgba(255,255,255,0.08)', color: '#fff', border: '1px solid rgba(255,255,255,0.16)', borderRadius: 10, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' },
+  copyBtn: { background: 'none', border: '1px solid #e5e7eb', borderRadius: 7, padding: '2px 7px', fontSize: 11, cursor: 'pointer' },
   badge: { display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 11, fontWeight: 700 },
-  kpiGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 },
-  kpiCard: { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 14, padding: 16 },
-  panelBox: { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 14, padding: 16 },
-  loginWrap: { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f3f4f6', padding: 20 },
-  loginCard: { width: '100%', maxWidth: 380, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 16, padding: 24, boxShadow: '0 4px 16px rgba(0,0,0,0.06)' },
-  modalBackdrop: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 },
+  kpiGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 14 },
+  kpiCard: { background: 'var(--fp-surface, #fff)', border: '1px solid var(--fp-border, #e2e8f0)', borderRadius: 16, padding: 16, boxShadow: 'var(--fp-shadow, 0 10px 30px rgba(15,23,42,0.06))' },
+  panelBox: { background: 'var(--fp-surface, #fff)', border: '1px solid var(--fp-border, #e2e8f0)', borderRadius: 16, padding: 18, boxShadow: 'var(--fp-shadow, 0 10px 30px rgba(15,23,42,0.06))' },
+  loginWrap: { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--fp-canvas, #f8fafc)', padding: 20 },
+  loginCard: { width: '100%', maxWidth: 400, background: 'var(--fp-surface, #fff)', border: '1px solid var(--fp-border, #e2e8f0)', borderRadius: 22, padding: 28, boxShadow: '0 20px 50px rgba(15,23,42,0.10)' },
+  modalBackdrop: { position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.58)', backdropFilter: 'blur(4px)', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 },
 };

@@ -38,6 +38,7 @@ def _ensure_customer_sos_cols():
         "ALTER TABLE customers ADD COLUMN sos_message TEXT",
         "ALTER TABLE customers ADD COLUMN email TEXT",
         "ALTER TABLE customers ADD COLUMN preferred_drop_time TEXT",
+        "ALTER TABLE customers ADD COLUMN gender TEXT",
         "ALTER TABLE seat_switch_requests ADD COLUMN target_customer_id TEXT",
         "ALTER TABLE ride_bookings ADD COLUMN rescheduled_time TEXT",
     ):
@@ -77,7 +78,7 @@ def customer_me(request):
     if request.method == "GET":
         row = fetch_one(
             """
-            SELECT id::text, mobile_number AS "mobileNumber", full_name AS "fullName", email,
+            SELECT id::text, mobile_number AS "mobileNumber", full_name AS "fullName", email, gender,
                    home_address AS "homeAddress", office_address AS "officeAddress",
                    preferred_pickup AS "preferredPickup", preferred_drop AS "preferredDrop",
                    preferred_car_type AS "preferredCarType", preferred_time AS "preferredTime",
@@ -95,6 +96,7 @@ def customer_me(request):
             UPDATE customers
             SET full_name = COALESCE(%s, full_name),
                 email = COALESCE(%s, email),
+                gender = COALESCE(%s, gender),
                 home_address = COALESCE(%s, home_address),
                 office_address = COALESCE(%s, office_address),
                 preferred_pickup = COALESCE(%s, preferred_pickup),
@@ -110,6 +112,7 @@ def customer_me(request):
             [
                 body.get("fullName"),
                 (body.get("email") or "").strip() or None,
+                (body.get("gender") or "").strip() or None,
                 body.get("homeAddress"),
                 body.get("officeAddress"),
                 body.get("preferredPickup"),
@@ -529,7 +532,7 @@ def get_admin_overview(request):
     ensure_complaints_table()
     customers = fetch_all(
         """
-        SELECT c.id::text, c.mobile_number AS "mobileNumber", c.full_name AS "fullName", c.email,
+        SELECT c.id::text, c.mobile_number AS "mobileNumber", c.full_name AS "fullName", c.email, c.gender,
                c.date_of_birth AS "dateOfBirth",
                c.home_address AS "homeAddress", c.office_address AS "officeAddress",
                c.preferred_pickup AS "preferredPickup", c.preferred_drop AS "preferredDrop",
@@ -793,6 +796,7 @@ def admin_user_detail(request, customer_id: str):
             SET full_name = COALESCE(%s, full_name),
                 mobile_number = COALESCE(%s, mobile_number),
                 email = COALESCE(%s, email),
+                gender = COALESCE(%s, gender),
                 date_of_birth = COALESCE(%s, date_of_birth),
                 preferred_pickup = COALESCE(%s, preferred_pickup),
                 preferred_drop = COALESCE(%s, preferred_drop),
@@ -806,6 +810,7 @@ def admin_user_detail(request, customer_id: str):
                 (body.get("fullName") or "").strip() or None,
                 (body.get("mobileNumber") or "").strip() or None,
                 (body.get("email") or "").strip() or None,
+                (body.get("gender") or "").strip() or None,
                 body.get("dateOfBirth") or None,
                 body.get("preferredPickup") or None,
                 body.get("preferredDrop") or None,

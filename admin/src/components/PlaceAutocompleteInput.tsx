@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { LocateFixed } from 'lucide-react';
+import { toast } from './AppControls';
 
 interface Props {
   value: string;
@@ -44,7 +45,10 @@ export const PlaceAutocompleteInput: React.FC<Props> = ({
           setOpen(false);
         }
       },
-      () => setLocating(false),
+      (err) => {
+        setLocating(false);
+        toast(err?.message || 'Unable to detect GPS location', 'error');
+      },
       { enableHighAccuracy: true, timeout: 8000 }
     );
   };
@@ -142,7 +146,7 @@ export const PlaceAutocompleteInput: React.FC<Props> = ({
             top: '100%',
             left: 0,
             right: 0,
-            zIndex: 2500,
+            zIndex: 9999,
             background: '#fff',
             border: '1px solid #cbd5e1',
             borderRadius: 10,
@@ -156,6 +160,13 @@ export const PlaceAutocompleteInput: React.FC<Props> = ({
             <button
               key={item.placeId}
               type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onChange(item.displayName);
+                setItems([]);
+                setOpen(false);
+              }}
               onClick={() => {
                 onChange(item.displayName);
                 setItems([]);

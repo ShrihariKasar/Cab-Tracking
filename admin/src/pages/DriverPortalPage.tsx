@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
-import { History, Menu, Navigation, User, X } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Eye, EyeOff, History, MapPin, Menu, Navigation, User, X } from 'lucide-react';
 import { io, Socket } from 'socket.io-client';
 import { PlaceAutocompleteInput } from '../components/PlaceAutocompleteInput';
 import { RouteStopsMap, RouteMapStop } from '../components/RouteStopsMap';
 import { VRCallButton } from '../components/VRCallButton';
+import { VehicleSvg } from '../components/VehicleSvg';
+import { CapacityProgress, EmptyState, GuardBadge, RouteTimeline, StatusBadge, calcRouteEst, needsNightGuard } from '../components/MobilityUI';
 import { ThemeToggle, toast } from '../components/AppControls';
 
 const api = axios.create({ baseURL: '/api' });
@@ -23,14 +26,13 @@ export const DriverPortalPage: React.FC = () => {
   });
   const [mobile, setMobile] = useState('+15550000002');
   const [password, setPassword] = useState('Driver@1234');
+  const [showPw, setShowPw] = useState(false);
   const [authErr, setAuthErr] = useState('');
 
-  const [driverTab, setDriverTab] = useState<'ASSIGNED' | 'HISTORY' | 'PROFILE'>(
-    () => {
-      const saved = localStorage.getItem('fp_driver_tab');
-      return saved === 'HISTORY' || saved === 'PROFILE' ? saved : 'ASSIGNED';
-    }
-  );
+  const [driverTab, setDriverTab] = useState<'ASSIGNED' | 'HISTORY' | 'PROFILE'>(() => {
+    const saved = localStorage.getItem('fp_driver_tab');
+    return saved === 'HISTORY' || saved === 'PROFILE' ? saved : 'ASSIGNED';
+  });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const [driverInfo, setDriverInfo] = useState<any>(null);
@@ -39,10 +41,15 @@ export const DriverPortalPage: React.FC = () => {
   const [filledSeats, setFilledSeats] = useState(0);
   const [totalSeats, setTotalSeats] = useState(4);
   const [history, setHistory] = useState<any[]>([]);
+  const [histFilter, setHistFilter] = useState<'ALL' | 'COMPLETED' | 'ASSIGNED' | 'IN_PROGRESS' | 'PENDING' | 'CANCELLED' | 'NOT_COMING'>('ALL');
   const [gpsActive, setGpsActive] = useState(false);
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
 
   const [editingProf, setEditingProf] = useState(false);
+  const editingProfRef = useRef(false);
+  useEffect(() => {
+    editingProfRef.current = editingProf;
+  }, [editingProf]);
   const [profForm, setProfForm] = useState({ fullName: '', email: '', homeAddress: '', officeAddress: '' });
 
   const watchRef = useRef<number | null>(null);
@@ -67,7 +74,7 @@ export const DriverPortalPage: React.FC = () => {
         setGpsCoords({ lat: Number(dd.driver.latitude), lng: Number(dd.driver.longitude) });
       }
       const d = drvRes.data?.data;
-      if (d) {
+      if (d && !editingProfRef.current) {
         setProfForm({
           fullName: d.fullName || '',
           email: d.email || '',
@@ -166,10 +173,11 @@ export const DriverPortalPage: React.FC = () => {
         { headers: { Authorization: `Bearer ${token}` } }
       );
       setEditingProf(false);
+      editingProfRef.current = false;
       toast('Profile updated!');
       loadDriverData();
-    } catch {
-      toast('Failed to update profile', 'error');
+    } catch (err: any) {
+      toast(err?.response?.data?.message || 'Failed to update profile', 'error');
     }
   };
 
@@ -184,20 +192,36 @@ export const DriverPortalPage: React.FC = () => {
 
   if (!token) {
     return (
-      <div style={st.wrap}>
-        <div style={st.card}>
-          <div style={{ textAlign: 'center', marginBottom: 20 }}>
+      <div style={{ ...st.wrap, background: 'radial-gradient(circle at top right, rgba(16,185,129,0.12), transparent 45%), var(--fp-canvas, #f8fafc)' }}>
+        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="fp-floating-card" style={st.card}>
+          <div style={{ textAlign: 'center', marginBottom: 22 }}>
             <div style={st.logoBadge}>FP</div>
-            <h2 style={{ margin: '10px 0 4px', fontSize: 22, fontWeight: 800, color: '#0f172a' }}>Driver Sign In</h2>
-            <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>FleetPulse Assigned Rides &amp; Stop Map</p>
+            <h2 style={{ margin: '12px 0 4px', fontSize: 24, fontWeight: 800 }}>Driver Sign In</h2>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--fp-muted, #64748b)' }}>FleetPulse Cockpit · Assigned Rides &amp; Stop Map</p>
           </div>
-          <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div><label style={st.lbl}>Driver Mobile</label><input style={st.inp} value={mobile} onChange={(e) => setMobile(e.target.value)} /></div>
-            <div><label style={st.lbl}>Password</label><input style={st.inp} type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></div>
-            <button type="submit" style={{ ...st.btnDark, width: '100%' }}>Sign In as Driver</button>
+          <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div>
+              <label style={st.lbl}>Driver Mobile</label>
+              <input style={st.inp} value={mobile} onChange={(e) => setMobile(e.target.value)} />
+            </div>
+            <div>
+              <label style={st.lbl}>Password</label>
+              <div style={{ position: 'relative' }}>
+                <input style={{ ...st.inp, paddingRight: 40 }} type={showPw ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} />
+                <button
+                  type="button"
+                  aria-label={showPw ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPw((v) => !v)}
+                  style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', background: 'transparent', border: 'none', color: '#64748b', cursor: 'pointer', padding: 4 }}
+                >
+                  {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </div>
+            <button type="submit" style={{ ...st.btnPrimary, width: '100%' }}>Sign In as Driver</button>
           </form>
-          {authErr ? <div style={{ color: '#dc2626', fontSize: 12, marginTop: 10, textAlign: 'center', fontWeight: 600 }}>{authErr}</div> : null}
-        </div>
+          {authErr ? <div style={{ color: '#EF4444', fontSize: 12.5, marginTop: 12, textAlign: 'center', fontWeight: 600 }}>{authErr}</div> : null}
+        </motion.div>
       </div>
     );
   }
@@ -214,18 +238,32 @@ export const DriverPortalPage: React.FC = () => {
   ];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', background: '#f8fafc', fontFamily: 'system-ui, sans-serif' }}>
-      <header className="fp-admin-header" style={{ background: '#0f172a', color: '#fff', padding: '0 16px', height: 54, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', background: 'var(--fp-canvas, #f8fafc)', fontFamily: 'var(--fp-font-body)' }}>
+      <header className="fp-admin-header" style={{ background: '#090D16', color: '#fff', padding: '0 18px', height: 56, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           <button type="button" className="fp-menu-btn" onClick={() => setMobileNavOpen((v) => !v)} style={st.menuBtn} aria-label="Menu">
             {mobileNavOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
-          <strong style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>FleetPulse Driver • {user?.fullName}</strong>
+          <span style={{ width: 28, height: 28, borderRadius: 8, background: '#10B981', color: '#052E16', fontWeight: 900, fontSize: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>FP</span>
+          <strong className="fp-heading" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 15 }}>Driver · {user?.fullName}</strong>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <ThemeToggle />
-          <button type="button" onClick={toggleLiveGps} style={{ ...st.btnOutlineDark, background: gpsActive ? '#16a34a' : '#1e293b', borderColor: gpsActive ? '#16a34a' : '#334155' }}>
-            {gpsActive ? 'GPS Live' : 'Share GPS'}
+          <button
+            type="button"
+            onClick={toggleLiveGps}
+            style={{
+              ...st.btnOutlineDark,
+              background: gpsActive ? 'rgba(16,185,129,0.2)' : '#1e293b',
+              borderColor: gpsActive ? '#10B981' : '#334155',
+              color: gpsActive ? '#34d399' : '#fff',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 7,
+            }}
+          >
+            {gpsActive && <span className="fp-pulse-dot" />}
+            <span>{gpsActive ? 'GPS Live' : 'Share GPS'}</span>
           </button>
           <button type="button" onClick={logout} style={st.btnOutlineDark}>Sign Out</button>
         </div>
@@ -262,15 +300,15 @@ export const DriverPortalPage: React.FC = () => {
         </aside>
 
         <main style={{ flex: 1, overflowY: 'auto', minWidth: 0 }}>
-          <div style={{ maxWidth: 960, margin: '0 auto', padding: 18, display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="fp-admin-page" style={{ maxWidth: 1020, margin: '0 auto', padding: '20px 18px 40px', display: 'flex', flexDirection: 'column', gap: 18 }}>
             {driverTab === 'PROFILE' ? (
-              <div style={st.panel}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <div className="fp-floating-card" style={st.panel}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
                   <div>
-                    <h3 style={{ margin: 0 }}>{profForm.fullName || user?.fullName}</h3>
-                    <div style={{ fontSize: 13, color: '#64748b' }}>{profForm.email || 'VR Call Privacy Enabled'}</div>
+                    <h3 style={{ margin: 0, fontSize: 18 }}>{profForm.fullName || user?.fullName}</h3>
+                    <div style={{ fontSize: 13, color: 'var(--fp-muted, #64748b)', marginTop: 2 }}>{profForm.email || 'VR Call Privacy Enabled'}</div>
                   </div>
-                  {!editingProf && <button type="button" onClick={() => setEditingProf(true)} style={st.btnDark}>Edit Profile</button>}
+                  {!editingProf && <button type="button" onClick={() => setEditingProf(true)} style={st.btnPrimary}>Edit Profile</button>}
                 </div>
                 {editingProf ? (
                   <form onSubmit={saveProfile} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -281,123 +319,233 @@ export const DriverPortalPage: React.FC = () => {
                       <div><label style={st.lbl}>Office Address</label><PlaceAutocompleteInput tokenKey="fp_driver_token" style={st.inp} value={profForm.officeAddress} onChange={(v) => setProfForm({ ...profForm, officeAddress: v })} /></div>
                     </div>
                     <div style={{ display: 'flex', gap: 10 }}>
-                      <button type="submit" style={st.btnDark}>Save Changes</button>
+                      <button type="submit" style={st.btnPrimary}>Save Changes</button>
                       <button type="button" onClick={() => setEditingProf(false)} style={st.btnLight}>Cancel</button>
                     </div>
                   </form>
                 ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, fontSize: 13 }}>
-                    <div><div style={st.lbl}>Car</div><strong>{driverInfo?.vehicleRegistration || 'Not Assigned'} ({driverInfo?.carType || 'Sedan'})</strong></div>
-                    <div><div style={st.lbl}>Seat Capacity</div><strong>{filledSeats} / {totalSeats} seats filled</strong></div>
-                    <div><div style={st.lbl}>Home Address</div><span>{profForm.homeAddress || 'Not set'}</span></div>
-                    <div><div style={st.lbl}>Office Address</div><span>{profForm.officeAddress || 'Not set'}</span></div>
-                  </div>
-                )}
-              </div>
-            ) : driverTab === 'HISTORY' ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <h3 style={{ margin: 0 }}>Completed Trips ({history.length})</h3>
-                {history.length === 0 ? (
-                  <div style={st.panel}>No completed trips yet.</div>
-                ) : (
-                  history.map((h) => (
-                    <div key={h.id} style={st.panel}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, alignItems: 'center' }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                          <strong>{h.customerName}</strong>
-                          <VRCallButton tokenKey="fp_driver_token" targetRole="CUSTOMER" targetId={h.customerId} targetName={h.customerName} title="VR Call Passenger" />
-                        </span>
-                        <span style={{ fontWeight: 700, color: '#16a34a' }}>COMPLETED • Seats: {(h.assignedSeats || []).join(', ')}</span>
-                      </div>
-                      <div style={{ fontSize: 13, marginTop: 4 }}>{h.pickupAddress} → {h.dropAddress}</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, fontSize: 13 }}>
+                    <div style={{ padding: 12, borderRadius: 12, background: 'var(--fp-surface-2, #f1f5f9)' }}>
+                      <div style={st.lbl}>Assigned Car</div>
+                      <span className="fp-plate-badge">{driverInfo?.vehicleRegistration || 'Not Assigned'}</span>
+                      <div style={{ fontSize: 12, color: 'var(--fp-muted, #64748b)', marginTop: 4 }}>{driverInfo?.carType || 'Sedan'}</div>
                     </div>
-                  ))
+                    <div style={{ padding: 12, borderRadius: 12, background: 'var(--fp-surface-2, #f1f5f9)' }}>
+                      <div style={st.lbl}>Seat Capacity</div>
+                      <CapacityProgress filled={filledSeats} total={totalSeats} />
+                    </div>
+                    <div style={{ padding: 12, borderRadius: 12, background: 'var(--fp-surface-2, #f1f5f9)' }}><div style={st.lbl}>Home Address</div><strong>{profForm.homeAddress || 'Not set'}</strong></div>
+                    <div style={{ padding: 12, borderRadius: 12, background: 'var(--fp-surface-2, #f1f5f9)' }}><div style={st.lbl}>Office Address</div><strong>{profForm.officeAddress || 'Not set'}</strong></div>
+                  </div>
                 )}
               </div>
-            ) : (
-              <>
-                <div style={{ ...st.panel, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                  <div>
-                    <div style={st.lbl}>Your Car &amp; Seat Capacity</div>
-                    <strong style={{ fontSize: 16 }}>
-                      {driverInfo?.vehicleRegistration || 'No Car'} • {driverInfo?.carType || 'Sedan'} ({driverInfo?.vehicleModel || '—'})
-                    </strong>
+            ) : driverTab === 'HISTORY' ? (() => {
+              const allDriverRides = [...requests, ...history];
+              const filteredHist = histFilter === 'ALL' ? allDriverRides : allDriverRides.filter((h) => (h.status || '').toUpperCase() === histFilter);
+              const filterOpts = ['ALL', 'COMPLETED', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'CANCELLED', 'NOT_COMING'] as const;
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                    <h3 style={{ margin: 0, fontSize: 18 }}>Ride History ({filteredHist.length})</h3>
                   </div>
-                  <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                    <span style={{ padding: '6px 14px', borderRadius: 999, fontSize: 13, fontWeight: 800, background: '#dcfce7', color: '#15803d' }}>
-                      {filledSeats} / {totalSeats} Seats Filled
-                    </span>
-                    <button type="button" onClick={() => loadDriverData()} style={st.btnLight}>Refresh</button>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {filterOpts.map((f) => {
+                      const cnt = f === 'ALL' ? allDriverRides.length : allDriverRides.filter((h) => (h.status || '').toUpperCase() === f).length;
+                      const active = histFilter === f;
+                      return (
+                        <button
+                          key={f}
+                          type="button"
+                          onClick={() => setHistFilter(f)}
+                          style={{
+                            padding: '6px 11px',
+                            borderRadius: 999,
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            border: '1px solid ' + (active ? '#10B981' : 'var(--fp-border, #cbd5e1)'),
+                            background: active ? '#10B981' : 'var(--fp-surface, #fff)',
+                            color: active ? '#052E16' : 'var(--fp-text, #0f172a)',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {f.replace('_', ' ')} ({cnt})
+                        </button>
+                      );
+                    })}
                   </div>
-                </div>
-
-                <div style={st.panel}>
-                  <h3 style={{ margin: '0 0 10px' }}>Stop-Wise Route Map ({carStops.length} Stops)</h3>
-                  {mapStops.length === 0 ? (
-                    <div style={{ fontSize: 13, color: '#64748b' }}>No stops assigned yet. When Admin assigns a user ride to your car, all stops will appear on the map.</div>
+                  {filteredHist.length === 0 ? (
+                    <EmptyState icon={<History size={22} />} title="No rides found" subtitle={`No ${histFilter === 'ALL' ? '' : histFilter.toLowerCase().replace('_', ' ') + ' '}rides to display.`} />
                   ) : (
-                    <RouteStopsMap stops={mapStops} height={340} />
-                  )}
-                </div>
-
-                <div style={st.panel}>
-                  <h3 style={{ margin: '0 0 10px' }}>Assigned Passenger Stops ({requests.length})</h3>
-                  {requests.length === 0 ? (
-                    <div style={{ fontSize: 13, color: '#64748b' }}>Waiting for Admin to assign ride requests to your car.</div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                      {requests.map((r) => (
-                        <div key={r.id} style={{ padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                            <div style={{ fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                              <strong>{r.customerName}</strong>
-                              <VRCallButton tokenKey="fp_driver_token" targetRole="CUSTOMER" targetId={r.customerId} targetName={r.customerName} title="VR Call Passenger" />
-                              • Seat(s): <strong>{(r.assignedSeats || []).join(', ')}</strong>
-                            </div>
-                            <span style={{ padding: '3px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: r.status === 'IN_PROGRESS' ? '#dcfce7' : '#eef2ff', color: r.status === 'IN_PROGRESS' ? '#15803d' : '#4338ca' }}>
-                              {r.status}{r.requestType === 'SCHEDULED' && r.scheduledAt ? ` • ${fmtDate(r.scheduledAt)} ${r.scheduledAt.slice(11, 16)}` : ''}
-                            </span>
-                          </div>
-                          <div style={{ fontSize: 13 }}><strong>Pickup:</strong> {r.pickupAddress}</div>
-                          <div style={{ fontSize: 13 }}><strong>Drop:</strong> {r.dropAddress}</div>
-                          {r.notes && <div style={{ fontSize: 12, color: '#64748b' }}>Note: {r.notes}</div>}
-                          <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                            {r.status === 'ASSIGNED' && (
-                              <button type="button" onClick={() => updateReqStatus(r.id, 'IN_PROGRESS')} style={{ ...st.btnDark, background: '#2563eb' }}>
-                                Start Trip
-                              </button>
+                    filteredHist.map((h) => (
+                      <div key={h.id} className="fp-floating-card" style={st.panel}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                            <strong style={{ fontSize: 14.5 }}>{h.customerName}</strong>
+                            <VRCallButton tokenKey="fp_driver_token" targetRole="CUSTOMER" targetId={h.customerId} targetName={h.customerName} title="VR Call Passenger" />
+                          </span>
+                          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                            {needsNightGuard(h.customerGender, h.scheduledAt || h.updatedAt || h.createdAt) && <GuardBadge />}
+                            {(h.assignedSeats || []).length > 0 && (
+                              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--fp-muted, #64748b)' }}>Seats: {(h.assignedSeats || []).join(', ')}</span>
                             )}
-                            <button type="button" onClick={() => updateReqStatus(r.id, 'COMPLETED')} style={{ ...st.btnDark, background: '#16a34a' }}>
-                              Complete &amp; Free Seat
-                            </button>
+                            <StatusBadge status={h.status || 'COMPLETED'} />
                           </div>
                         </div>
-                      ))}
-                    </div>
+                        <RouteTimeline pickup={h.pickupAddress} drop={h.dropAddress} />
+                      </div>
+                    ))
                   )}
+                </div>
+              );
+            })() : (
+              <>
+                <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }} className="fp-floating-card" style={{ ...st.panel, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                    <VehicleSvg carType={driverInfo?.carType} size={54} />
+                    <div>
+                      <div style={st.lbl}>Assigned Car &amp; Capacity</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span className="fp-plate-badge">{driverInfo?.vehicleRegistration || 'No Car'}</span>
+                        <strong style={{ fontSize: 15 }}>{driverInfo?.carType || 'Sedan'}</strong>
+                        <span style={{ fontSize: 13, color: 'var(--fp-muted, #64748b)' }}>{driverInfo?.vehicleModel || ''}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <CapacityProgress filled={filledSeats} total={totalSeats} />
+                    <button type="button" onClick={() => loadDriverData()} style={st.btnLight}>Refresh</button>
+                  </div>
+                </motion.div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16, alignItems: 'start' }}>
+                  <div className="fp-floating-card" style={st.panel}>
+                    <h3 style={{ margin: '0 0 12px', fontSize: 16 }}>Stop-Wise Route Map ({carStops.length} Stops)</h3>
+                    {mapStops.length === 0 ? (
+                      <EmptyState icon={<MapPin size={22} />} title="No stops assigned yet" subtitle="When Admin assigns user rides to your car, all pickup and drop stops appear here." />
+                    ) : (
+                      <div style={{ borderRadius: 18, overflow: 'hidden', border: '1px solid var(--fp-border, #e2e8f0)' }}>
+                        <RouteStopsMap stops={mapStops} height={360} />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="fp-floating-card" style={st.panel}>
+                    <h3 style={{ margin: '0 0 12px', fontSize: 16 }}>Assigned Passenger Stops ({requests.length})</h3>
+                    {requests.length === 0 ? (
+                      <EmptyState icon={<Navigation size={22} />} title="Waiting for dispatch" subtitle="Admin will assign passenger ride requests to your vehicle based on seat capacity." />
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                        {requests.map((r, idx) => (
+                          <motion.div
+                            key={r.id}
+                            initial={{ opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.18, delay: Math.min(idx * 0.04, 0.2) }}
+                            style={{ padding: 14, borderRadius: 16, border: '1px solid var(--fp-border, #e2e8f0)', background: 'var(--fp-surface-2, #f8fafc)', display: 'flex', flexDirection: 'column', gap: 10 }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                <span style={{ width: 24, height: 24, borderRadius: 8, background: '#0F172A', color: '#fff', fontSize: 11, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{idx + 1}</span>
+                                <strong style={{ fontSize: 14.5 }}>{r.customerName}</strong>
+                                <VRCallButton tokenKey="fp_driver_token" targetRole="CUSTOMER" targetId={r.customerId} targetName={r.customerName} title="VR Call Passenger" />
+                                <span style={{ fontSize: 12, fontWeight: 700, color: '#10B981' }}>Seat(s): {(r.assignedSeats || []).join(', ')}</span>
+                                {needsNightGuard(r.customerGender, r.scheduledAt || r.createdAt) && <GuardBadge />}
+                              </div>
+                              <StatusBadge
+                                status={r.status}
+                                label={`${r.status}${r.requestType === 'SCHEDULED' && r.scheduledAt ? ` • ${fmtDate(r.scheduledAt)} ${r.scheduledAt.slice(11, 16)}` : ''}`}
+                              />
+                            </div>
+
+                            <RouteTimeline pickup={r.pickupAddress} drop={r.dropAddress} />
+                            {(() => {
+                              const tripEst = calcRouteEst(r.pickupLat, r.pickupLng, r.dropLat, r.dropLng);
+                              const toPickupEst = calcRouteEst(driverInfo?.latitude, driverInfo?.longitude, r.pickupLat, r.pickupLng);
+                              if (!tripEst && !toPickupEst) return null;
+                              return (
+                                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11.5, fontWeight: 700 }}>
+                                  {toPickupEst && (
+                                    <span style={{ padding: '3px 9px', borderRadius: 999, background: 'rgba(16,185,129,0.14)', color: '#059669' }}>
+                                      To Pickup: {toPickupEst.label}
+                                    </span>
+                                  )}
+                                  {tripEst && (
+                                    <span style={{ padding: '3px 9px', borderRadius: 999, background: 'rgba(59,130,246,0.14)', color: '#2563EB' }}>
+                                      Pickup → Drop: {tripEst.label}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })()}
+                            {r.notes && <div style={{ fontSize: 12, color: 'var(--fp-muted, #64748b)' }}>Note: {r.notes}</div>}
+
+                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+                              {r.status === 'ASSIGNED' && (
+                                <button type="button" onClick={() => updateReqStatus(r.id, 'IN_PROGRESS')} style={{ ...st.btnPrimary, background: '#2563EB', flex: 1 }}>
+                                  Start Trip
+                                </button>
+                              )}
+                              <button type="button" onClick={() => updateReqStatus(r.id, 'COMPLETED')} style={{ ...st.btnEmerald, flex: 1 }}>
+                                Complete &amp; Free Seat
+                              </button>
+                            </div>
+                          </motion.div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </>
             )}
           </div>
         </main>
       </div>
+
+      <nav className="fp-mobile-bottom-nav" aria-label="Quick Actions">
+        <button
+          type="button"
+          className={`fp-mobile-bottom-btn ${driverTab === 'ASSIGNED' ? 'active' : ''}`}
+          onClick={() => { setDriverTab('ASSIGNED'); localStorage.setItem('fp_driver_tab', 'ASSIGNED'); setMobileNavOpen(false); }}
+        >
+          <Navigation size={19} />
+          <span>Roster</span>
+          {requests.length > 0 && <span className="fp-mobile-bottom-badge">{requests.length}</span>}
+        </button>
+        <button
+          type="button"
+          className={`fp-mobile-bottom-btn ${driverTab === 'HISTORY' ? 'active' : ''}`}
+          onClick={() => { setDriverTab('HISTORY'); localStorage.setItem('fp_driver_tab', 'HISTORY'); setMobileNavOpen(false); }}
+        >
+          <History size={19} />
+          <span>History</span>
+        </button>
+        <button
+          type="button"
+          className={`fp-mobile-bottom-btn ${driverTab === 'PROFILE' ? 'active' : ''}`}
+          onClick={() => { setDriverTab('PROFILE'); localStorage.setItem('fp_driver_tab', 'PROFILE'); setMobileNavOpen(false); }}
+        >
+          <User size={19} />
+          <span>Profile</span>
+        </button>
+      </nav>
     </div>
   );
 };
 
 const st: Record<string, React.CSSProperties> = {
-  wrap: { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f8fafc', padding: 20, fontFamily: 'system-ui, sans-serif' },
-  card: { width: '100%', maxWidth: 400, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 26, boxShadow: '0 8px 30px rgba(15,23,42,0.06)' },
-  logoBadge: { width: 44, height: 44, borderRadius: 12, background: '#10b981', color: '#052e16', fontWeight: 900, fontSize: 16, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' },
-  lbl: { display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', marginBottom: 4 },
-  inp: { width: '100%', height: 38, padding: '0 10px', border: '1px solid #cbd5e1', borderRadius: 8, fontSize: 13, boxSizing: 'border-box' },
-  panel: { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 16 },
-  btnDark: { background: '#0f172a', color: '#fff', border: 'none', borderRadius: 8, padding: '9px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
-  btnLight: { background: '#fff', color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: 8, padding: '8px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
-  btnOutlineDark: { background: '#1e293b', color: '#fff', border: '1px solid #334155', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' },
-  menuBtn: { background: '#1e293b', color: '#fff', border: '1px solid #334155', borderRadius: 8, padding: '6px 8px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' },
-  sidebar: { width: 224, background: '#0b1120', color: '#cbd5e1', display: 'flex', flexDirection: 'column', flexShrink: 0, overflowY: 'auto' },
-  sbNav: { flex: 1, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 },
-  sbItem: { display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 10, border: '1px solid transparent', background: 'transparent', color: '#94a3b8', fontSize: 13, fontWeight: 600, cursor: 'pointer', textAlign: 'left', width: '100%' },
+  wrap: { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 },
+  card: { width: '100%', maxWidth: 410, padding: 28, borderRadius: 22 },
+  logoBadge: { width: 48, height: 48, borderRadius: 14, background: '#10B981', color: '#052E16', fontWeight: 900, fontSize: 17, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 8px 20px rgba(16,185,129,0.28)' },
+  lbl: { display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--fp-muted, #64748b)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 5 },
+  inp: { width: '100%', height: 42, padding: '0 12px', border: '1px solid var(--fp-border, #cbd5e1)', borderRadius: 12, fontSize: 13.5, boxSizing: 'border-box' },
+  panel: { padding: 18 },
+  btnPrimary: { background: '#0F172A', color: '#fff', border: 'none', borderRadius: 12, padding: '0 18px', minHeight: 44, fontSize: 13.5, fontWeight: 700, cursor: 'pointer' },
+  btnEmerald: { background: '#10B981', color: '#052E16', border: 'none', borderRadius: 12, padding: '0 18px', minHeight: 44, fontSize: 13.5, fontWeight: 800, cursor: 'pointer' },
+  btnLight: { background: 'var(--fp-surface, #fff)', color: 'var(--fp-text, #0f172a)', border: '1px solid var(--fp-border, #cbd5e1)', borderRadius: 12, padding: '0 14px', minHeight: 42, fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  btnOutlineDark: { background: '#1e293b', color: '#fff', border: '1px solid #334155', borderRadius: 10, padding: '7px 14px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' },
+  menuBtn: { background: '#1e293b', color: '#fff', border: '1px solid #334155', borderRadius: 10, padding: '7px 9px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' },
+  sidebar: { width: 236, background: '#090D16', color: '#cbd5e1', display: 'flex', flexDirection: 'column', flexShrink: 0, overflowY: 'auto' },
+  sbNav: { flex: 1, padding: 12, display: 'flex', flexDirection: 'column', gap: 6 },
+  sbItem: { display: 'flex', alignItems: 'center', gap: 11, padding: '11px 14px', borderRadius: 12, border: '1px solid transparent', background: 'transparent', color: '#94a3b8', fontSize: 13.5, fontWeight: 600, cursor: 'pointer', textAlign: 'left', width: '100%' },
   sbItemActive: { background: 'rgba(16,185,129,0.14)', borderColor: 'rgba(16,185,129,0.35)', color: '#34d399' },
 };

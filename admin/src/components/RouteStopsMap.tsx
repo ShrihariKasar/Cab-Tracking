@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { adminApi } from '../services/api';
+import { calcRouteEst } from './MobilityUI';
 
 declare const L: any;
 
@@ -15,6 +16,11 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
   const boxRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
   const layerRef = useRef<any>(null);
+  const [tripMetrics, setTripMetrics] = useState<{
+    totalKm: number;
+    totalMin: number;
+    legs: Array<{ from: number; to: number; km: number; min: number }>;
+  } | null>(null);
 
   useEffect(() => {
     if (!boxRef.current || mapRef.current) return;
@@ -101,10 +107,22 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
         try {
           const resp = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordsStr}?overview=full&geometries=geojson`);
           const data = await resp.json();
-          const coords = data?.routes?.[0]?.geometry?.coordinates;
+          const routeObj = data?.routes?.[0];
+          const coords = routeObj?.geometry?.coordinates;
           if (Array.isArray(coords) && coords.length > 1 && !cancelled) {
             const latlngs = coords.map((c: number[]) => [c[1], c[0]] as [number, number]);
             L.polyline(latlngs, { color: '#10b981', weight: 5, opacity: 0.85 }).addTo(lg);
+            const legsRaw: any[] = Array.isArray(routeObj?.legs) ? routeObj.legs : [];
+            setTripMetrics({
+              totalKm: Number(((routeObj.distance || 0) / 1000).toFixed(1)),
+              totalMin: Math.max(1, Math.round((routeObj.duration || 0) / 60)),
+              legs: legsRaw.map((lgItem, i) => ({
+                from: i + 1,
+                to: i + 2,
+                km: Number(((lgItem.distance || 0) / 1000).toFixed(1)),
+                min: Math.max(1, Math.round((lgItem.duration || 0) / 60)),
+              })),
+            });
             drewOsrm = true;
           }
         } catch {
@@ -112,7 +130,21 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
         }
         if (!drewOsrm && !cancelled) {
           L.polyline(routePts.map((p) => [p.lat, p.lng]), { color: '#2563eb', weight: 4, dashArray: '6 6' }).addTo(lg);
+          const fallbackLegs: Array<{ from: number; to: number; km: number; min: number }> = [];
+          let sumKm = 0;
+          let sumMin = 0;
+          for (let i = 0; i < routePts.length - 1; i++) {
+            const est = calcRouteEst(routePts[i].lat, routePts[i].lng, routePts[i + 1].lat, routePts[i + 1].lng);
+            if (est) {
+              sumKm += est.km;
+              sumMin += est.mins;
+              fallbackLegs.push({ from: i + 1, to: i + 2, km: Number(est.km.toFixed(1)), min: est.mins });
+            }
+          }
+          setTripMetrics(fallbackLegs.length > 0 ? { totalKm: Number(sumKm.toFixed(1)), totalMin: Math.max(1, sumMin), legs: fallbackLegs } : null);
         }
+      } else if (!cancelled) {
+        setTripMetrics(null);
       }
 
       if (bounds.length > 0 && !cancelled) {
@@ -127,5 +159,31 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
     };
   }, [stops]);
 
-  return <div ref={boxRef} style={{ width: '100%', height, borderRadius: 12, overflow: 'hidden', border: '1px solid #e5e7eb' }} />;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div ref={boxRef} style={{ width: '100%', height, borderRadius: 12, overflow: 'hidden', border: '1px solid #e5e7eb' }} />
+      {tripMetrics && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', fontSize: 12, padding: '8px 10px', borderRadius: 10, background: 'var(--fp-surface-2, #f8fafc)', border: '1px solid var(--fp-border, #e2e8f0)' }}>
+          <span style={{ fontWeight: 800, color: '#059669' }}>
+            Start → End: {tripMetrics.totalKm} km · ~{tripMetrics.totalMin} min
+          </span>
+          {tripMetrics.legs.map((lgItem) => (
+            <span
+              key={`${lgItem.from}-${lgItem.to}`}
+              style={{
+                padding: '2px 8px',
+                borderRadius: 999,
+                background: 'rgba(59,130,246,0.12)',
+                color: '#2563EB',
+                fontWeight: 700,
+                fontSize: 11,
+              }}
+            >
+              Stop {lgItem.from} → {lgItem.to}: {lgItem.km} km · ~{lgItem.min}m
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 };

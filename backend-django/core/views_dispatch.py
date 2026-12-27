@@ -119,7 +119,7 @@ def _car_stops_for_driver(driver_id: str):
                rr.drop_lat AS "dropLat", rr.drop_lng AS "dropLng", rr.request_type AS "requestType",
                rr.scheduled_at AS "scheduledAt", rr.seats_requested AS "seatsRequested",
                rr.assigned_seats AS "assignedSeats", rr.status, rr.notes,
-               c.full_name AS "customerName", c.mobile_number AS "customerMobile"
+               c.full_name AS "customerName", c.gender AS "customerGender"
         FROM ride_requests rr
         JOIN customers c ON c.id = rr.customer_id
         WHERE rr.driver_id = %s AND rr.status IN ('ASSIGNED', 'IN_PROGRESS')
@@ -136,7 +136,6 @@ def _car_stops_for_driver(driver_id: str):
         stops.append({
             "requestId": r["id"],
             "customerName": r["customerName"],
-            "customerMobile": r["customerMobile"],
             "seats": seats,
             "kind": "PICKUP",
             "label": r["pickupAddress"],
@@ -148,7 +147,6 @@ def _car_stops_for_driver(driver_id: str):
         stops.append({
             "requestId": r["id"],
             "customerName": r["customerName"],
-            "customerMobile": r["customerMobile"],
             "seats": seats,
             "kind": "DROP",
             "label": r["dropAddress"],
@@ -178,11 +176,13 @@ def dispatch_requests(request):
                        COALESCE(rr.attendance_status, 'COMING') AS "attendanceStatus",
                        rr.driver_id AS "driverId", rr.assigned_seats AS "assignedSeats",
                        rr.created_at AS "createdAt",
-                       d.full_name AS "driverName", d.mobile_number AS "driverMobile",
+                       c.gender AS "customerGender",
+                       d.full_name AS "driverName",
                        v.registration_number AS "vehicleRegistration", v.model AS "vehicleModel",
                        COALESCE(v.car_type, 'Sedan') AS "carType", COALESCE(v.total_seats, 4) AS "totalSeats",
                        dl.latitude AS "driverLat", dl.longitude AS "driverLng"
                 FROM ride_requests rr
+                JOIN customers c ON c.id = rr.customer_id
                 LEFT JOIN drivers d ON d.id = rr.driver_id
                 LEFT JOIN vehicles v ON v.driver_id = d.id
                 LEFT JOIN driver_locations dl ON dl.driver_id = d.id
@@ -230,11 +230,11 @@ def dispatch_requests(request):
                        rr.request_type AS "requestType", rr.scheduled_at AS "scheduledAt",
                        rr.seats_requested AS "seatsRequested", rr.assigned_seats AS "assignedSeats",
                        rr.status, rr.updated_at AS "updatedAt",
-                       c.full_name AS "customerName", c.mobile_number AS "customerMobile"
+                       c.full_name AS "customerName", c.gender AS "customerGender"
                 FROM ride_requests rr
                 JOIN customers c ON c.id = rr.customer_id
-                WHERE rr.driver_id = %s AND rr.status = 'COMPLETED'
-                ORDER BY rr.updated_at DESC LIMIT 20
+                WHERE rr.driver_id = %s AND rr.status IN ('COMPLETED', 'CANCELLED', 'NOT_COMING')
+                ORDER BY rr.updated_at DESC LIMIT 50
                 """,
                 [sub],
             )
@@ -264,7 +264,7 @@ def dispatch_requests(request):
                        COALESCE(rr.attendance_status, 'COMING') AS "attendanceStatus",
                        rr.driver_id AS "driverId", rr.assigned_seats AS "assignedSeats",
                        rr.created_at AS "createdAt",
-                       c.full_name AS "customerName", c.mobile_number AS "customerMobile",
+                       c.full_name AS "customerName", c.mobile_number AS "customerMobile", c.gender AS "customerGender",
                        d.full_name AS "driverName", d.mobile_number AS "driverMobile",
                        v.registration_number AS "vehicleRegistration",
                        COALESCE(v.car_type, 'Sedan') AS "carType", COALESCE(v.total_seats, 4) AS "totalSeats"
@@ -313,10 +313,33 @@ def dispatch_requests(request):
         scheduled_at = (body.get("scheduledAt") or "").strip() or None
         seats_req = max(1, min(6, int(body.get("seatsRequested") or 1)))
         notes = (body.get("notes") or "").strip() or None
+        cust_row = fetch_one(
+            "SELECT preferred_pickup, preferred_drop, home_address, office_address FROM customers WHERE id = %s",
+            [sub],
+        )
+        assigned_pickup = ((cust_row or {}).get("preferred_pickup") or (cust_row or {}).get("home_address") or "").strip()
+        assigned_drop = ((cust_row or {}).get("preferred_drop") or (cust_row or {}).get("office_address") or "").strip()
+        if assigned_pickup and assigned_drop:
+            pickup = assigned_pickup
+            drop = assigned_drop
         if not pickup or not drop:
-            return JsonResponse({"success": False, "message": "Pickup and Drop locations are required"}, status=400)
+            return JsonResponse({"success": False, "message": "Pickup and Drop locations must be assigned by Admin"}, status=400)
         if req_type == "SCHEDULED" and not scheduled_at:
             return JsonResponse({"success": False, "message": "Schedule date & time is required"}, status=400)
+
+        now_local = datetime.now()
+        today_local_str = now_local.strftime("%Y-%m-%d")
+        if now_local.hour >= 18:
+            if req_type == "NOW":
+                return JsonResponse(
+                    {"success": False, "message": "Same-day ride booking is closed after 6:00 PM. Please schedule for a future date."},
+                    status=400,
+                )
+            if scheduled_at and scheduled_at[:10] <= today_local_str:
+                return JsonResponse(
+                    {"success": False, "message": "Same-day ride booking is closed after 6:00 PM. Please select tomorrow or a future date."},
+                    status=400,
+                )
 
         p_lat = body.get("pickupLat")
         p_lng = body.get("pickupLng")
