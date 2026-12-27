@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon, IconName } from '../components/AppIcon';
+import { AppUpdateBanner } from '../components/AppUpdateBanner';
 import { Theme } from '../config/theme';
 import { useAuth } from '../contexts/AuthContext';
 import { LoginScreen } from '../screens/LoginScreen';
@@ -28,6 +29,7 @@ export const AppNavigator: React.FC = () => {
   if (user.role === 'CUSTOMER') {
     return (
       <SafeAreaView style={styles.safe} edges={['left', 'right']}>
+        <AppUpdateBanner />
         <CustomerDashboardScreen />
       </SafeAreaView>
     );
@@ -36,6 +38,7 @@ export const AppNavigator: React.FC = () => {
   if (user.role === 'DRIVER') {
     return (
       <SafeAreaView style={styles.safe} edges={['left', 'right']}>
+        <AppUpdateBanner />
         <View style={styles.content}>
           {driverTab === 'roster' ? (
             <DriverDashboardScreen />

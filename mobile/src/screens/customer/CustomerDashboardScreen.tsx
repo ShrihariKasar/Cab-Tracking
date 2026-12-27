@@ -11,12 +11,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '../../components/AppIcon';
+import { checkForAppUpdate } from '../../components/AppUpdateBanner';
 import { LeafletMap } from '../../components/LeafletMap';
 import {
   NotificationBellButton,
   NotificationOverlay,
   useNotifications,
 } from '../../components/NotificationBell';
+import { APP_VERSION_NAME } from '../../config/appVersion';
 import { ENV } from '../../config/env';
 import { Theme } from '../../config/theme';
 import { useAuth } from '../../contexts/AuthContext';
@@ -428,8 +430,19 @@ export const CustomerDashboardScreen: React.FC = () => {
     const headlineText = Number.isNaN(headlineObj.getTime())
       ? monthLabel
       : headlineObj.toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+    const scheduledRides = requests
+      .filter(
+        (r) =>
+          (r.requestType === 'SCHEDULED' || Boolean(r.scheduledAt)) &&
+          r.status !== 'CANCELLED' &&
+          r.status !== 'COMPLETED'
+      )
+      .sort((a, b) =>
+        String(a.scheduledAt || a.createdAt || '').localeCompare(String(b.scheduledAt || b.createdAt || ''))
+      );
 
     return (
+      <>
       <View style={[styles.card, Theme.shadow.card]}>
         <View style={styles.segmented}>
           {(['WEEKLY', 'MONTHLY'] as const).map((m) => (
@@ -525,6 +538,132 @@ export const CustomerDashboardScreen: React.FC = () => {
           <Text style={styles.outlineBtnText}>Book ride for now</Text>
         </TouchableOpacity>
       </View>
+
+      <View style={[styles.activeSection, { marginTop: 4 }]}>
+        <View style={styles.rideTopRow}>
+          <Text style={styles.sectionHeading}>Scheduled Rides ({scheduledRides.length})</Text>
+          <Text style={styles.metaText}>Upcoming</Text>
+        </View>
+        {scheduledRides.length === 0 ? (
+          <View style={[styles.card, Theme.shadow.card, styles.emptyBox]}>
+            <AppIcon name="calendar" size={24} color={Theme.colors.textMuted} />
+            <Text style={styles.emptyTitle}>No scheduled rides yet</Text>
+            <Text style={styles.cardSub}>Tap any date above to schedule a ride.</Text>
+          </View>
+        ) : (
+          scheduledRides.map((r) => {
+            const showGuard = needsNightGuard(r.customerGender || profile?.gender, r.scheduledAt || r.createdAt);
+            return (
+              <View key={r.id} style={[styles.tripCard, Theme.shadow.card]}>
+                <View style={styles.rideTopRow}>
+                  <View style={styles.wrapRow}>
+                    {renderBadge(
+                      r.scheduledAt
+                        ? `${fmtDate(r.scheduledAt)} ${String(r.scheduledAt).slice(11, 16)}`
+                        : 'SCHEDULED',
+                      'SCHEDULED'
+                    )}
+                    <Text style={styles.metaText}>{r.seatsRequested} Seat(s)</Text>
+                  </View>
+                  <View style={styles.wrapRow}>
+                    {showGuard && (
+                      <View style={styles.guardBadge}>
+                        <AppIcon name="shield" size={11} color="#7C3AED" />
+                        <Text style={styles.guardText}>Guard Assigned</Text>
+                      </View>
+                    )}
+                    {r.attendanceStatus === 'NOT_COMING' && renderBadge('NOT COMING', 'NOT_COMING')}
+                    {renderBadge(r.status, r.status)}
+                  </View>
+                </View>
+
+                {renderUnifiedABRoute(r.pickupAddress, r.dropAddress)}
+
+                {r.driverId && (
+                  <View style={styles.assignedBox}>
+                    <View style={styles.assignedTop}>
+                      <View style={styles.assignedLeft}>
+                        <View style={styles.carIconCircle}>
+                          <AppIcon name="car" size={17} color={Theme.colors.accentDark} />
+                        </View>
+                        <View>
+                          <Text style={styles.assignedDriver}>{r.driverName}</Text>
+                          <Text style={styles.metaText}>
+                            {r.carType || 'Sedan'} • Seat {(r.assignedSeats || []).join(', ') || '—'}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={styles.assignedRight}>
+                        {r.vehicleRegistration ? (
+                          <View style={styles.plateBadge}>
+                            <Text style={styles.plateText}>{r.vehicleRegistration}</Text>
+                          </View>
+                        ) : null}
+                        <TouchableOpacity
+                          onPress={() => handleVrCallDriver(r)}
+                          accessibilityLabel="VR Call Driver"
+                          style={styles.vrCallBtn}
+                        >
+                          <AppIcon name="phone" size={15} color="#059669" />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  </View>
+                )}
+
+                <View style={styles.twoCol}>
+                  <TouchableOpacity
+                    style={[styles.actBtn, styles.flex1, { borderColor: '#FCD34D' }]}
+                    onPress={() => {
+                      if (reschedReqId === r.id) setReschedReqId(null);
+                      else {
+                        const dt = String(r.scheduledAt || '');
+                        setReschedReqId(r.id);
+                        setReschedDate(dt.slice(0, 10) || todayLocalIso);
+                        setReschedTime(dt.slice(11, 16) || '09:00');
+                        setReschedNotes(r.notes || '');
+                      }
+                    }}
+                  >
+                    <Text style={[styles.actText, { color: '#D97706' }]}>Reschedule</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.actBtn, styles.flex1, { borderColor: '#FECACA' }]}
+                    onPress={() =>
+                      Alert.alert('Cancel Scheduled Ride?', 'Do you really want to cancel this scheduled ride?', [
+                        { text: 'Keep Ride', style: 'cancel' },
+                        { text: 'Yes, Cancel', style: 'destructive', onPress: () => cancelRequest(r.id) },
+                      ])
+                    }
+                  >
+                    <Text style={[styles.actText, { color: '#DC2626' }]}>Cancel Ride</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {reschedReqId === r.id && (
+                  <View style={styles.reschedBox}>
+                    <Text style={styles.reschedTitle}>Reschedule Ride (frees seat &amp; notifies Admin)</Text>
+                    <View style={styles.twoCol}>
+                      <TextInput value={reschedDate} onChangeText={setReschedDate} placeholder="YYYY-MM-DD" style={[styles.input, styles.flex1]} />
+                      <TextInput value={reschedTime} onChangeText={setReschedTime} placeholder="HH:MM" style={[styles.input, styles.flex1]} />
+                    </View>
+                    <TextInput value={reschedNotes} onChangeText={setReschedNotes} placeholder="Reason / note (optional)" style={styles.input} />
+                    <View style={styles.twoCol}>
+                      <TouchableOpacity style={[styles.primaryBtn, styles.flex1, { backgroundColor: '#D97706' }]} onPress={() => submitReschedule(r.id)}>
+                        <Text style={styles.primaryBtnText}>Save</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={[styles.outlineBtn, styles.flex1]} onPress={() => setReschedReqId(null)}>
+                        <Text style={styles.outlineBtnText}>Close</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                )}
+              </View>
+            );
+          })
+        )}
+      </View>
+      </>
     );
   };
 
@@ -1017,6 +1156,30 @@ export const CustomerDashboardScreen: React.FC = () => {
                       <Text style={styles.tinyLbl}>DEFAULT SOS MESSAGE</Text>
                       <Text style={styles.addrText}>{profile?.sosMessage || 'SOS! I need immediate help.'}</Text>
                     </View>
+                    <TouchableOpacity
+                      style={styles.outlineBtn}
+                      onPress={async () => {
+                        try {
+                          const info = await checkForAppUpdate();
+                          if (info.hasUpdate) {
+                            Alert.alert(
+                              `Update v${info.versionName} Available`,
+                              'Tap Update Now to download and install over the current app without uninstalling.',
+                              [
+                                { text: 'Later', style: 'cancel' },
+                                { text: 'Update Now', onPress: () => Linking.openURL(info.apkUrl).catch(() => {}) },
+                              ]
+                            );
+                          } else {
+                            Alert.alert('Up to Date', `You are on the latest version (v${APP_VERSION_NAME}).`);
+                          }
+                        } catch {
+                          Alert.alert('Check Failed', 'Unable to check for updates right now.');
+                        }
+                      }}
+                    >
+                      <Text style={styles.outlineBtnText}>Check for App Updates (v{APP_VERSION_NAME})</Text>
+                    </TouchableOpacity>
                   </View>
                 )}
               </>

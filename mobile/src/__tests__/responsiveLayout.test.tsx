@@ -32,7 +32,7 @@ jest.mock('react-native', () => {
     },
     Alert: { alert: jest.fn() },
     Keyboard: { dismiss: jest.fn() },
-    Linking: { openSettings: jest.fn() },
+    Linking: { openSettings: jest.fn(), openURL: jest.fn().mockResolvedValue(undefined) },
     PermissionsAndroid: {
       PERMISSIONS: { ACCESS_FINE_LOCATION: 'fine', ACCESS_COARSE_LOCATION: 'coarse', ACCESS_BACKGROUND_LOCATION: 'bg' },
       RESULTS: { GRANTED: 'granted', NEVER_ASK_AGAIN: 'never_ask_again' },
@@ -134,6 +134,9 @@ jest.mock('@react-native-community/netinfo', () => ({
 jest.mock('../services/api', () => ({
   api: {
     get: jest.fn((url: string) => {
+      if (url === '/app/version') {
+        return Promise.resolve({ data: { data: { versionCode: 10, versionName: '1.0.0', apkUrl: '' } } });
+      }
       if (url === '/customers/me') return Promise.resolve({ data: { data: null } });
       if (url === '/notifications') return Promise.resolve({ data: { data: { items: [], unreadCount: 0 } } });
       if (url === '/dispatch/requests') {

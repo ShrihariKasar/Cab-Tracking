@@ -1,5 +1,8 @@
 name: Build Android APK & AAB
 
+permissions:
+  contents: write
+
 on:
   workflow_dispatch:
   push:
@@ -34,6 +37,16 @@ jobs:
       - name: Install mobile dependencies
         working-directory: mobile
         run: npm ci --legacy-peer-deps
+
+      - name: Stamp app version for in-app updates
+        working-directory: mobile
+        run: |
+          VERSION_CODE=$((GITHUB_RUN_NUMBER + 10))
+          VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
+          cat <<EOF > src/config/appVersion.ts
+          export const APP_VERSION_CODE = ${VERSION_CODE};
+          export const APP_VERSION_NAME = '${VERSION_NAME}';
+          EOF
 
       - name: Write mobile .env if secrets provided
         working-directory: mobile
@@ -76,6 +89,18 @@ jobs:
         env:
           GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
         run: ./gradlew assembleRelease bundleRelease --no-daemon
+
+      - name: Prepare versioned APK for direct download
+        run: cp mobile/android/app/build/outputs/apk/release/app-release.apk "FleetPulse-v1.0.${{ github.run_number }}.apk"
+
+      - name: Publish GitHub Release (in-place mobile update)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: FleetPulse v1.0.${{ github.run_number }}
+          body: "FleetPulse Android update v1.0.${{ github.run_number }}. Download and tap to update in-place without uninstalling."
+          make_latest: true
+          files: FleetPulse-v1.0.${{ github.run_number }}.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4

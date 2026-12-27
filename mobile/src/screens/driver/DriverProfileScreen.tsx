@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Image, Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '../../components/AppIcon';
+import { checkForAppUpdate } from '../../components/AppUpdateBanner';
 import { StatusPill } from '../../components/StatusPill';
+import { APP_VERSION_NAME } from '../../config/appVersion';
 import { ENV } from '../../config/env';
 import { Theme } from '../../config/theme';
 import { useAuth } from '../../contexts/AuthContext';
@@ -464,6 +466,31 @@ export const DriverProfileScreen: React.FC = () => {
           </TouchableOpacity>
         </View>
       </View>
+
+      <TouchableOpacity
+        onPress={async () => {
+          try {
+            const info = await checkForAppUpdate();
+            if (info.hasUpdate) {
+              Alert.alert(
+                `Update v${info.versionName} Available`,
+                'Tap Update Now to download and install over the current app without uninstalling.',
+                [
+                  { text: 'Later', style: 'cancel' },
+                  { text: 'Update Now', onPress: () => Linking.openURL(info.apkUrl).catch(() => {}) },
+                ]
+              );
+            } else {
+              Alert.alert('Up to Date', `You are on the latest version (v${APP_VERSION_NAME}).`);
+            }
+          } catch {
+            Alert.alert('Check Failed', 'Unable to check for updates right now.');
+          }
+        }}
+        style={styles.secondaryBtn}
+      >
+        <Text style={styles.secondaryBtnText}>Check for App Updates (v{APP_VERSION_NAME})</Text>
+      </TouchableOpacity>
 
       <TouchableOpacity onPress={logout} style={styles.logoutBtn}>
         <Text style={styles.logoutText}>Log Out</Text>

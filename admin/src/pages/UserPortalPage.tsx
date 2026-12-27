@@ -475,6 +475,117 @@ export const UserPortalPage: React.FC = () => {
                     </div>
                   </div>
 
+                  {(() => {
+                    const scheduledRides = requests
+                      .filter(
+                        (r) =>
+                          (r.requestType === 'SCHEDULED' || Boolean(r.scheduledAt)) &&
+                          r.status !== 'CANCELLED' &&
+                          r.status !== 'COMPLETED'
+                      )
+                      .sort((a, b) =>
+                        String(a.scheduledAt || a.createdAt || '').localeCompare(String(b.scheduledAt || b.createdAt || ''))
+                      );
+                    return (
+                      <div className="fp-floating-card" style={{ ...st.panel, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <h3 style={{ margin: 0, fontSize: 16 }}>Scheduled Rides ({scheduledRides.length})</h3>
+                          <span style={{ fontSize: 12, color: 'var(--fp-muted, #64748b)' }}>Upcoming trips</span>
+                        </div>
+                        {scheduledRides.length === 0 ? (
+                          <EmptyState icon={<CalendarClock size={22} />} title="No scheduled rides yet" subtitle="Tap any date on the calendar above to schedule a ride." />
+                        ) : (
+                          scheduledRides.map((r) => (
+                            <div
+                              key={r.id}
+                              style={{
+                                border: '1px solid var(--fp-border, #e2e8f0)',
+                                borderRadius: 14,
+                                padding: 14,
+                                background: 'var(--fp-surface-2, #f8fafc)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 10,
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                  <StatusBadge status="SCHEDULED" label={`${fmtDate(r.scheduledAt)} ${String(r.scheduledAt || '').slice(11, 16)}`} />
+                                  <span style={{ fontSize: 12, color: 'var(--fp-muted, #64748b)', fontWeight: 600 }}>{r.seatsRequested} Seat(s)</span>
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                  {needsNightGuard(r.customerGender || user?.gender, r.scheduledAt || r.createdAt) && <GuardBadge />}
+                                  {r.attendanceStatus === 'NOT_COMING' && <StatusBadge status="NOT_COMING" label="NOT COMING" />}
+                                  <StatusBadge status={r.status} />
+                                </div>
+                              </div>
+                              <RouteTimeline pickup={r.pickupAddress} drop={r.dropAddress} />
+                              {r.driverId && (
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, paddingTop: 6, borderTop: '1px solid var(--fp-border, #e2e8f0)' }}>
+                                  <div style={{ fontSize: 12.5, fontWeight: 700 }}>
+                                    {r.driverName} {r.vehicleRegistration ? `· ${r.vehicleRegistration}` : ''}
+                                    {(r.assignedSeats || []).length > 0 ? ` · Seat ${(r.assignedSeats || []).join(', ')}` : ''}
+                                  </div>
+                                  <VRCallButton tokenKey="fp_cust_token" targetRole="DRIVER" targetId={r.driverId} targetName={r.driverName} title="VR Call Driver" />
+                                </div>
+                              )}
+                              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  style={{ ...st.btnLight, minHeight: 34, fontSize: 12, borderColor: '#FCD34D', color: '#B45309' }}
+                                  onClick={() => {
+                                    const dt = String(r.scheduledAt || '');
+                                    setReschedReqId(reschedReqId === r.id ? null : r.id);
+                                    setReschedDate(dt.slice(0, 10) || new Date().toISOString().slice(0, 10));
+                                    setReschedTime(dt.slice(11, 16) || '09:00');
+                                    setReschedNotes(r.notes || '');
+                                  }}
+                                >
+                                  Reschedule
+                                </button>
+                                <button
+                                  type="button"
+                                  style={{ ...st.btnLight, minHeight: 34, fontSize: 12, borderColor: '#FECACA', color: '#DC2626' }}
+                                  onClick={() =>
+                                    setConfirmDlg({
+                                      open: true,
+                                      title: 'Cancel Scheduled Ride?',
+                                      description: 'Do you really want to cancel this scheduled ride? Any assigned seat will be freed.',
+                                      confirmLabel: 'Yes, Cancel',
+                                      variant: 'danger',
+                                      action: async () => {
+                                        await cancelRequest(r.id);
+                                      },
+                                    })
+                                  }
+                                >
+                                  Cancel Ride
+                                </button>
+                              </div>
+                              {reschedReqId === r.id && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: '1px dashed var(--fp-border, #cbd5e1)' }}>
+                                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                                    <DateInputDMY value={reschedDate} onChange={setReschedDate} style={st.inp} />
+                                    <input type="time" value={reschedTime} onChange={(e) => setReschedTime(e.target.value)} style={st.inp} />
+                                  </div>
+                                  <input placeholder="Reason / note (optional)" value={reschedNotes} onChange={(e) => setReschedNotes(e.target.value)} style={st.inp} />
+                                  <div style={{ display: 'flex', gap: 8 }}>
+                                    <button type="button" style={{ ...st.btnEmerald, flex: 1, minHeight: 36, background: '#D97706', color: '#fff' }} onClick={() => submitReschedule(r.id)}>
+                                      Save New Time
+                                    </button>
+                                    <button type="button" style={{ ...st.btnLight, minHeight: 36 }} onClick={() => setReschedReqId(null)}>
+                                      Close
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {calSelectedDate && (
                     <div
                       style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.62)', backdropFilter: 'blur(4px)', zIndex: 2100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}

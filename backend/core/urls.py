@@ -53,6 +53,7 @@ urlpatterns = [
     re_path(r"^sos/.*$", views_monitor.monitor_portal),
     path("monitor/assets/<path:asset_path>", views_monitor.monitor_asset),
     path("api/health", health_check),
+    path("api/app/version", views_monitor.app_version),
     path("api/auth/login", views_auth.login),
     path("api/auth/register", views_auth.register),
     path("api/compliance/parental-consent/verify", views_compliance.verify_parental_consent),
