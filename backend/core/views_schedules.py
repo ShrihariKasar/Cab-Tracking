@@ -28,6 +28,10 @@ def ensure_schedules_table():
         )
         """
     )
+    try:
+        execute("ALTER TABLE scheduled_rides ADD COLUMN created_by_role TEXT DEFAULT 'ADMIN'")
+    except Exception:
+        pass
     _SCHED_TABLE_READY = True
 
 
@@ -60,7 +64,7 @@ def scheduled_rides_collection(request):
                        d.full_name AS "driverName", d.mobile_number AS "driverMobile",
                        v.registration_number AS "vehicleRegistration", COALESCE(v.car_type, 'Sedan') AS "carType"
                 FROM scheduled_rides sr
-                JOIN drivers d ON d.id = sr.driver_id
+                JOIN drivers d ON d.id::text = sr.driver_id
                 LEFT JOIN vehicles v ON v.driver_id = d.id
                 ORDER BY sr.scheduled_at ASC
                 """
@@ -75,7 +79,7 @@ def scheduled_rides_collection(request):
                        d.full_name AS "driverName", d.mobile_number AS "driverMobile",
                        v.registration_number AS "vehicleRegistration", COALESCE(v.car_type, 'Sedan') AS "carType"
                 FROM scheduled_rides sr
-                JOIN drivers d ON d.id = sr.driver_id
+                JOIN drivers d ON d.id::text = sr.driver_id
                 LEFT JOIN vehicles v ON v.driver_id = d.id
                 WHERE sr.driver_id = %s
                 ORDER BY sr.scheduled_at ASC

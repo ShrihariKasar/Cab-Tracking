@@ -50,8 +50,10 @@ EXTRA_TABLES = [
         subject TEXT,
         description TEXT,
         status TEXT NOT NULL DEFAULT 'OPEN',
+        admin_note TEXT,
         resolution_notes TEXT,
-        created_at TEXT
+        created_at TEXT,
+        resolved_at TEXT
     )
     """,
     """
@@ -79,6 +81,7 @@ EXTRA_TABLES = [
         scheduled_at TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'SCHEDULED',
         notes TEXT,
+        created_by_role TEXT NOT NULL DEFAULT 'ADMIN',
         created_at TEXT,
         updated_at TEXT
     )
@@ -100,11 +103,16 @@ EXTRA_TABLES = [
     CREATE TABLE IF NOT EXISTS reschedule_requests (
         id TEXT PRIMARY KEY,
         customer_id TEXT NOT NULL,
+        driver_id TEXT,
         booking_id TEXT,
         ride_id TEXT,
+        pickup_time TEXT,
+        drop_time TEXT,
+        effective_date TEXT,
         requested_time TEXT,
         reason TEXT,
         status TEXT NOT NULL DEFAULT 'PENDING',
+        resolved_by TEXT,
         created_at TEXT,
         updated_at TEXT
     )
@@ -132,6 +140,14 @@ EXTRA_COLUMNS = [
     ("ride_bookings", "fare_amount", "DOUBLE PRECISION DEFAULT 250"),
     ("ride_bookings", "rescheduled_time", "TEXT"),
     ("seat_switch_requests", "target_customer_id", "TEXT"),
+    ("complaints", "admin_note", "TEXT"),
+    ("complaints", "resolved_at", "TEXT"),
+    ("scheduled_rides", "created_by_role", "TEXT DEFAULT 'ADMIN'"),
+    ("reschedule_requests", "driver_id", "TEXT"),
+    ("reschedule_requests", "pickup_time", "TEXT"),
+    ("reschedule_requests", "drop_time", "TEXT"),
+    ("reschedule_requests", "effective_date", "TEXT"),
+    ("reschedule_requests", "resolved_by", "TEXT"),
 ]
 
 

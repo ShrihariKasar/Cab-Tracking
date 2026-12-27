@@ -29,6 +29,14 @@ def ensure_complaints_table():
         )
         """
     )
+    for col_def in (
+        "ALTER TABLE complaints ADD COLUMN admin_note TEXT",
+        "ALTER TABLE complaints ADD COLUMN resolved_at TEXT",
+    ):
+        try:
+            execute(col_def)
+        except Exception:
+            pass
     _TABLE_READY = True
 
 

@@ -245,15 +245,21 @@ export const MonitorConsolePage: React.FC = () => {
       const qs = new URLSearchParams();
       if (startDate) qs.set('startDate', `${startDate}T00:00:00.000Z`);
       if (endDate) qs.set('endDate', `${endDate}T23:59:59.999Z`);
+      const safeGet = <T,>(url: string, fallback: T) =>
+        adminApi.get(url).catch((err: any) => {
+          const st = err?.response?.status;
+          if (st === 401 || st === 403) throw err;
+          return { data: { data: fallback } };
+        });
       const [dRes, rRes, oRes, frRes, srRes, vRes, rrRes, dispRes] = await Promise.all([
-        adminApi.get('/drivers'),
-        adminApi.get(`/rides/history${qs.toString() ? `?${qs.toString()}` : ''}`),
-        adminApi.get('/admin/overview'),
-        adminApi.get('/admin/fixed-routes'),
-        adminApi.get('/scheduled-rides').catch(() => ({ data: { data: [] } })),
-        adminApi.get('/admin/vehicles').catch(() => ({ data: { data: [] } })),
-        adminApi.get('/customer/reschedule-requests').catch(() => ({ data: { data: [] } })),
-        adminApi.get('/dispatch/requests').catch(() => ({ data: { data: { requests: [], cars: [] } } })),
+        safeGet('/drivers', []),
+        safeGet(`/rides/history${qs.toString() ? `?${qs.toString()}` : ''}`, []),
+        safeGet('/admin/overview', { customers: [], bookings: [], switchRequests: [], complaints: [], admins: [] }),
+        safeGet('/admin/fixed-routes', []),
+        safeGet('/scheduled-rides', []),
+        safeGet('/admin/vehicles', []),
+        safeGet('/customer/reschedule-requests', []),
+        safeGet('/dispatch/requests', { requests: [], cars: [] }),
       ]);
       const dList = [...(dRes.data?.data || [])];
       const rList = rRes.data?.data || [];

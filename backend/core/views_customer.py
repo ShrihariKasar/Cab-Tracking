@@ -188,7 +188,7 @@ def get_active_ride_bookings(request):
                c.full_name AS "customerName", tc.full_name AS "targetCustomerName"
         FROM seat_switch_requests s
         JOIN customers c ON c.id = s.requester_customer_id
-        LEFT JOIN customers tc ON tc.id = s.target_customer_id
+        LEFT JOIN customers tc ON tc.id::text = s.target_customer_id
         WHERE s.ride_id = %s ORDER BY s.created_at DESC
         """,
         [ride["id"]],
@@ -272,7 +272,7 @@ def search_matching_rides(request):
                    v.registration_number AS "vehicleRegistration", v.model AS "vehicleModel", v.colour AS "vehicleColour",
                    v.car_type AS "carType", v.total_seats AS "totalSeats", v.occupied_seats AS "occupiedSeats"
             FROM scheduled_rides sr
-            JOIN drivers d ON d.id = sr.driver_id
+            JOIN drivers d ON d.id::text = sr.driver_id
             LEFT JOIN vehicles v ON v.driver_id = d.id
             WHERE sr.status = 'SCHEDULED'
             ORDER BY sr.scheduled_at ASC
@@ -863,6 +863,17 @@ def _ensure_reschedule_table():
         )
         """
     )
+    for col_def in (
+        "ALTER TABLE reschedule_requests ADD COLUMN driver_id TEXT",
+        "ALTER TABLE reschedule_requests ADD COLUMN pickup_time TEXT",
+        "ALTER TABLE reschedule_requests ADD COLUMN drop_time TEXT",
+        "ALTER TABLE reschedule_requests ADD COLUMN effective_date TEXT",
+        "ALTER TABLE reschedule_requests ADD COLUMN resolved_by TEXT",
+    ):
+        try:
+            execute(col_def)
+        except Exception:
+            pass
     _RESCHED_TABLE_READY = True
 
 
@@ -883,7 +894,7 @@ def customer_reschedule_requests(request):
                        rr.resolved_by AS "resolvedBy", rr.created_at AS "createdAt",
                        d.full_name AS "driverName"
                 FROM reschedule_requests rr
-                LEFT JOIN drivers d ON d.id = rr.driver_id
+                LEFT JOIN drivers d ON d.id::text = rr.driver_id
                 WHERE rr.customer_id = %s ORDER BY rr.created_at DESC
                 """,
                 [sub],
@@ -898,12 +909,12 @@ def customer_reschedule_requests(request):
                        rr.resolved_by AS "resolvedBy", rr.created_at AS "createdAt",
                        c.full_name AS "customerName", c.mobile_number AS "customerMobile"
                 FROM reschedule_requests rr
-                JOIN customers c ON c.id = rr.customer_id
+                JOIN customers c ON c.id::text = rr.customer_id
                 WHERE rr.driver_id = %s
                    OR rr.driver_id IS NULL
                    OR EXISTS (
                        SELECT 1 FROM ride_bookings rb JOIN rides r ON r.id = rb.ride_id
-                       WHERE rb.customer_id = rr.customer_id AND r.driver_id = %s
+                       WHERE rb.customer_id::text = rr.customer_id AND r.driver_id::text = %s
                    )
                 ORDER BY rr.created_at DESC
                 """,
@@ -920,8 +931,8 @@ def customer_reschedule_requests(request):
                        c.full_name AS "customerName", c.mobile_number AS "customerMobile",
                        d.full_name AS "driverName"
                 FROM reschedule_requests rr
-                JOIN customers c ON c.id = rr.customer_id
-                LEFT JOIN drivers d ON d.id = rr.driver_id
+                JOIN customers c ON c.id::text = rr.customer_id
+                LEFT JOIN drivers d ON d.id::text = rr.driver_id
                 ORDER BY rr.created_at DESC
                 """
             )
