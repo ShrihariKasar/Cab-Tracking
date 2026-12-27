@@ -1,4 +1,5 @@
 apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
 /**
@@ -94,7 +95,7 @@ android {
             keyPassword 'android'
         }
         release {
-            def ksPropsFile = file('../../keystore.properties')
+            def ksPropsFile = file('../keystore.properties')
             if (ksPropsFile.exists()) {
                 def ksProps = new Properties()
                 ksProps.load(new FileInputStream(ksPropsFile))
@@ -110,7 +111,7 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            signingConfig file('../../keystore.properties').exists() ? signingConfigs.release : signingConfigs.debug
+            signingConfig file('../keystore.properties').exists() ? signingConfigs.release : signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
