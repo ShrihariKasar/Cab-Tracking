@@ -11,7 +11,7 @@ import {
   showWebNotification,
 } from '../utils/webNotifications';
 
-interface NotifItem {
+export interface NotifItem {
   id: string;
   title: string;
   message: string;
@@ -124,7 +124,8 @@ export const EnableWebAlertsBanner: React.FC = () => {
 export const NotificationBell: React.FC<{
   tokenKey: 'fp_cust_token' | 'fp_driver_token' | 'fp_admin_token';
   readOnly?: boolean;
-}> = ({ tokenKey, readOnly = false }) => {
+  onSelectNotification?: (n: NotifItem) => void;
+}> = ({ tokenKey, readOnly = false, onSelectNotification }) => {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotifItem[]>([]);
   const [unread, setUnread] = useState(0);
@@ -438,7 +439,11 @@ export const NotificationBell: React.FC<{
                   key={n.id}
                   type="button"
                   onClick={() => {
-                    if (!n.isRead) markRead({ id: n.id });
+                    if (!n.isRead && !readOnly) markRead({ id: n.id });
+                    if (onSelectNotification) {
+                      onSelectNotification(n);
+                      setOpen(false);
+                    }
                   }}
                   style={{
                     width: '100%',
@@ -447,7 +452,7 @@ export const NotificationBell: React.FC<{
                     border: 'none',
                     borderBottom: '1px solid var(--fp-border, #f1f5f9)',
                     background: n.isRead ? 'transparent' : 'rgba(16,185,129,0.08)',
-                    cursor: !readOnly && !n.isRead ? 'pointer' : 'default',
+                    cursor: onSelectNotification || (!readOnly && !n.isRead) ? 'pointer' : 'default',
                     display: 'flex',
                     gap: 10,
                     alignItems: 'flex-start',

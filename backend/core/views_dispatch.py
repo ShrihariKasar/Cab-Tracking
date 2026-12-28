@@ -62,10 +62,15 @@ def ensure_dispatch_table():
         )
         """
     )
-    try:
-        execute("ALTER TABLE ride_requests ADD COLUMN attendance_status TEXT DEFAULT 'COMING'")
-    except Exception:
-        pass
+    for col_def in (
+        "ALTER TABLE ride_requests ADD COLUMN attendance_status TEXT DEFAULT 'COMING'",
+        "ALTER TABLE ride_requests ADD COLUMN last_driver_id TEXT",
+        "ALTER TABLE ride_requests ADD COLUMN cancelled_by_role TEXT",
+    ):
+        try:
+            execute(col_def)
+        except Exception:
+            pass
     _DISPATCH_TABLE_READY = True
 
 
@@ -248,10 +253,10 @@ def dispatch_requests(request):
                        c.full_name AS "customerName", c.gender AS "customerGender"
                 FROM ride_requests rr
                 JOIN customers c ON c.id::text = rr.customer_id
-                WHERE rr.driver_id = %s AND rr.status IN ('COMPLETED', 'CANCELLED', 'NOT_COMING')
+                WHERE (rr.driver_id = %s OR rr.last_driver_id = %s) AND rr.status IN ('COMPLETED', 'CANCELLED', 'NOT_COMING')
                 ORDER BY rr.updated_at DESC LIMIT 50
                 """,
-                [sub],
+                [sub, sub],
             )
             for h in history:
                 h["assignedSeats"] = _parse_seats(h.get("assignedSeats"))
@@ -277,21 +282,46 @@ def dispatch_requests(request):
                        rr.request_type AS "requestType", rr.scheduled_at AS "scheduledAt",
                        rr.seats_requested AS "seatsRequested", rr.notes, rr.status,
                        COALESCE(rr.attendance_status, 'COMING') AS "attendanceStatus",
-                       rr.driver_id AS "driverId", rr.assigned_seats AS "assignedSeats",
-                       rr.created_at AS "createdAt",
+                       rr.driver_id AS "driverId", rr.last_driver_id AS "lastDriverId",
+                       rr.assigned_seats AS "assignedSeats", rr.cancelled_by_role AS "cancelledByRole",
+                       rr.created_at AS "createdAt", rr.updated_at AS "updatedAt",
                        c.full_name AS "customerName", c.mobile_number AS "customerMobile", c.gender AS "customerGender",
                        d.full_name AS "driverName", d.mobile_number AS "driverMobile",
                        v.registration_number AS "vehicleRegistration",
                        COALESCE(v.car_type, 'Sedan') AS "carType", COALESCE(v.total_seats, 4) AS "totalSeats"
                 FROM ride_requests rr
                 JOIN customers c ON c.id::text = rr.customer_id
-                LEFT JOIN drivers d ON d.id::text = rr.driver_id
+                LEFT JOIN drivers d ON d.id::text = COALESCE(rr.driver_id, rr.last_driver_id)
                 LEFT JOIN vehicles v ON v.driver_id = d.id
                 WHERE COALESCE(rr.attendance_status, 'COMING') != 'ABSENT_HIDDEN'
                 ORDER BY rr.created_at DESC
                 """
             )
             for r in rows:
+                r["assignedSeats"] = _parse_seats(r.get("assignedSeats"))
+            cancelled_rows = fetch_all(
+                """
+                SELECT rr.id, rr.customer_id AS "customerId",
+                       rr.pickup_address AS "pickupAddress", rr.drop_address AS "dropAddress",
+                       rr.request_type AS "requestType", rr.scheduled_at AS "scheduledAt",
+                       rr.seats_requested AS "seatsRequested", rr.notes, rr.status,
+                       COALESCE(rr.attendance_status, 'COMING') AS "attendanceStatus",
+                       COALESCE(rr.driver_id, rr.last_driver_id) AS "driverId",
+                       rr.assigned_seats AS "assignedSeats", rr.cancelled_by_role AS "cancelledByRole",
+                       rr.created_at AS "createdAt", rr.updated_at AS "updatedAt",
+                       c.full_name AS "customerName", c.mobile_number AS "customerMobile", c.gender AS "customerGender",
+                       d.full_name AS "driverName", d.mobile_number AS "driverMobile",
+                       v.registration_number AS "vehicleRegistration",
+                       COALESCE(v.car_type, 'Sedan') AS "carType", COALESCE(v.total_seats, 4) AS "totalSeats"
+                FROM ride_requests rr
+                JOIN customers c ON c.id::text = rr.customer_id
+                LEFT JOIN drivers d ON d.id::text = COALESCE(rr.driver_id, rr.last_driver_id)
+                LEFT JOIN vehicles v ON v.driver_id = d.id
+                WHERE rr.status IN ('CANCELLED', 'NOT_COMING') OR COALESCE(rr.attendance_status, 'COMING') = 'ABSENT_HIDDEN'
+                ORDER BY rr.updated_at DESC
+                """
+            )
+            for r in cancelled_rows:
                 r["assignedSeats"] = _parse_seats(r.get("assignedSeats"))
             cars = fetch_all(
                 """
@@ -312,7 +342,7 @@ def dispatch_requests(request):
                 c["usedSeats"] = used_seats
                 c["carStops"] = car_stops
                 c["activeRequests"] = reqs_c
-            return JsonResponse({"success": True, "data": {"requests": rows, "cars": cars}})
+            return JsonResponse({"success": True, "data": {"requests": rows, "cancelledRequests": cancelled_rows, "cars": cars}})
 
         return JsonResponse({"success": False, "message": "Access denied"}, status=403)
 
@@ -562,6 +592,8 @@ def update_dispatch_status(request, req_id: str):
                     """
                     UPDATE ride_requests
                     SET attendance_status = 'ABSENT_HIDDEN', status = 'CANCELLED',
+                        last_driver_id = COALESCE(driver_id, last_driver_id),
+                        cancelled_by_role = 'CUSTOMER',
                         driver_id = NULL, vehicle_id = NULL, assigned_seats = '[]', updated_at = %s
                     WHERE id = %s
                     """,
@@ -577,6 +609,8 @@ def update_dispatch_status(request, req_id: str):
                 """
                 UPDATE ride_requests
                 SET attendance_status = 'NOT_COMING', status = 'NOT_COMING',
+                    last_driver_id = COALESCE(driver_id, last_driver_id),
+                    cancelled_by_role = 'CUSTOMER',
                     driver_id = NULL, vehicle_id = NULL, assigned_seats = '[]', updated_at = %s
                 WHERE id = %s
                 """,
@@ -601,8 +635,15 @@ def update_dispatch_status(request, req_id: str):
 
     if status == "CANCELLED":
         execute(
-            "UPDATE ride_requests SET status = 'CANCELLED', driver_id = NULL, vehicle_id = NULL, assigned_seats = '[]', updated_at = %s WHERE id = %s",
-            [now_iso, req_id],
+            """
+            UPDATE ride_requests
+            SET status = 'CANCELLED',
+                last_driver_id = COALESCE(driver_id, last_driver_id),
+                cancelled_by_role = %s,
+                driver_id = NULL, vehicle_id = NULL, assigned_seats = '[]', updated_at = %s
+            WHERE id = %s
+            """,
+            [role, now_iso, req_id],
         )
         from .views_notifications import create_notification
         create_notification("ADMIN", "ALL", "Ride Cancelled", f"Ride {req_id} was cancelled ({rr['pickup_address']}).", "warning")

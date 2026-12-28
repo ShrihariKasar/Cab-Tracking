@@ -395,7 +395,20 @@ export const UserPortalPage: React.FC = () => {
             <AlertTriangle size={14} />
             <span>SOS</span>
           </button>
-          <NotificationBell tokenKey="fp_cust_token" />
+          <NotificationBell
+            tokenKey="fp_cust_token"
+            onSelectNotification={(n) => {
+              const txt = `${n.title || ''} ${n.message || ''}`.toLowerCase();
+              const nextTab: 'REQUESTS' | 'SCHEDULE' | 'HISTORY' =
+                txt.includes('cancel') || txt.includes('completed') || txt.includes('not coming')
+                  ? 'HISTORY'
+                  : txt.includes('schedule')
+                  ? 'SCHEDULE'
+                  : 'REQUESTS';
+              setUserTab(nextTab);
+              localStorage.setItem('fp_user_tab', nextTab);
+            }}
+          />
           <ThemeToggle />
           <button type="button" onClick={logout} style={st.btnOutlineDark}>Sign Out</button>
         </div>

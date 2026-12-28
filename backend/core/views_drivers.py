@@ -206,14 +206,64 @@ def get_driver_by_id(request, driver_id: str):
 
 
 def update_driver_profile(request, driver_id: str):
+    _ensure_driver_license_col()
     user = request.auth_user
     body = json_body(request)
     if user.get("role") == "ADMIN":
-        pw = body.get("password") or ""
-        if len(pw) < 6:
-            return JsonResponse({"success": False, "message": "Password must be at least 6 characters"}, status=400)
-        pw_hash = hash_password(pw)
-        execute("UPDATE drivers SET password_hash = %s, updated_at = NOW() WHERE id = %s", [pw_hash, driver_id])
+        pw = body.get("password")
+        profile_keys = (
+            "fullName",
+            "mobileNumber",
+            "email",
+            "homeAddress",
+            "officeAddress",
+            "licenseNumber",
+            "aadharNumber",
+            "panNumber",
+            "rcNumber",
+        )
+        has_profile = any(k in body for k in profile_keys)
+        if pw is not None and not has_profile:
+            if len(str(pw)) < 6:
+                return JsonResponse({"success": False, "message": "Password must be at least 6 characters"}, status=400)
+            pw_hash = hash_password(str(pw))
+            execute("UPDATE drivers SET password_hash = %s, updated_at = NOW() WHERE id = %s", [pw_hash, driver_id])
+            return JsonResponse({"success": True})
+        if not has_profile:
+            return JsonResponse({"success": False, "message": "No driver fields provided"}, status=400)
+        new_mobile = (body.get("mobileNumber") or "").strip() or None
+        if new_mobile:
+            dup = fetch_one("SELECT id::text AS id FROM drivers WHERE mobile_number = %s AND id::text != %s", [new_mobile, driver_id])
+            if dup:
+                return JsonResponse({"success": False, "message": "Mobile number is already registered to another driver"}, status=409)
+        execute(
+            """
+            UPDATE drivers
+            SET full_name = COALESCE(%s, full_name),
+                mobile_number = COALESCE(%s, mobile_number),
+                email = %s,
+                home_address = %s,
+                office_address = %s,
+                license_number = %s,
+                aadhar_number = %s,
+                pan_number = %s,
+                rc_number = %s,
+                updated_at = NOW()
+            WHERE id = %s
+            """,
+            [
+                (body.get("fullName") or "").strip() or None,
+                new_mobile,
+                (body.get("email") or "").strip() or None,
+                (body.get("homeAddress") or "").strip() or None,
+                (body.get("officeAddress") or "").strip() or None,
+                (body.get("licenseNumber") or "").strip() or None,
+                (body.get("aadharNumber") or "").strip() or None,
+                (body.get("panNumber") or "").strip() or None,
+                (body.get("rcNumber") or "").strip() or None,
+                driver_id,
+            ],
+        )
         return JsonResponse({"success": True})
     if user.get("role") != "DRIVER" or user.get("sub") != driver_id:
         return JsonResponse({"success": False, "message": "Unauthorized profile update"}, status=403)

@@ -253,7 +253,18 @@ export const DriverPortalPage: React.FC = () => {
           <strong className="fp-heading" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 15 }}>Driver · {user?.fullName}</strong>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <NotificationBell tokenKey="fp_driver_token" />
+          <NotificationBell
+            tokenKey="fp_driver_token"
+            onSelectNotification={(n) => {
+              const txt = `${n.title || ''} ${n.message || ''}`.toLowerCase();
+              const nextTab: 'ASSIGNED' | 'HISTORY' =
+                txt.includes('cancel') || txt.includes('completed') || txt.includes('not coming')
+                  ? 'HISTORY'
+                  : 'ASSIGNED';
+              setDriverTab(nextTab);
+              localStorage.setItem('fp_driver_tab', nextTab);
+            }}
+          />
           <ThemeToggle />
           <button
             type="button"

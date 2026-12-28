@@ -21,8 +21,10 @@ EXTRA_TABLES = [
         status TEXT NOT NULL DEFAULT 'PENDING',
         attendance_status TEXT DEFAULT 'COMING',
         driver_id TEXT,
+        last_driver_id TEXT,
         vehicle_id TEXT,
         assigned_seats TEXT DEFAULT '[]',
+        cancelled_by_role TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
     )
@@ -148,6 +150,8 @@ EXTRA_COLUMNS = [
     ("reschedule_requests", "drop_time", "TEXT"),
     ("reschedule_requests", "effective_date", "TEXT"),
     ("reschedule_requests", "resolved_by", "TEXT"),
+    ("ride_requests", "last_driver_id", "TEXT"),
+    ("ride_requests", "cancelled_by_role", "TEXT"),
 ]
 
 
