@@ -31,6 +31,24 @@ type HistFilter = 'ALL' | 'COMPLETED' | 'PENDING' | 'ASSIGNED' | 'IN_PROGRESS' |
 const QUICK_TIMES = ['08:30', '09:00', '09:30', '18:00', '19:00', '20:00'];
 const PUNE_CENTER = { latitude: 18.5204, longitude: 73.8567 };
 
+const SEATS_BY_TYPE: Record<string, string[]> = {
+  Sedan: ['1A', '2A', '2B', '2C'],
+  Hatchback: ['1A', '2A', '2B', '2C'],
+  SUV: ['1A', '2A', '2B', '2C', '3A', '3B'],
+  '7 Seater': ['1A', '2A', '2B', '2C', '3A', '3B'],
+  Bus: Array.from({ length: 8 }, (_, r) => ['A', 'B', 'C', 'D'].map((c) => `${r + 1}${c}`)).flat(),
+};
+
+function getCarSeatList(carType?: string | null, totalSeats?: number | null): string[] {
+  const ct = carType || 'Sedan';
+  const base = SEATS_BY_TYPE[ct] || SEATS_BY_TYPE.Sedan;
+  if (ct === 'Bus') {
+    const cnt = Math.min(32, Math.max(4, Number(totalSeats || 20)));
+    return base.slice(0, cnt);
+  }
+  return base;
+}
+
 function fmtDate(raw?: string | null): string {
   if (!raw) return '—';
   const d = new Date(raw);
@@ -419,6 +437,97 @@ export const CustomerDashboardScreen: React.FC = () => {
     );
   };
 
+  const renderCarSeatLayout = (r: any) => {
+    const seats = getCarSeatList(r.carType, r.totalSeats);
+    const mySeats = new Set<string>(Array.isArray(r.assignedSeats) ? r.assignedSeats : []);
+    const takenSeats = new Set<string>(Array.from(mySeats));
+    if (Array.isArray(r.carStops)) {
+      r.carStops.forEach((st: any) => {
+        if (Array.isArray(st?.assignedSeats)) {
+          st.assignedSeats.forEach((s: string) => takenSeats.add(s));
+        }
+      });
+    }
+    const openCount = Math.max(0, seats.length - takenSeats.size);
+
+    const renderSeatTile = (sid: string) => {
+      const isMine = mySeats.has(sid);
+      const isTaken = takenSeats.has(sid);
+      return (
+        <View
+          key={sid}
+          style={[
+            styles.cabinSeat,
+            isMine ? styles.cabinSeatMine : isTaken ? styles.cabinSeatTaken : styles.cabinSeatOpen,
+          ]}
+        >
+          <Text
+            style={[
+              styles.cabinSeatCode,
+              isMine ? styles.cabinSeatTextMine : isTaken ? styles.cabinSeatTextTaken : styles.cabinSeatTextOpen,
+            ]}
+          >
+            {sid}
+          </Text>
+          <Text
+            style={[
+              styles.cabinSeatState,
+              isMine ? styles.cabinSeatTextMine : isTaken ? styles.cabinSeatTextTaken : styles.cabinSeatTextOpen,
+            ]}
+          >
+            {isMine ? 'Yours' : isTaken ? 'Taken' : 'Open'}
+          </Text>
+        </View>
+      );
+    };
+
+    const isBus = (r.carType || '') === 'Bus';
+    return (
+      <View style={styles.cabinBox}>
+        <View style={styles.cabinHeaderRow}>
+          <Text style={styles.tinyLbl}>AVAILABLE SEATS (READ-ONLY)</Text>
+          <Text style={styles.cabinFreeText}>{openCount}/{seats.length} Open</Text>
+        </View>
+        {isBus ? (
+          <>
+            <View style={[styles.cabinRow, { justifyContent: 'flex-end' }]}>
+              <View style={styles.cabinDriverPill}>
+                <Text style={styles.cabinDriverText}>Driver</Text>
+              </View>
+            </View>
+            {Array.from({ length: Math.ceil(seats.length / 4) }).map((_, rowIdx) => {
+              const rowSeats = seats.slice(rowIdx * 4, rowIdx * 4 + 4);
+              return (
+                <View key={rowIdx} style={styles.cabinRow}>
+                  {rowSeats.slice(0, 2).map(renderSeatTile)}
+                  <View style={styles.cabinAisle} />
+                  {rowSeats.slice(2, 4).map(renderSeatTile)}
+                </View>
+              );
+            })}
+          </>
+        ) : (
+          <>
+            <View style={styles.cabinRow}>
+              {renderSeatTile('1A')}
+              <View style={styles.cabinDriverPill}>
+                <Text style={styles.cabinDriverText}>Driver</Text>
+              </View>
+            </View>
+            <View style={styles.cabinRow}>
+              {['2A', '2B', '2C'].map(renderSeatTile)}
+            </View>
+            {seats.includes('3A') && (
+              <View style={styles.cabinRow}>
+                {['3A', '3B'].map(renderSeatTile)}
+              </View>
+            )}
+          </>
+        )}
+      </View>
+    );
+  };
+
   const renderUnifiedABRoute = (pickup: string, drop: string, labelSuffix?: string) => (
     <View style={styles.abCard}>
       <View style={styles.abRail}>
@@ -664,6 +773,7 @@ export const CustomerDashboardScreen: React.FC = () => {
                         </View>
                       </View>
                     ) : null}
+                    {renderCarSeatLayout(r)}
                   </View>
                 )}
 
@@ -881,25 +991,6 @@ export const CustomerDashboardScreen: React.FC = () => {
               ))}
             </ScrollView>
 
-            {/* Full-Width Seats Row (Fixes Device Overlap) */}
-            <View style={styles.field}>
-              <Text style={styles.label}>SEATS NEEDED</Text>
-              <View style={styles.seatsFullRow}>
-                {[1, 2, 3, 4].map((n) => {
-                  const sel = seatsRequested === n;
-                  return (
-                    <TouchableOpacity
-                      key={n}
-                      onPress={() => setSeatsRequested(n)}
-                      style={[styles.seatFullBtn, sel && styles.seatFullBtnActive]}
-                    >
-                      <Text style={[styles.seatFullText, sel && styles.seatFullTextActive]}>{n}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-
             {/* Full-Width Notes Row */}
             <View style={styles.field}>
               <Text style={styles.label}>NOTES (OPTIONAL)</Text>
@@ -1004,6 +1095,7 @@ export const CustomerDashboardScreen: React.FC = () => {
                               </View>
                             </View>
                           ) : null}
+                          {renderCarSeatLayout(r)}
                           <View style={styles.capBarBg}>
                             <View style={[styles.capBarFill, { width: `${pct}%` }]} />
                           </View>
@@ -1292,16 +1384,6 @@ export const CustomerDashboardScreen: React.FC = () => {
               </View>
             </View>
             <View style={styles.field}>
-              <Text style={styles.label}>SEATS NEEDED</Text>
-              <View style={styles.seatsFullRow}>
-                {[1, 2, 3, 4].map((n) => (
-                  <TouchableOpacity key={n} onPress={() => setSeatsRequested(n)} style={[styles.seatFullBtn, seatsRequested === n && styles.seatFullBtnActive]}>
-                    <Text style={[styles.seatFullText, seatsRequested === n && styles.seatFullTextActive]}>{n}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-            <View style={styles.field}>
               <Text style={styles.label}>NOTES (OPTIONAL)</Text>
               <TextInput value={notes} onChangeText={setNotes} placeholder="Gate / landmark" placeholderTextColor={Theme.colors.textMuted} style={styles.input} />
             </View>
@@ -1583,6 +1665,45 @@ const styles = StyleSheet.create({
   assignedDriver: { fontSize: 14.5, fontWeight: '800', color: Theme.colors.text },
   plateBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#F59E0B', alignSelf: 'flex-start' },
   plateText: { fontSize: 11, fontWeight: '900', color: '#78350F' },
+  cabinBox: {
+    backgroundColor: '#F5F3FF',
+    borderRadius: 14,
+    padding: 10,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: '#E9D5FF',
+  },
+  cabinHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  cabinFreeText: { fontSize: 11, fontWeight: '800', color: '#15803D' },
+  cabinRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
+  cabinAisle: { width: 12 },
+  cabinDriverPill: {
+    minWidth: 66,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderRadius: 11,
+    backgroundColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cabinDriverText: { fontSize: 11.5, fontWeight: '800', color: '#334155' },
+  cabinSeat: {
+    minWidth: 62,
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    borderRadius: 11,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cabinSeatOpen: { backgroundColor: '#ECFDF5', borderColor: '#BBF7D0' },
+  cabinSeatTaken: { backgroundColor: '#EDE9FE', borderColor: '#8B5CF6' },
+  cabinSeatMine: { backgroundColor: '#10B981', borderColor: '#059669' },
+  cabinSeatCode: { fontSize: 12, fontWeight: '800' },
+  cabinSeatState: { fontSize: 10, fontWeight: '700' },
+  cabinSeatTextOpen: { color: '#15803D' },
+  cabinSeatTextTaken: { color: '#5B21B6' },
+  cabinSeatTextMine: { color: '#052E16' },
   capBarBg: { height: 6, borderRadius: 3, backgroundColor: '#E2E8F0', overflow: 'hidden' },
   capBarFill: { height: '100%', borderRadius: 3, backgroundColor: Theme.colors.accent },
   actionGrid: { gap: 8 },

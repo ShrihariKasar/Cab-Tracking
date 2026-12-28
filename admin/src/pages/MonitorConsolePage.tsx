@@ -46,7 +46,6 @@ type NavKey =
   | 'map'
   | 'users'
   | 'drivers'
-  | 'verification'
   | 'vehicles'
   | 'explorer'
   | 'scheduled'
@@ -65,14 +64,14 @@ const NAV_ITEMS: Array<{ key: NavKey; label: string; icon: React.ComponentType<a
   { key: 'admins', label: 'Admins & Companies', icon: ShieldCheck },
   { key: 'map', label: 'Live Vehicle Tracking', icon: MapPin },
   { key: 'users', label: 'Users', icon: Users },
-  { key: 'drivers', label: 'Drivers', icon: Activity },
-  { key: 'verification', label: 'Driver Verification', icon: ShieldCheck },
+  { key: 'drivers', label: 'Drivers & Verification', icon: Activity },
   { key: 'vehicles', label: 'Vehicles', icon: Car },
   { key: 'explorer', label: 'Rides', icon: Navigation },
   { key: 'scheduled', label: 'Scheduled Rides', icon: CalendarClock },
   { key: 'routes', label: 'Fixed Routes', icon: MapPin },
-  { key: 'routesStops', label: 'Routes & Stops', icon: Navigation },
-  { key: 'bookings', label: 'Bookings', icon: Ticket },
+  // Hidden for now — uncomment to re-enable in sidebar
+  // { key: 'routesStops', label: 'Routes & Stops', icon: Navigation },
+  // { key: 'bookings', label: 'Bookings', icon: Ticket },
   { key: 'payments', label: 'Payments', icon: CreditCard },
   { key: 'earnings', label: 'Earnings', icon: Wallet },
   { key: 'reports', label: 'Reports', icon: BarChart3 },
@@ -117,8 +116,10 @@ export const MonitorConsolePage: React.FC = () => {
   }, [token, adminRole]);
   const isMaster = tokenRole === 'MASTER_ADMIN';
   const [activeNav, setActiveNav] = useState<NavKey>(() => {
-    const saved = localStorage.getItem('fp_admin_view') as NavKey;
-    if (saved) return saved;
+    const saved = localStorage.getItem('fp_admin_view');
+    if (saved === 'verification') return 'drivers';
+    if (saved === 'routesStops' || saved === 'bookings') return 'dashboard';
+    if (saved) return saved as NavKey;
     return localStorage.getItem('fp_admin_role') === 'MASTER_ADMIN' ? 'admins' : 'explorer';
   });
   const [masterScope, setMasterScope] = useState<string>('ALL');
@@ -230,13 +231,10 @@ export const MonitorConsolePage: React.FC = () => {
     mobileNumber: '',
     email: '',
     password: '',
+    confirmPassword: '',
     dateOfBirth: '',
     homeAddress: '',
     officeAddress: '',
-    carType: 'Sedan',
-    regNo: '',
-    model: '',
-    colour: '',
   });
   const [regErr, setRegErr] = useState('');
 
@@ -375,20 +373,62 @@ export const MonitorConsolePage: React.FC = () => {
     setSidebarOpen(false);
   };
 
+  const combinedRides = useMemo(() => {
+    const legacy = rides.map((r) => ({ ...r, _source: 'LEGACY' as const, rawStatus: r.status }));
+    const fromDispatch = dispatchRequests
+      .filter((dr) => ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'NOT_COMING'].includes((dr.status || '').toUpperCase()))
+      .map((dr) => {
+        const st = (dr.status || '').toUpperCase();
+        const normStatus =
+          st === 'ASSIGNED' || st === 'IN_PROGRESS'
+            ? 'RIDE_STARTED'
+            : st === 'COMPLETED'
+            ? 'RIDE_ENDED'
+            : 'CANCELLED';
+        return {
+          id: dr.id,
+          driverId: dr.driverId || '',
+          driverName: dr.driverName || (st === 'CANCELLED' || st === 'NOT_COMING' ? `Passenger: ${dr.customerName || 'User'}` : 'Unassigned'),
+          mobileNumber: dr.driverMobile || dr.customerMobile || '',
+          customerName: dr.customerName || '',
+          vehicleRegistration: dr.vehicleRegistration || '',
+          vehicleModel: dr.vehicleModel || '',
+          carType: dr.carType || 'Sedan',
+          totalSeats: dr.totalSeats || 4,
+          occupiedSeats: Array.isArray(dr.assignedSeats) ? dr.assignedSeats : [],
+          startTime: dr.scheduledAt || dr.createdAt,
+          endTime: st === 'COMPLETED' ? dr.updatedAt || dr.scheduledAt || dr.createdAt : null,
+          pickupAddress: dr.pickupAddress || '',
+          destinationAddress: dr.dropAddress || '',
+          homeAddress: '',
+          officeAddress: '',
+          status: normStatus,
+          rawStatus: st,
+          _source: 'DISPATCH' as const,
+        };
+      });
+    return [...legacy, ...fromDispatch].sort(
+      (a, b) => new Date(b.startTime || 0).getTime() - new Date(a.startTime || 0).getTime()
+    );
+  }, [rides, dispatchRequests]);
+
   const filteredRides = useMemo(() => {
     const terms = debouncedSearchQ.toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
-    return rides.filter((r) => {
+    return combinedRides.filter((r) => {
       if (stateFilter && r.status !== stateFilter) return false;
       if (vehicleFilter && r.vehicleRegistration !== vehicleFilter) return false;
+      if (startDate && r.startTime && String(r.startTime).slice(0, 10) < startDate) return false;
+      if (endDate && r.startTime && String(r.startTime).slice(0, 10) > endDate) return false;
       if (terms.length > 0) {
-        const hay = [r.driverName, r.mobileNumber, r.vehicleRegistration, r.vehicleModel, r.id, r.pickupAddress, r.destinationAddress, r.homeAddress, r.officeAddress]
+        const hay = [r.driverName, r.customerName, r.mobileNumber, r.vehicleRegistration, r.vehicleModel, r.id, r.pickupAddress, r.destinationAddress, r.homeAddress, r.officeAddress]
+          .filter(Boolean)
           .join(' ')
           .toLowerCase();
         if (!terms.some((t) => hay.includes(t))) return false;
       }
       return true;
     });
-  }, [rides, debouncedSearchQ, stateFilter, vehicleFilter]);
+  }, [combinedRides, debouncedSearchQ, stateFilter, vehicleFilter, startDate, endDate]);
 
   const toggleDriverStatus = async (id: string, nextStatus: 'ACTIVE' | 'SUSPENDED') => {
     await adminApi.patch(`/admin/drivers/${id}/status`, { accountStatus: nextStatus });
@@ -499,6 +539,12 @@ export const MonitorConsolePage: React.FC = () => {
       toast(m, 'error');
       return;
     }
+    if (regForm.password !== regForm.confirmPassword) {
+      const m = 'Password and Confirm Password do not match.';
+      setRegErr(m);
+      toast(m, 'error');
+      return;
+    }
     try {
       const payload: any = {
         fullName: regForm.fullName.trim(),
@@ -509,16 +555,18 @@ export const MonitorConsolePage: React.FC = () => {
       if (regForm.email.trim()) payload.email = regForm.email.trim();
       if (regForm.homeAddress.trim()) payload.homeAddress = regForm.homeAddress.trim();
       if (regForm.officeAddress.trim()) payload.officeAddress = regForm.officeAddress.trim();
-      if (regForm.regNo.trim() && regForm.model.trim() && regForm.colour.trim()) {
-        payload.vehicle = {
-          registrationNumber: regForm.regNo.trim(),
-          model: regForm.model.trim(),
-          colour: regForm.colour.trim(),
-          carType: regForm.carType,
-          totalSeats: regForm.carType === 'Bus' ? 20 : regForm.carType === 'SUV' || regForm.carType === '7 Seater' ? 6 : 4,
-        };
-      }
       await adminApi.post('/drivers', payload);
+      toast('Driver account created! You can assign a vehicle from the Vehicles section.');
+      setRegForm({
+        fullName: '',
+        mobileNumber: '',
+        email: '',
+        password: '',
+        confirmPassword: '',
+        dateOfBirth: '',
+        homeAddress: '',
+        officeAddress: '',
+      });
       setShowRegModal(false);
       loadAll();
     } catch (err: any) {
@@ -717,10 +765,41 @@ export const MonitorConsolePage: React.FC = () => {
                 </div>
               </div>
 
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                {([
+                  { key: '', label: `All (${combinedRides.length})` },
+                  { key: 'RIDE_STARTED', label: `Active (${combinedRides.filter((r) => r.status === 'RIDE_STARTED').length})` },
+                  { key: 'RIDE_ENDED', label: `Completed (${combinedRides.filter((r) => r.status === 'RIDE_ENDED').length})` },
+                  { key: 'CANCELLED', label: `Cancelled Rides (${combinedRides.filter((r) => r.status === 'CANCELLED').length})` },
+                ] as const).map((tab) => {
+                  const active = stateFilter === tab.key;
+                  const isCancel = tab.key === 'CANCELLED';
+                  return (
+                    <button
+                      key={tab.key || 'all'}
+                      type="button"
+                      onClick={() => setStateFilter(tab.key)}
+                      style={{
+                        padding: '7px 14px',
+                        borderRadius: 999,
+                        fontSize: 12.5,
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        border: '1px solid ' + (active ? (isCancel ? '#dc2626' : '#0f172a') : '#cbd5e1'),
+                        background: active ? (isCancel ? '#dc2626' : '#0f172a') : '#ffffff',
+                        color: active ? '#ffffff' : isCancel ? '#b91c1c' : '#334155',
+                      }}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
               <div style={s.searchPanel}>
-                <div style={{ flex: 2, minWidth: 'min(100%, 220px)' }}><label style={s.lbl}>Search</label><input style={s.inp} value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder="Driver, Mobile, Vehicle, Ride ID, Address" /></div>
-                <div style={{ flex: 1, minWidth: 'min(100%, 140px)' }}><label style={s.lbl}>State</label><select style={s.inp} value={stateFilter} onChange={(e) => setStateFilter(e.target.value)}><option value="">All</option><option value="RIDE_STARTED">Active</option><option value="RIDE_ENDED">Completed</option></select></div>
-                <div style={{ flex: 1, minWidth: 'min(100%, 140px)' }}><label style={s.lbl}>Vehicle</label><select style={s.inp} value={vehicleFilter} onChange={(e) => setVehicleFilter(e.target.value)}><option value="">All vehicles</option>{Array.from(new Set(rides.map((r) => r.vehicleRegistration).filter(Boolean))).map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
+                <div style={{ flex: 2, minWidth: 'min(100%, 220px)' }}><label style={s.lbl}>Search</label><input style={s.inp} value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder="Driver, Passenger, Mobile, Vehicle, Ride ID, Address" /></div>
+                <div style={{ flex: 1, minWidth: 'min(100%, 140px)' }}><label style={s.lbl}>State</label><select style={s.inp} value={stateFilter} onChange={(e) => setStateFilter(e.target.value)}><option value="">All</option><option value="RIDE_STARTED">Active</option><option value="RIDE_ENDED">Completed</option><option value="CANCELLED">Cancelled Rides</option></select></div>
+                <div style={{ flex: 1, minWidth: 'min(100%, 140px)' }}><label style={s.lbl}>Vehicle</label><select style={s.inp} value={vehicleFilter} onChange={(e) => setVehicleFilter(e.target.value)}><option value="">All vehicles</option>{Array.from(new Set(combinedRides.map((r) => r.vehicleRegistration).filter(Boolean))).map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
               </div>
 
               <div className="fp-desktop-table" style={s.tableWrap}>
@@ -842,8 +921,18 @@ export const MonitorConsolePage: React.FC = () => {
                           </td>
                           <td style={{ ...s.td, minWidth: 150, maxWidth: 230, lineHeight: 1.4 }}>{r.pickupAddress || 'Current GPS'}</td>
                           <td style={{ ...s.td, minWidth: 150, maxWidth: 230, lineHeight: 1.4 }}>{r.destinationAddress || '—'}</td>
-                          <td style={{ ...s.td, whiteSpace: 'nowrap' }}><span style={{ ...s.badge, background: r.status === 'RIDE_STARTED' ? '#dcfce7' : '#e0f2fe', color: r.status === 'RIDE_STARTED' ? '#15803d' : '#0369a1' }}>{r.status === 'RIDE_STARTED' ? 'Active' : 'Completed'}</span></td>
-                          <td style={{ ...s.td, whiteSpace: 'nowrap' }}><button type="button" style={s.btnLightSm} onClick={() => { setSelectedDriverId(r.driverId); switchNav('map'); }}>Live Map</button></td>
+                          <td style={{ ...s.td, whiteSpace: 'nowrap' }}>
+                            <span style={{ ...s.badge, background: r.status === 'RIDE_STARTED' ? '#dcfce7' : r.status === 'CANCELLED' ? '#fee2e2' : '#e0f2fe', color: r.status === 'RIDE_STARTED' ? '#15803d' : r.status === 'CANCELLED' ? '#b91c1c' : '#0369a1' }}>
+                              {r.status === 'RIDE_STARTED' ? 'Active' : r.status === 'CANCELLED' ? (r.rawStatus === 'NOT_COMING' ? 'Not Coming' : 'Cancelled') : 'Completed'}
+                            </span>
+                          </td>
+                          <td style={{ ...s.td, whiteSpace: 'nowrap' }}>
+                            {r.driverId ? (
+                              <button type="button" style={s.btnLightSm} onClick={() => { setSelectedDriverId(r.driverId); switchNav('map'); }}>Live Map</button>
+                            ) : (
+                              <span style={s.muted}>—</span>
+                            )}
+                          </td>
                         </tr>
                       );
                     })}
@@ -862,8 +951,8 @@ export const MonitorConsolePage: React.FC = () => {
                           <strong style={{ fontSize: 15 }}>{r.driverName}</strong>
                           <div style={s.muted}>{r.mobileNumber}</div>
                         </div>
-                        <span style={{ ...s.badge, background: r.status === 'RIDE_STARTED' ? '#dcfce7' : '#e0f2fe', color: r.status === 'RIDE_STARTED' ? '#15803d' : '#0369a1' }}>
-                          {r.status === 'RIDE_STARTED' ? 'Active' : 'Completed'}
+                        <span style={{ ...s.badge, background: r.status === 'RIDE_STARTED' ? '#dcfce7' : r.status === 'CANCELLED' ? '#fee2e2' : '#e0f2fe', color: r.status === 'RIDE_STARTED' ? '#15803d' : r.status === 'CANCELLED' ? '#b91c1c' : '#0369a1' }}>
+                          {r.status === 'RIDE_STARTED' ? 'Active' : r.status === 'CANCELLED' ? (r.rawStatus === 'NOT_COMING' ? 'Not Coming' : 'Cancelled') : 'Completed'}
                         </span>
                       </div>
 
@@ -1570,93 +1659,66 @@ export const MonitorConsolePage: React.FC = () => {
 
           {activeNav === 'drivers' && (
             <div className="fp-admin-page" style={s.page}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-                <input style={{ ...s.inp, maxWidth: 320, flex: 1 }} value={drvSearch} onChange={(e) => setDrvSearch(e.target.value)} placeholder="Search driver..." />
-                <button type="button" onClick={() => { setRegErr(''); setShowRegModal(true); }} style={{ ...s.btnGreen, padding: '8px 14px', fontSize: 13 }}>
-                  <Plus size={15} /> Add Driver
-                </button>
-              </div>
-              <div className="fp-desktop-table" style={s.tableWrap}>
-                <table style={s.table}>
-                  <thead><tr><th style={s.th}>Driver</th><th style={s.th}>Status</th><th style={s.th}>Vehicle</th><th style={s.th}>Action</th></tr></thead>
-                  <tbody>
-                    {drivers.filter((d) => !debouncedDrvSearch || (d.fullName + d.mobileNumber + (d.email || '')).toLowerCase().includes(debouncedDrvSearch.toLowerCase())).map((d) => {
-                      const susp = d.accountStatus === 'SUSPENDED';
-                      return (
-                        <tr key={d.id}>
-                          <td style={s.td}><strong>{d.fullName}</strong><div style={s.muted}>{d.mobileNumber}{d.email ? ` • ${d.email}` : ''} • DL: {d.licenseNumber || 'Not submitted'}</div></td>
-                          <td style={s.td}>{d.accountStatus}</td>
-                          <td style={s.td}>{d.vehicleRegistration || '—'}</td>
-                          <td style={s.td}>
-                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                              <button type="button" style={s.btnLightSm} onClick={() => toggleDriverStatus(d.id, susp ? 'ACTIVE' : 'SUSPENDED')}>{susp ? 'Activate' : 'Suspend'}</button>
-                              <button type="button" style={s.btnLightSm} onClick={() => { setPwDriver({ id: d.id, fullName: d.fullName }); setDrvNewPw(''); }}>Change Password</button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-
-
-              <div className="fp-mobile-cards">
-                {drivers.filter((d) => !drvSearch || (d.fullName + d.mobileNumber + (d.email || '')).toLowerCase().includes(drvSearch.toLowerCase())).map((d) => {
-                  const susp = d.accountStatus === 'SUSPENDED';
-                  return (
-                    <div key={d.id} style={s.panelBox}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 8 }}>
-                        <div>
-                          <strong style={{ fontSize: 15 }}>{d.fullName}</strong>
-                          <div style={s.muted}>{d.mobileNumber}{d.email ? ` • ${d.email}` : ''} • DL: {d.licenseNumber || 'Not submitted'}</div>
-                        </div>
-                        <span style={{ ...s.badge, background: susp ? '#fee2e2' : '#dcfce7', color: susp ? '#b91c1c' : '#15803d' }}>{d.accountStatus}</span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8, borderTop: '1px solid #f1f5f9', gap: 8, flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: 12 }}><strong>Vehicle:</strong> {d.vehicleRegistration || '—'}</span>
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <button type="button" style={s.btnLightSm} onClick={() => toggleDriverStatus(d.id, susp ? 'ACTIVE' : 'SUSPENDED')}>{susp ? 'Activate' : 'Suspend'}</button>
-                          <button type="button" style={s.btnLightSm} onClick={() => { setPwDriver({ id: d.id, fullName: d.fullName }); setDrvNewPw(''); }}>Change Password</button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {activeNav === 'verification' && (
-            <div className="fp-admin-page" style={s.page}>
               <div className="fp-kpi-grid" style={s.kpiGrid}>
                 <div style={s.kpiCard}><div style={s.lbl}>Total Drivers</div><div style={{ fontSize: 22, fontWeight: 800 }}>{drivers.length}</div></div>
                 <div style={s.kpiCard}><div style={s.lbl}>KYC Verified</div><div style={{ fontSize: 22, fontWeight: 800, color: '#16a34a' }}>{drivers.filter((d) => d.kycStatus === 'VERIFIED').length}</div></div>
                 <div style={s.kpiCard}><div style={s.lbl}>Pending Review</div><div style={{ fontSize: 22, fontWeight: 800, color: '#d97706' }}>{drivers.filter((d) => (d.kycStatus || 'PENDING') === 'PENDING').length}</div></div>
                 <div style={s.kpiCard}><div style={s.lbl}>Rejected</div><div style={{ fontSize: 22, fontWeight: 800, color: '#dc2626' }}>{drivers.filter((d) => d.kycStatus === 'REJECTED').length}</div></div>
               </div>
-              <input style={{ ...s.inp, maxWidth: 320 }} value={drvSearch} onChange={(e) => setDrvSearch(e.target.value)} placeholder="Search driver for KYC..." />
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <input style={{ ...s.inp, maxWidth: 340, flex: 1 }} value={drvSearch} onChange={(e) => setDrvSearch(e.target.value)} placeholder="Search driver by name, mobile, email, or DL..." />
+                {!isMaster && (
+                  <button type="button" onClick={() => { setRegErr(''); setShowRegModal(true); }} style={{ ...s.btnGreen, padding: '8px 14px', fontSize: 13 }}>
+                    <Plus size={15} /> Add Driver
+                  </button>
+                )}
+              </div>
               <div className="fp-desktop-table" style={s.tableWrap}>
                 <table style={s.table}>
-                  <thead><tr><th style={s.th}>Driver</th><th style={s.th}>KYC Documents</th><th style={s.th}>Document Photo</th><th style={s.th}>KYC Status</th><th style={s.th}>Action</th></tr></thead>
+                  <thead>
+                    <tr>
+                      <th style={s.th}>Driver</th>
+                      <th style={s.th}>Vehicle &amp; Status</th>
+                      <th style={s.th}>KYC Documents</th>
+                      <th style={s.th}>KYC Status</th>
+                      <th style={s.th}>Actions</th>
+                    </tr>
+                  </thead>
                   <tbody>
-                    {drivers.filter((d) => !drvSearch || (d.fullName + d.mobileNumber).toLowerCase().includes(drvSearch.toLowerCase())).map((d) => {
+                    {drivers.filter((d) => !debouncedDrvSearch || (d.fullName + d.mobileNumber + (d.email || '') + (d.licenseNumber || '')).toLowerCase().includes(debouncedDrvSearch.toLowerCase())).map((d) => {
+                      const susp = d.accountStatus === 'SUSPENDED';
                       const kst = d.kycStatus || 'PENDING';
                       return (
                         <tr key={d.id}>
-                          <td style={s.td}><strong>{d.fullName}</strong><div style={s.muted}>{d.mobileNumber}</div></td>
+                          <td style={s.td}>
+                            <strong>{d.fullName}</strong>
+                            <div style={s.muted}>{d.mobileNumber}{d.email ? ` • ${d.email}` : ''}</div>
+                          </td>
+                          <td style={s.td}>
+                            <div style={{ fontWeight: 700, fontSize: 12.5 }}>{d.vehicleRegistration || '—'}</div>
+                            <span style={{ ...s.badge, marginTop: 4, display: 'inline-block', background: susp ? '#fee2e2' : '#dcfce7', color: susp ? '#b91c1c' : '#15803d' }}>{d.accountStatus}</span>
+                          </td>
                           <td style={s.td}>
                             <div style={{ fontSize: 12 }}><strong>DL:</strong> {d.licenseNumber || 'Not submitted'} • <strong>RC:</strong> {d.rcNumber || '—'}</div>
                             <div style={s.muted}><strong>Aadhaar:</strong> {d.aadharNumber || '—'} • <strong>PAN:</strong> {d.panNumber || '—'}</div>
                             {d.kycNotes && <div style={{ fontSize: 11, color: '#b91c1c' }}>Note: {d.kycNotes}</div>}
+                            {d.kycDocUrl && (
+                              <button type="button" style={{ ...s.btnLightSm, marginTop: 4 }} onClick={() => setKycPreview({ name: d.fullName, url: d.kycDocUrl })}>View Doc</button>
+                            )}
                           </td>
-                          <td style={s.td}>{d.kycDocUrl ? <button type="button" style={s.btnLightSm} onClick={() => setKycPreview({ name: d.fullName, url: d.kycDocUrl })}>View Doc</button> : <span style={s.muted}>No file</span>}</td>
-                          <td style={s.td}><span style={{ ...s.badge, background: kst === 'VERIFIED' ? '#dcfce7' : kst === 'REJECTED' ? '#fee2e2' : '#fef3c7', color: kst === 'VERIFIED' ? '#15803d' : kst === 'REJECTED' ? '#b91c1c' : '#92400e' }}>{kst}</span></td>
                           <td style={s.td}>
-                            <div style={{ display: 'flex', gap: 6 }}>
-                              <button type="button" style={{ ...s.btnLightSm, background: '#16a34a', color: '#fff', border: 'none' }} onClick={() => setVerifyDriverId(d.id)}>Verify</button>
-                              <button type="button" style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }} onClick={() => setKycRejectModal({ id: d.id, name: d.fullName, note: '' })}>Reject</button>
+                            <span style={{ ...s.badge, background: kst === 'VERIFIED' ? '#dcfce7' : kst === 'REJECTED' ? '#fee2e2' : '#fef3c7', color: kst === 'VERIFIED' ? '#15803d' : kst === 'REJECTED' ? '#b91c1c' : '#92400e' }}>{kst}</span>
+                          </td>
+                          <td style={s.td}>
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                              {!isMaster && (
+                                <>
+                                  <button type="button" style={{ ...s.btnLightSm, background: '#16a34a', color: '#fff', border: 'none' }} onClick={() => setVerifyDriverId(d.id)}>Verify</button>
+                                  <button type="button" style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }} onClick={() => setKycRejectModal({ id: d.id, name: d.fullName, note: '' })}>Reject</button>
+                                  <button type="button" style={s.btnLightSm} onClick={() => toggleDriverStatus(d.id, susp ? 'ACTIVE' : 'SUSPENDED')}>{susp ? 'Activate' : 'Suspend'}</button>
+                                  <button type="button" style={s.btnLightSm} onClick={() => { setPwDriver({ id: d.id, fullName: d.fullName }); setDrvNewPw(''); }}>Change Password</button>
+                                </>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1665,23 +1727,39 @@ export const MonitorConsolePage: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+
               <div className="fp-mobile-cards">
-                {drivers.filter((d) => !drvSearch || (d.fullName + d.mobileNumber).toLowerCase().includes(drvSearch.toLowerCase())).map((d) => {
+                {drivers.filter((d) => !drvSearch || (d.fullName + d.mobileNumber + (d.email || '') + (d.licenseNumber || '')).toLowerCase().includes(drvSearch.toLowerCase())).map((d) => {
+                  const susp = d.accountStatus === 'SUSPENDED';
                   const kst = d.kycStatus || 'PENDING';
                   return (
                     <div key={d.id} style={s.panelBox}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 6 }}>
-                        <div><strong style={{ fontSize: 15 }}>{d.fullName}</strong><div style={s.muted}>{d.mobileNumber}</div></div>
-                        <span style={{ ...s.badge, background: kst === 'VERIFIED' ? '#dcfce7' : kst === 'REJECTED' ? '#fee2e2' : '#fef3c7', color: kst === 'VERIFIED' ? '#15803d' : kst === 'REJECTED' ? '#b91c1c' : '#92400e' }}>{kst}</span>
+                        <div>
+                          <strong style={{ fontSize: 15 }}>{d.fullName}</strong>
+                          <div style={s.muted}>{d.mobileNumber}{d.email ? ` • ${d.email}` : ''}</div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          <span style={{ ...s.badge, background: susp ? '#fee2e2' : '#dcfce7', color: susp ? '#b91c1c' : '#15803d' }}>{d.accountStatus}</span>
+                          <span style={{ ...s.badge, background: kst === 'VERIFIED' ? '#dcfce7' : kst === 'REJECTED' ? '#fee2e2' : '#fef3c7', color: kst === 'VERIFIED' ? '#15803d' : kst === 'REJECTED' ? '#b91c1c' : '#92400e' }}>{kst}</span>
+                        </div>
                       </div>
                       <div style={{ fontSize: 12, marginBottom: 6 }}>
+                        <div><strong>Vehicle:</strong> {d.vehicleRegistration || '—'}</div>
                         <div><strong>DL:</strong> {d.licenseNumber || 'Not submitted'} • <strong>RC:</strong> {d.rcNumber || '—'}</div>
                         <div style={s.muted}><strong>Aadhaar:</strong> {d.aadharNumber || '—'} • <strong>PAN:</strong> {d.panNumber || '—'}</div>
+                        {d.kycNotes && <div style={{ fontSize: 11, color: '#b91c1c' }}>Note: {d.kycNotes}</div>}
                       </div>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 8, borderTop: '1px solid #f1f5f9' }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingTop: 8, borderTop: '1px solid #f1f5f9' }}>
                         {d.kycDocUrl && <button type="button" style={s.btnLightSm} onClick={() => setKycPreview({ name: d.fullName, url: d.kycDocUrl })}>View Doc</button>}
-                        <button type="button" style={{ ...s.btnLightSm, background: '#16a34a', color: '#fff', border: 'none' }} onClick={() => setVerifyDriverId(d.id)}>Verify</button>
-                        <button type="button" style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }} onClick={() => setKycRejectModal({ id: d.id, name: d.fullName, note: '' })}>Reject</button>
+                        {!isMaster && (
+                          <>
+                            <button type="button" style={{ ...s.btnLightSm, background: '#16a34a', color: '#fff', border: 'none' }} onClick={() => setVerifyDriverId(d.id)}>Verify</button>
+                            <button type="button" style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }} onClick={() => setKycRejectModal({ id: d.id, name: d.fullName, note: '' })}>Reject</button>
+                            <button type="button" style={s.btnLightSm} onClick={() => toggleDriverStatus(d.id, susp ? 'ACTIVE' : 'SUSPENDED')}>{susp ? 'Activate' : 'Suspend'}</button>
+                            <button type="button" style={s.btnLightSm} onClick={() => { setPwDriver({ id: d.id, fullName: d.fullName }); setDrvNewPw(''); }}>Change Password</button>
+                          </>
+                        )}
                       </div>
                     </div>
                   );
@@ -2943,13 +3021,13 @@ export const MonitorConsolePage: React.FC = () => {
               <div><label style={s.lbl}>Mobile Number</label><input style={s.inp} placeholder="Mobile (+91...)" value={regForm.mobileNumber} onChange={(e) => setRegForm({ ...regForm, mobileNumber: e.target.value })} /></div>
               <div><label style={s.lbl}>Email (Optional)</label><input style={s.inp} type="email" placeholder="driver@example.com" value={regForm.email} onChange={(e) => setRegForm({ ...regForm, email: e.target.value })} /></div>
               <div><label style={s.lbl}>Password (min 6 chars)</label><input style={s.inp} type="password" placeholder="Password (6+ chars)" value={regForm.password} onChange={(e) => setRegForm({ ...regForm, password: e.target.value })} /></div>
+              <div><label style={s.lbl}>Confirm Password</label><input style={s.inp} type="password" placeholder="Re-enter password" value={regForm.confirmPassword} onChange={(e) => setRegForm({ ...regForm, confirmPassword: e.target.value })} /></div>
               <div><label style={s.lbl}>Date of Birth (18+)</label><DateInputDMY style={s.inp} value={regForm.dateOfBirth} onChange={(v) => setRegForm({ ...regForm, dateOfBirth: v })} /></div>
               <div><label style={s.lbl}>Home Address</label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="Home Address" value={regForm.homeAddress} onChange={(v) => setRegForm({ ...regForm, homeAddress: v })} /></div>
               <div><label style={s.lbl}>Office Address</label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="Office Address" value={regForm.officeAddress} onChange={(v) => setRegForm({ ...regForm, officeAddress: v })} /></div>
-              <div><label style={s.lbl}>Car Type</label><select style={s.inp} value={regForm.carType} onChange={(e) => setRegForm({ ...regForm, carType: e.target.value })}><option value="Sedan">Sedan (4 Seats)</option><option value="SUV">SUV (6 Seats)</option><option value="Hatchback">Hatchback (4 Seats)</option><option value="7 Seater">7 Seater (6 Seats)</option><option value="Bus">Bus (20 Seats)</option></select></div>
-              <div><label style={s.lbl}>Vehicle Registration</label><input style={s.inp} placeholder="MH-12-AB-1234" value={regForm.regNo} onChange={(e) => setRegForm({ ...regForm, regNo: e.target.value })} /></div>
-              <div><label style={s.lbl}>Vehicle Model</label><input style={s.inp} placeholder="Swift Dzire" value={regForm.model} onChange={(e) => setRegForm({ ...regForm, model: e.target.value })} /></div>
-              <div><label style={s.lbl}>Vehicle Colour</label><input style={s.inp} placeholder="White" value={regForm.colour} onChange={(e) => setRegForm({ ...regForm, colour: e.target.value })} /></div>
+            </div>
+            <div style={{ fontSize: 12, color: '#64748b', marginTop: 10 }}>
+              Vehicles are added and assigned separately in the <strong>Vehicles</strong> tab.
             </div>
             {regErr ? <div style={{ color: '#dc2626', fontSize: 12, marginTop: 8 }}>{regErr}</div> : null}
             <button type="submit" style={{ ...s.btnDark, marginTop: 14, width: '100%' }}>Create Driver Account</button>
