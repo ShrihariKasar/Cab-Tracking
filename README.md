@@ -62,11 +62,10 @@ python manage.py seed_data
 python -m uvicorn fleetpulse.asgi:application --host 0.0.0.0 --port 4000
 ```
 
-### Seeded Test Accounts (Full List in `FleetPulse_Login_Details.pdf`)
-- **Admin:** `+15550000001` / `Admin@1234`
+### Default Admin Accounts (Clean Database)
+- **Admin (Full Access):** `+15550000001` / `Admin@1234`
 - **Master Admin (Read-Only):** `+15550000000` / `Master@1234`
-- **Drivers (14 Pune accounts):** `+15550000002` (and 13 more) / `Fleet@1234`
-- **Users (35 Pune accounts):** `+15550000003` (and 34 more) / `Fleet@1234`
+- All drivers, vehicles, routes, and employee accounts are created and managed directly by the Admin from `/monitor`.
 
 ### 3. Open Local Portals
 - **Admin Console:** `http://localhost:4000/monitor`

@@ -25,8 +25,8 @@ export const DriverPortalPage: React.FC = () => {
       return null;
     }
   });
-  const [mobile, setMobile] = useState('+15550000002');
-  const [password, setPassword] = useState('Fleet@1234');
+  const [mobile, setMobile] = useState('');
+  const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [authErr, setAuthErr] = useState('');
 

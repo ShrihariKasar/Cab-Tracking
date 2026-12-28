@@ -4,7 +4,7 @@
 << /Type /Catalog /Pages 2 0 R >>
 endobj
 2 0 obj
-<< /Type /Pages /Kids [7 0 R 9 0 R 11 0 R] /Count 3 >>
+<< /Type /Pages /Kids [6 0 R] /Count 1 >>
 endobj
 3 0 obj
 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
@@ -16,500 +16,54 @@ endobj
 << /Type /Font /Subtype /Type1 /BaseFont /Courier >>
 endobj
 6 0 obj
-<< /Length 11970 >>
-stream
-q 0.059 0.090 0.165 rg 32.00 501.00 778.00 62.00 re f Q
-q 0.063 0.725 0.506 rg 46.00 517.00 30.00 30.00 re f Q
-BT /F2 12.0 Tf 0.020 0.180 0.090 rg 53.00 528.00 Td (FP) Tj ET
-BT /F2 16.0 Tf 1.000 1.000 1.000 rg 86.00 537.00 Td (FleetPulse - Login Credentials Directory) Tj ET
-BT /F1 8.5 Tf 0.800 0.850 0.910 rg 86.00 519.00 Td (Production: https://fleetpulse-backend-w864.onrender.com \(/monitor, /user, /driver\)   |   Local: http://localhost:4000) Tj ET
-q 0.063 0.725 0.506 rg 32.00 467.00 4.00 16.00 re f Q
-BT /F2 11.5 Tf 0.059 0.090 0.165 rg 42.00 471.00 Td (1. Admin & Master Admin Accounts) Tj ET
-BT /F1 8.5 Tf 0.390 0.450 0.550 rg 258.80 471.50 Td (Portal: /monitor) Tj ET
-q 0.945 0.961 0.976 rg 0.850 0.880 0.920 RG 0.60 w 32.00 441.00 778.00 20.00 re B Q
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 38.00 447.50 Td (Role) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 143.00 447.50 Td (Name) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 298.00 447.50 Td (Mobile / Login ID) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 423.00 447.50 Td (Password) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 528.00 447.50 Td (Access Level) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 422.00 778.00 19.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 427.50 Td (ADMIN) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 143.00 427.50 Td (Fleet Operations Admin) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 298.00 427.50 Td (+15550000001) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 423.00 427.50 Td (Admin@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 528.00 427.50 Td (Full Fleet Operations \(Assign cars, edit users/routes, change passw..) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 403.00 778.00 19.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 408.50 Td (MASTER_ADMIN) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 143.00 408.50 Td (Master Admin) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 298.00 408.50 Td (+15550000000) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 423.00 408.50 Td (Master@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 528.00 408.50 Td (Read-Only Overview across all Admins & Companies) Tj ET
-q 0.063 0.725 0.506 rg 32.00 371.00 4.00 16.00 re f Q
-BT /F2 11.5 Tf 0.059 0.090 0.165 rg 42.00 375.00 Td (2. Driver Accounts \(14\)) Tj ET
-BT /F1 8.5 Tf 0.390 0.450 0.550 rg 201.20 375.50 Td (Portal: /driver & Mobile App \(Driver\)  |  Common Password: Fleet@1234) Tj ET
-q 0.945 0.961 0.976 rg 0.850 0.880 0.920 RG 0.60 w 32.00 345.00 778.00 20.00 re B Q
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 38.00 351.50 Td (#) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 64.00 351.50 Td (Driver Name) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 176.00 351.50 Td (Mobile / Login ID) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 284.00 351.50 Td (Password) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 360.00 351.50 Td (Vehicle Plate) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 456.00 351.50 Td (Vehicle & Seats) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 596.00 351.50 Td (Route \(Home -> Office\)) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 327.50 778.00 17.50 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 333.00 Td (1) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 333.00 Td (Rajesh Kumar) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 176.00 333.00 Td (+15550000002) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 284.00 333.00 Td (Fleet@1234) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 360.00 333.00 Td (KA-01-AB-1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 456.00 333.00 Td (SUV \(6s\) - Toyota Innova Crysta) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 596.00 333.00 Td (Kothrud Depot, Pune -> Hinjewadi Phase 2, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 310.00 778.00 17.50 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 315.50 Td (2) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 315.50 Td (Vikram Deshmukh) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 176.00 315.50 Td (+918605662671) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 284.00 315.50 Td (Fleet@1234) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 360.00 315.50 Td (MH-12-DR-1002) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 456.00 315.50 Td (Sedan \(4s\) - Maruti Dzire) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 596.00 315.50 Td (Katraj Chowk, Pune -> Kharadi EON IT Park, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 292.50 778.00 17.50 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 298.00 Td (3) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 298.00 Td (Suresh Kulkarni) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 176.00 298.00 Td (+918605662672) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 284.00 298.00 Td (Fleet@1234) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 360.00 298.00 Td (MH-12-DR-1003) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 456.00 298.00 Td (Sedan \(4s\) - Honda Amaze) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 596.00 298.00 Td (Pimpri Chowk, Pune -> Magarpatta City, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 275.00 778.00 17.50 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 280.50 Td (4) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 280.50 Td (Amol Jadhav) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 176.00 280.50 Td (1234567890) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 284.00 280.50 Td (Fleet@1234) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 360.00 280.50 Td (MH-12-1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 456.00 280.50 Td (Hatchback \(4s\) - Tata Tiago) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 596.00 280.50 Td (Sinhagad Road, Pune -> Baner Balewadi High Street,..) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 257.50 778.00 17.50 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 263.00 Td (5) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 263.00 Td (Nitin Sawant) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 176.00 263.00 Td (+919822100101) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 284.00 263.00 Td (Fleet@1234) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 360.00 263.00 Td (MH-12-PQ-4101) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 456.00 263.00 Td (Sedan \(4s\) - Maruti Dzire) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 596.00 263.00 Td (Undri Chowk, Pune -> Viman Nagar Phoenix, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 240.00 778.00 17.50 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 245.50 Td (6) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 245.50 Td (Mahesh Pawar) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 176.00 245.50 Td (+919822100102) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 284.00 245.50 Td (Fleet@1234) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 360.00 245.50 Td (MH-12-PQ-4102) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 456.00 245.50 Td (SUV \(6s\) - Toyota Innova Crysta) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 596.00 245.50 Td (Karve Nagar, Pune -> Hinjewadi Phase 1, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 222.50 778.00 17.50 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 228.00 Td (7) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 228.00 Td (Ganesh Bhosale) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 176.00 228.00 Td (+919822100103) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 284.00 228.00 Td (Fleet@1234) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 360.00 228.00 Td (MH-12-PQ-4103) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 456.00 228.00 Td (Hatchback \(4s\) - Tata Tiago) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 596.00 228.00 Td (Hadapsar Gadital, Pune -> Kharadi EON IT Park, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 205.00 778.00 17.50 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 210.50 Td (8) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 210.50 Td (Prakash Shinde) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 176.00 210.50 Td (+919822100104) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 284.00 210.50 Td (Fleet@1234) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 360.00 210.50 Td (MH-14-AB-5204) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 456.00 210.50 Td (7 Seater \(6s\) - Kia Carens) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 596.00 210.50 Td (Aundh Parihar Chowk, Pune -> Magarpatta City, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 187.50 778.00 17.50 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 193.00 Td (9) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 193.00 Td (Santosh More) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 176.00 193.00 Td (+919822100105) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 284.00 193.00 Td (Fleet@1234) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 360.00 193.00 Td (MH-14-AB-5205) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 456.00 193.00 Td (Bus \(20s\) - Force Traveller Bus) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 596.00 193.00 Td (Nigdi Pradhikaran, Pune -> Hinjewadi Phase 2, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 170.00 778.00 17.50 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 175.50 Td (10) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 175.50 Td (Deepak Chavan) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 176.00 175.50 Td (+919822100106) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 284.00 175.50 Td (Fleet@1234) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 360.00 175.50 Td (MH-12-PQ-4106) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 456.00 175.50 Td (Sedan \(4s\) - Honda City) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 596.00 175.50 Td (Kondhwa Khurd, Pune -> Camp MG Road, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 152.50 778.00 17.50 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 158.00 Td (11) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 158.00 Td (Sachin Salunkhe) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 176.00 158.00 Td (+919822100107) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 284.00 158.00 Td (Fleet@1234) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 360.00 158.00 Td (MH-12-PQ-4107) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 456.00 158.00 Td (SUV \(6s\) - Mahindra XUV700) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 596.00 158.00 Td (Pashan Sus Road, Pune -> Baner Balewadi High Stree..) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 135.00 778.00 17.50 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 140.50 Td (12) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 140.50 Td (Ramesh Mane) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 176.00 140.50 Td (+919822100108) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 284.00 140.50 Td (Fleet@1234) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 360.00 140.50 Td (MH-12-PQ-4108) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 456.00 140.50 Td (Hatchback \(4s\) - Hyundai i20) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 596.00 140.50 Td (Kalyani Nagar, Pune -> Viman Nagar Phoenix, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 117.50 778.00 17.50 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 123.00 Td (13) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 123.00 Td (Ajay Thorat) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 176.00 123.00 Td (+919822100109) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 284.00 123.00 Td (Fleet@1234) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 360.00 123.00 Td (MH-14-AB-5209) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 456.00 123.00 Td (7 Seater \(6s\) - Maruti Ertiga) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 596.00 123.00 Td (Bhosari MIDC, Pune -> Shivajinagar, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 100.00 778.00 17.50 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 105.50 Td (14) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 105.50 Td (Kiran Gokhale) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 176.00 105.50 Td (+919822100110) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 284.00 105.50 Td (Fleet@1234) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 360.00 105.50 Td (MH-12-PQ-4110) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 456.00 105.50 Td (Sedan \(4s\) - Tata Tigor EV) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 596.00 105.50 Td (Bibwewadi, Pune -> Kharadi EON IT Park, Pune) Tj ET
-BT /F1 7.8 Tf 0.45 0.50 0.58 rg 32.00 16.00 Td (FleetPulse Credentials  |  Page 1 of 3  |  Keep Confidential) Tj ET
-endstream
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 7 0 R >>
 endobj
 7 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 6 0 R >>
-endobj
-8 0 obj
-<< /Length 17105 >>
+<< /Length 2490 >>
 stream
-q 0.059 0.090 0.165 rg 32.00 539.00 778.00 24.00 re f Q
-BT /F2 10.0 Tf 1.000 1.000 1.000 rg 42.00 547.00 Td (FleetPulse - Login Credentials Directory \(Continued\)) Tj ET
-q 0.063 0.725 0.506 rg 32.00 507.00 4.00 16.00 re f Q
-BT /F2 11.5 Tf 0.059 0.090 0.165 rg 42.00 511.00 Td (3. User / Employee Accounts \(35\)) Tj ET
-BT /F1 8.5 Tf 0.390 0.450 0.550 rg 258.80 511.50 Td (Portal: /user & Mobile App \(User\)  |  Common Password: Fleet@1234) Tj ET
-q 0.945 0.961 0.976 rg 0.850 0.880 0.920 RG 0.60 w 32.00 481.00 778.00 20.00 re B Q
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 38.00 487.50 Td (#) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 64.00 487.50 Td (User Name) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 182.00 487.50 Td (Mobile / Login ID) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 290.00 487.50 Td (Password) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 366.00 487.50 Td (Gender) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 420.00 487.50 Td (Timing) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 490.00 487.50 Td (Assigned Route \(Pickup -> Drop\)) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 464.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 469.50 Td (1) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 469.50 Td (Aarav Sharma) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 469.50 Td (+15550000003) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 469.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 469.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 469.50 Td (08:30-18:00) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 469.50 Td (Vanaz Corner, Kothrud, Pune -> Hinjewadi Phase 2, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 447.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 452.50 Td (2) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 452.50 Td (Pranav Patil) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 452.50 Td (+155500000011) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 452.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 452.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 452.50 Td (08:30-18:00) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 452.50 Td (Chandni Chowk, Bavdhan, Pune -> Hinjewadi Phase 2, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 430.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 435.50 Td (3) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 435.50 Td (Sneha Joshi) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 435.50 Td (+15550000004) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 435.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 435.50 Td (Female) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 435.50 Td (08:45-19:30) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 435.50 Td (Wakad Bridge, Pune -> Hinjewadi Phase 2, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 413.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 418.50 Td (4) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 418.50 Td (Ranjit Shinde) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 418.50 Td (84599919404) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 418.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 418.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 418.50 Td (09:00-18:30) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 418.50 Td (Katraj Chowk, Pune -> Kharadi EON IT Park, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 396.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 401.50 Td (5) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 401.50 Td (Pooja Kulkarni) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 401.50 Td (9881440947) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 401.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 401.50 Td (Female) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 401.50 Td (09:00-20:00) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 401.50 Td (Swargate Bus Stand, Pune -> Kharadi EON IT Park, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 379.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 384.50 Td (6) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 384.50 Td (Rohan Kulkarni) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 384.50 Td (+919823000001) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 384.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 384.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 384.50 Td (08:30-18:00) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 384.50 Td (Vanaz Corner, Kothrud, Pune -> Hinjewadi Phase 2, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 362.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 367.50 Td (7) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 367.50 Td (Ananya Deshpande) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 367.50 Td (+919823000002) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 367.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 367.50 Td (Female) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 367.50 Td (08:30-18:30) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 367.50 Td (Chandni Chowk, Bavdhan, Pune -> Hinjewadi Phase 2, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 345.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 350.50 Td (8) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 350.50 Td (Siddharth Gokhale) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 350.50 Td (+919823000003) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 350.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 350.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 350.50 Td (08:45-19:30) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 350.50 Td (Wakad Bridge, Pune -> Hinjewadi Phase 2, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 328.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 333.50 Td (9) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 333.50 Td (Meera Patwardhan) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 333.50 Td (+919823000004) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 333.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 333.50 Td (Female) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 333.50 Td (08:50-18:00) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 333.50 Td (Hinjewadi Phase 1 Chowk, Pune -> Hinjewadi Phase 2, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 311.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 316.50 Td (10) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 316.50 Td (Aditya Chitale) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 316.50 Td (+919823000005) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 316.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 316.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 316.50 Td (08:30-20:00) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 316.50 Td (Vanaz Corner, Kothrud, Pune -> Hinjewadi Phase 2, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 294.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 299.50 Td (11) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 299.50 Td (Neha Kulkarni) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 299.50 Td (+919823000006) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 299.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 299.50 Td (Female) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 299.50 Td (08:35-18:00) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 299.50 Td (Chandni Chowk, Bavdhan, Pune -> Hinjewadi Phase 2, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 277.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 282.50 Td (12) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 282.50 Td (Omkar Phadke) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 282.50 Td (+919823000007) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 282.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 282.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 282.50 Td (09:00-18:30) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 282.50 Td (Katraj Chowk, Pune -> Kharadi EON IT Park, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 260.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 265.50 Td (13) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 265.50 Td (Priya Sathe) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 265.50 Td (+919823000008) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 265.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 265.50 Td (Female) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 265.50 Td (09:05-19:45) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 265.50 Td (Swargate Bus Stand, Pune -> Kharadi EON IT Park, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 243.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 248.50 Td (14) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 248.50 Td (Kunal Bhave) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 248.50 Td (+919823000009) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 248.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 248.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 248.50 Td (09:15-18:30) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 248.50 Td (Hadapsar Gadital, Pune -> Kharadi EON IT Park, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 226.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 231.50 Td (15) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 231.50 Td (Tanvi Apte) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 231.50 Td (+919823000010) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 231.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 231.50 Td (Female) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 231.50 Td (09:20-20:15) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 231.50 Td (Magarpatta City Main Gate, Pune -> Kharadi EON IT Park, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 209.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 214.50 Td (16) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 214.50 Td (Harshad Marathe) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 214.50 Td (+919823000011) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 214.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 214.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 214.50 Td (09:00-18:30) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 214.50 Td (Katraj Chowk, Pune -> Kharadi EON IT Park, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 192.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 197.50 Td (17) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 197.50 Td (Divya Karandikar) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 197.50 Td (+919823000012) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 197.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 197.50 Td (Female) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 197.50 Td (09:15-18:30) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 197.50 Td (Hadapsar Gadital, Pune -> Kharadi EON IT Park, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 175.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 180.50 Td (18) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 180.50 Td (Tejaswini Oak) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 180.50 Td (+919823000013) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 180.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 180.50 Td (Female) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 180.50 Td (08:45-18:15) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 180.50 Td (Pimpri Chowk, Pune -> Magarpatta City, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 158.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 163.50 Td (19) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 163.50 Td (Nikhil Ranade) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 163.50 Td (+919823000014) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 163.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 163.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 163.50 Td (08:55-19:30) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 163.50 Td (Nashik Phata, Kasarwadi, Pune -> Magarpatta City, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 141.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 146.50 Td (20) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 146.50 Td (Shruti Bapat) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 146.50 Td (+919823000015) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 146.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 146.50 Td (Female) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 146.50 Td (09:05-18:15) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 146.50 Td (Vishrantwadi Chowk, Pune -> Magarpatta City, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 124.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 129.50 Td (21) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 129.50 Td (Varun Kelkar) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 129.50 Td (+919823000016) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 129.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 129.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 129.50 Td (09:15-20:00) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 129.50 Td (Kalyani Nagar, Pune -> Magarpatta City, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 107.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 112.50 Td (22) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 112.50 Td (Aditi Lele) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 112.50 Td (+919823000017) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 112.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 112.50 Td (Female) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 112.50 Td (08:45-18:15) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 112.50 Td (Pimpri Chowk, Pune -> Magarpatta City, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 90.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 95.50 Td (23) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 95.50 Td (Prathamesh Limaye) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 95.50 Td (+919823000018) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 95.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 95.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 95.50 Td (09:05-18:15) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 95.50 Td (Vishrantwadi Chowk, Pune -> Magarpatta City, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 73.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 78.50 Td (24) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 78.50 Td (Gauri Godbole) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 78.50 Td (+919823000019) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 78.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 78.50 Td (Female) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 78.50 Td (09:00-18:30) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 78.50 Td (Sinhagad Road, Vadgaon Budruk, Pune -> Baner Balewadi High Street, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 56.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 61.50 Td (25) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 61.50 Td (Saurabh Abhyankar) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 61.50 Td (+919823000020) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 61.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 61.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 61.50 Td (09:10-19:45) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 61.50 Td (Deccan Gymkhana, Pune -> Baner Balewadi High Street, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 39.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 44.50 Td (26) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 44.50 Td (Rutuja Pendse) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 44.50 Td (+919823000021) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 44.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 44.50 Td (Female) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 44.50 Td (09:15-18:30) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 44.50 Td (Shivajinagar Station, Pune -> Baner Balewadi High Street, Pune) Tj ET
-BT /F1 7.8 Tf 0.45 0.50 0.58 rg 32.00 16.00 Td (FleetPulse Credentials  |  Page 2 of 3  |  Keep Confidential) Tj ET
+q 0.059 0.090 0.165 rg 36.00 493.00 770.00 66.00 re f Q
+q 0.063 0.725 0.506 rg 52.00 511.00 30.00 30.00 re f Q
+BT /F2 12.0 Tf 0.020 0.180 0.090 rg 59.00 522.00 Td (FP) Tj ET
+BT /F2 16.5 Tf 1.000 1.000 1.000 rg 94.00 532.00 Td (FleetPulse - Admin Login Details) Tj ET
+BT /F1 8.8 Tf 0.800 0.850 0.910 rg 94.00 512.00 Td (Production: https://fleetpulse-backend-w864.onrender.com/monitor   |   Local: http://localhost:4000/monitor) Tj ET
+q 0.063 0.725 0.506 rg 36.00 455.00 4.00 16.00 re f Q
+BT /F2 12.0 Tf 0.060 0.090 0.160 rg 48.00 459.00 Td (Active Admin Login Accounts \(Clean Database\)) Tj ET
+q 0.945 0.961 0.976 rg 0.850 0.880 0.920 RG 0.60 w 36.00 421.00 770.00 22.00 re B Q
+BT /F2 8.8 Tf 0.150 0.220 0.330 rg 44.00 428.50 Td (Role) Tj ET
+BT /F2 8.8 Tf 0.150 0.220 0.330 rg 154.00 428.50 Td (Account Name) Tj ET
+BT /F2 8.8 Tf 0.150 0.220 0.330 rg 314.00 428.50 Td (Mobile / Login ID) Tj ET
+BT /F2 8.8 Tf 0.150 0.220 0.330 rg 444.00 428.50 Td (Password) Tj ET
+BT /F2 8.8 Tf 0.150 0.220 0.330 rg 554.00 428.50 Td (Permissions) Tj ET
+q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.50 w 36.00 397.00 770.00 24.00 re B Q
+BT /F1 8.8 Tf 0.060 0.090 0.160 rg 44.00 405.50 Td (ADMIN) Tj ET
+BT /F1 8.8 Tf 0.060 0.090 0.160 rg 154.00 405.50 Td (Fleet Operations Admin) Tj ET
+BT /F3 8.8 Tf 0.060 0.090 0.160 rg 314.00 405.50 Td (+15550000001) Tj ET
+BT /F3 8.8 Tf 0.060 0.090 0.160 rg 444.00 405.50 Td (Admin@1234) Tj ET
+BT /F1 8.8 Tf 0.060 0.090 0.160 rg 554.00 405.50 Td (Full Access: Add drivers, vehicles, users, routes, assign rides) Tj ET
+q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.50 w 36.00 373.00 770.00 24.00 re B Q
+BT /F1 8.8 Tf 0.060 0.090 0.160 rg 44.00 381.50 Td (MASTER_ADMIN) Tj ET
+BT /F1 8.8 Tf 0.060 0.090 0.160 rg 154.00 381.50 Td (Master Admin) Tj ET
+BT /F3 8.8 Tf 0.060 0.090 0.160 rg 314.00 381.50 Td (+15550000000) Tj ET
+BT /F3 8.8 Tf 0.060 0.090 0.160 rg 444.00 381.50 Td (Master@1234) Tj ET
+BT /F1 8.8 Tf 0.060 0.090 0.160 rg 554.00 381.50 Td (Read-Only Overview across all Admins & Companies) Tj ET
+q 0.945 0.988 0.968 rg 0.650 0.880 0.780 RG 0.60 w 36.00 307.00 770.00 48.00 re B Q
+BT /F2 9.5 Tf 0.020 0.380 0.240 rg 48.00 336.00 Td (Clean Database Ready:) Tj ET
+BT /F1 8.8 Tf 0.100 0.250 0.200 rg 48.00 320.00 Td (All demo drivers, demo users, vehicles, and ride records have been removed. Sign in at /monitor to add your real fleet and users.) Tj ET
+BT /F1 8.0 Tf 0.450 0.500 0.580 rg 36.00 20.00 Td (FleetPulse Credentials  |  Page 1 of 1  |  Keep Confidential) Tj ET
 endstream
-endobj
-9 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 8 0 R >>
-endobj
-10 0 obj
-<< /Length 6405 >>
-stream
-q 0.059 0.090 0.165 rg 32.00 539.00 778.00 24.00 re f Q
-BT /F2 10.0 Tf 1.000 1.000 1.000 rg 42.00 547.00 Td (FleetPulse - Login Credentials Directory \(Continued\)) Tj ET
-q 0.945 0.961 0.976 rg 0.850 0.880 0.920 RG 0.60 w 32.00 507.00 778.00 20.00 re B Q
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 38.00 513.50 Td (#) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 64.00 513.50 Td (User Name) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 182.00 513.50 Td (Mobile / Login ID) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 290.00 513.50 Td (Password) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 366.00 513.50 Td (Gender) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 420.00 513.50 Td (Timing) Tj ET
-BT /F2 8.2 Tf 0.150 0.220 0.330 rg 490.00 513.50 Td (Assigned Route \(Pickup -> Drop\)) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 490.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 495.50 Td (27) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 495.50 Td (Yashwant Tambe) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 495.50 Td (+919823000022) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 495.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 495.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 495.50 Td (09:25-20:30) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 495.50 Td (University Circle, Pune -> Baner Balewadi High Street, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 473.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 478.50 Td (28) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 478.50 Td (Pallavi Datar) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 478.50 Td (+919823000023) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 478.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 478.50 Td (Female) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 478.50 Td (09:10-18:30) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 478.50 Td (Deccan Gymkhana, Pune -> Baner Balewadi High Street, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 456.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 461.50 Td (29) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 461.50 Td (Chinmay Dixit) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 461.50 Td (+919823000024) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 461.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 461.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 461.50 Td (09:25-18:30) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 461.50 Td (University Circle, Pune -> Baner Balewadi High Street, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 439.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 444.50 Td (30) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 444.50 Td (Kalyani Paranjape) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 444.50 Td (+919823000025) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 444.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 444.50 Td (Female) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 444.50 Td (09:15-18:45) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 444.50 Td (Undri Chowk, Pune -> Viman Nagar Phoenix, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 422.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 427.50 Td (31) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 427.50 Td (Manish Sabnis) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 427.50 Td (+919823000026) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 427.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 427.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 427.50 Td (09:20-19:50) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 427.50 Td (NIBM Road, Kondhwa, Pune -> Viman Nagar Phoenix, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 405.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 410.50 Td (32) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 410.50 Td (Revati Jog) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 410.50 Td (+919823000027) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 410.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 410.50 Td (Female) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 410.50 Td (09:30-18:45) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 410.50 Td (Camp MG Road, Pune -> Viman Nagar Phoenix, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 388.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 393.50 Td (33) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 393.50 Td (Akash Sane) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 393.50 Td (+919823000028) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 393.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 393.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 393.50 Td (09:40-20:10) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 393.50 Td (Koregaon Park Lane 7, Pune -> Viman Nagar Phoenix, Pune) Tj ET
-q 0.985 0.990 0.996 rg 0.900 0.920 0.950 RG 0.40 w 32.00 371.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 376.50 Td (34) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 376.50 Td (Swati Modak) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 376.50 Td (+919823000029) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 376.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 376.50 Td (Female) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 376.50 Td (09:15-18:45) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 376.50 Td (Undri Chowk, Pune -> Viman Nagar Phoenix, Pune) Tj ET
-q 1.000 1.000 1.000 rg 0.900 0.920 0.950 RG 0.40 w 32.00 354.00 778.00 17.00 re B Q
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 38.00 359.50 Td (35) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 64.00 359.50 Td (Mayur Damle) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 182.00 359.50 Td (+919823000030) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 290.00 359.50 Td (Fleet@1234) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 366.00 359.50 Td (Male) Tj ET
-BT /F3 8.0 Tf 0.060 0.090 0.160 rg 420.00 359.50 Td (09:30-18:45) Tj ET
-BT /F1 8.0 Tf 0.060 0.090 0.160 rg 490.00 359.50 Td (Camp MG Road, Pune -> Viman Nagar Phoenix, Pune) Tj ET
-BT /F1 7.8 Tf 0.45 0.50 0.58 rg 32.00 16.00 Td (FleetPulse Credentials  |  Page 3 of 3  |  Keep Confidential) Tj ET
-endstream
-endobj
-11 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 10 0 R >>
 endobj
 xref
-0 12
+0 8
 0000000000 65535 f 
 0000000015 00000 n 
 0000000064 00000 n 
-0000000134 00000 n 
-0000000204 00000 n 
-0000000279 00000 n 
-0000000347 00000 n 
-0000012370 00000 n 
-0000012516 00000 n 
-0000029674 00000 n 
-0000029820 00000 n 
-0000036278 00000 n 
+0000000121 00000 n 
+0000000191 00000 n 
+0000000266 00000 n 
+0000000334 00000 n 
+0000000480 00000 n 
 trailer
-<< /Size 12 /Root 1 0 R >>
+<< /Size 8 /Root 1 0 R >>
 startxref
-36426
+3022
 %%EOF
