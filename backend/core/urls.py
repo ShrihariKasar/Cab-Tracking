@@ -44,6 +44,8 @@ urlpatterns = [
     path("driver", views_monitor.monitor_portal),
     path("driver/", views_monitor.monitor_portal),
     path("favicon.ico", favicon_view),
+    path("sw.js", views_monitor.service_worker),
+    path("manifest.webmanifest", views_monitor.web_manifest),
     path("monitor", views_monitor.monitor_portal),
     path("monitor/", views_monitor.monitor_portal),
     path("user", views_monitor.monitor_portal),

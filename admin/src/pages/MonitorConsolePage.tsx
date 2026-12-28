@@ -33,7 +33,7 @@ import { VRCallButton } from '../components/VRCallButton';
 import { PlaceAutocompleteInput } from '../components/PlaceAutocompleteInput';
 import { DateInputDMY } from '../components/DateInputDMY';
 import { ConfirmModal } from '../components/ConfirmModal';
-import { NotificationBell } from '../components/NotificationBell';
+import { NotificationBell, EnableWebAlertsBanner } from '../components/NotificationBell';
 import { VehicleSvg } from '../components/VehicleSvg';
 import { GuardBadge, StatusBadge, calcRouteEst, needsNightGuard } from '../components/MobilityUI';
 import { SkeletonBlock, ThemeToggle, toast, useDebouncedValue } from '../components/AppControls';
@@ -314,9 +314,18 @@ export const MonitorConsolePage: React.FC = () => {
     const s = io('/', { auth: { token } });
     s.on('connect', () => setSocketLive(true));
     s.on('disconnect', () => setSocketLive(false));
-    s.on('driver:ride:started', loadAll);
-    s.on('driver:ride:ended', loadAll);
-    s.on('dispatch:updated', loadAll);
+    s.on('driver:ride:started', () => {
+      loadAll();
+      window.dispatchEvent(new Event('fp:dispatch-updated'));
+    });
+    s.on('driver:ride:ended', () => {
+      loadAll();
+      window.dispatchEvent(new Event('fp:dispatch-updated'));
+    });
+    s.on('dispatch:updated', () => {
+      loadAll();
+      window.dispatchEvent(new Event('fp:dispatch-updated'));
+    });
     s.on('admin:location:updated', (p: any) => {
       setDrivers((prev) =>
         prev.map((d) => (d.id === p.driverId ? { ...d, latitude: p.latitude, longitude: p.longitude, capturedAt: p.capturedAt } : d))
@@ -616,6 +625,7 @@ export const MonitorConsolePage: React.FC = () => {
         </aside>
 
         <main style={s.main}>
+          <EnableWebAlertsBanner />
           {isMaster && (
             <div style={{ background: 'rgba(245,158,11,0.14)', borderBottom: '1px solid rgba(245,158,11,0.35)', padding: '8px 20px', fontSize: 12, fontWeight: 700, color: '#d97706', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
               <span>Master Admin Read-Only Mode — {masterScope === 'ALL' ? 'Viewing All Admins & Companies' : `Viewing: ${adminsList.find((a) => a.id === masterScope)?.companyName || 'Company'} (${adminsList.find((a) => a.id === masterScope)?.fullName || 'Admin'})`}</span>

@@ -93,7 +93,10 @@ export const DriverPortalPage: React.FC = () => {
     loadDriverData(token, user);
     const s = io('/', { auth: { token } });
     sockRef.current = s;
-    s.on('dispatch:updated', () => loadDriverData(token, user));
+    s.on('dispatch:updated', () => {
+      loadDriverData(token, user);
+      window.dispatchEvent(new Event('fp:dispatch-updated'));
+    });
     const id = setInterval(() => loadDriverData(token, user), 5000);
     return () => {
       clearInterval(id);

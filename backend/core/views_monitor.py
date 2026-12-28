@@ -79,3 +79,55 @@ def app_version(_request):
 
     cache_set(cache_key, data, 300)
     return JsonResponse({"success": True, "data": data})
+
+
+def service_worker(_request):
+    js = """self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification && event.notification.data && event.notification.data.url) || '/monitor';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) {
+          if (targetUrl && 'navigate' in client && !client.url.endsWith(targetUrl)) {
+            client.navigate(targetUrl).catch(() => {});
+          }
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+    })
+  );
+});
+"""
+    resp = HttpResponse(js, content_type="application/javascript")
+    resp["Service-Worker-Allowed"] = "/"
+    resp["Cache-Control"] = "no-cache"
+    return resp
+
+
+def web_manifest(_request):
+    manifest = {
+        "name": "FleetPulse Admin & Mobility",
+        "short_name": "FleetPulse",
+        "start_url": "/monitor",
+        "display": "standalone",
+        "theme_color": "#090D16",
+        "background_color": "#090D16",
+        "icons": [
+            {"src": "/favicon.ico", "sizes": "64x64 192x192 512x512", "type": "image/svg+xml", "purpose": "any"}
+        ],
+    }
+    resp = JsonResponse(manifest)
+    resp["Content-Type"] = "application/manifest+json"
+    return resp

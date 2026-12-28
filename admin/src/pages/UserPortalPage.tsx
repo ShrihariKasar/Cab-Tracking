@@ -122,7 +122,10 @@ export const UserPortalPage: React.FC = () => {
     if (!token) return;
     loadData(token);
     const s = io('/', { auth: { token } });
-    s.on('dispatch:updated', () => loadData(token));
+    s.on('dispatch:updated', () => {
+      loadData(token);
+      window.dispatchEvent(new Event('fp:dispatch-updated'));
+    });
     const id = setInterval(() => loadData(token), 6000);
     return () => {
       clearInterval(id);
