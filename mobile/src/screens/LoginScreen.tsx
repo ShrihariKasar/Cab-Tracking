@@ -3,7 +3,7 @@ import {
   Alert,
   Image,
   KeyboardAvoidingView,
-  Linking,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -14,7 +14,6 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '../components/AppIcon';
-import { ENV } from '../config/env';
 import { Theme } from '../config/theme';
 import { useAuth } from '../contexts/AuthContext';
 import type { UserRole } from '../types';
@@ -30,6 +29,7 @@ export const LoginScreen: React.FC = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [legalModal, setLegalModal] = useState<'privacy' | 'terms' | null>(null);
 
   const handleLogin = async () => {
     if (!mobileNumber.trim() || !password) {
@@ -167,20 +167,111 @@ export const LoginScreen: React.FC = () => {
           </View>
 
           <View style={styles.legalRow}>
-            <TouchableOpacity
-              onPress={() => Linking.openURL(`${ENV.API_URL.replace(/\/api\/?$/, '')}/privacy-policy`).catch(() => {})}
-            >
+            <TouchableOpacity onPress={() => setLegalModal('privacy')}>
               <Text style={styles.legalText}>Privacy Policy</Text>
             </TouchableOpacity>
             <Text style={styles.legalDot}>•</Text>
-            <TouchableOpacity
-              onPress={() => Linking.openURL(`${ENV.API_URL.replace(/\/api\/?$/, '')}/terms-and-conditions`).catch(() => {})}
-            >
+            <TouchableOpacity onPress={() => setLegalModal('terms')}>
               <Text style={styles.legalText}>Terms &amp; Conditions</Text>
             </TouchableOpacity>
           </View>
         </View>
       </ScrollView>
+
+      {legalModal !== null && (
+      <Modal
+        visible
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLegalModal(null)}
+      >
+        <TouchableOpacity
+          activeOpacity={1}
+          style={styles.modalBackdrop}
+          onPress={() => setLegalModal(null)}
+        >
+          <View style={styles.modalCard} onStartShouldSetResponder={() => true}>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalTitleRow}>
+                <View style={styles.modalIconBadge}>
+                  <AppIcon
+                    name={legalModal === 'privacy' ? 'shield' : 'check-circle'}
+                    size={16}
+                    color={Theme.colors.accentDark}
+                  />
+                </View>
+                <Text style={styles.modalTitle}>
+                  {legalModal === 'privacy' ? 'Privacy Policy' : 'Terms & Conditions'}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setLegalModal(null)}
+                style={styles.modalCloseBtn}
+                accessibilityLabel="Close"
+              >
+                <Text style={styles.modalCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.modalBody} contentContainerStyle={styles.modalBodyContent}>
+              {legalModal === 'privacy' ? (
+                <>
+                  <Text style={styles.legalHeading}>1. Information We Collect</Text>
+                  <Text style={styles.legalPara}>
+                    FleetPulse collects only the account, pickup/drop address, trip schedule, and live GPS location data required to operate corporate employee commute and fleet dispatch services.
+                  </Text>
+
+                  <Text style={styles.legalHeading}>2. VR Call &amp; Phone Number Privacy</Text>
+                  <Text style={styles.legalPara}>
+                    Passenger and driver personal mobile numbers are masked inside ride cards. Communication uses FleetPulse VR Call routing so personal contact numbers remain private.
+                  </Text>
+
+                  <Text style={styles.legalHeading}>3. Live GPS Tracking</Text>
+                  <Text style={styles.legalPara}>
+                    Driver location is shared only while GPS tracking is active during scheduled or in-progress trips to provide accurate ETAs, stop-wise tracking, and emergency SOS support.
+                  </Text>
+
+                  <Text style={styles.legalHeading}>4. Data Security &amp; Access</Text>
+                  <Text style={styles.legalPara}>
+                    Accounts are managed by your organization administrator with role-based access control and encrypted credentials. Data is never sold to third parties.
+                  </Text>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.legalHeading}>1. Authorized Corporate Use</Text>
+                  <Text style={styles.legalPara}>
+                    FleetPulse accounts are provisioned exclusively by your organization administrator. Keep your login credentials confidential and do not share your account with others.
+                  </Text>
+
+                  <Text style={styles.legalHeading}>2. Ride Booking &amp; Cutoff Rules</Text>
+                  <Text style={styles.legalPara}>
+                    Pickup and drop locations are managed by the Admin team. Same-day bookings close after 6:00 PM IST, and duplicate active requests on the same route and date should be rescheduled instead of rebooked.
+                  </Text>
+
+                  <Text style={styles.legalHeading}>3. Attendance &amp; Cancellations</Text>
+                  <Text style={styles.legalPara}>
+                    Passengers should confirm attendance (I am Coming / Not Coming) at least 2 hours before pickup. Drivers cannot cancel assigned rides and must complete trips via the app to release seats.
+                  </Text>
+
+                  <Text style={styles.legalHeading}>4. Safety &amp; Night-Shift Guard</Text>
+                  <Text style={styles.legalPara}>
+                    Emergency SOS alerts share live trip details with authorized responders. Night-shift commutes between 7:00 PM and 7:00 AM for female passengers include mandatory guard assignment indicators.
+                  </Text>
+                </>
+              )}
+            </ScrollView>
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => setLegalModal(null)}
+              style={styles.modalPrimaryBtn}
+            >
+              <Text style={styles.modalPrimaryBtnText}>I Understand</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+      )}
     </KeyboardAvoidingView>
   );
 };
@@ -345,4 +436,92 @@ const styles = StyleSheet.create({
   },
   legalText: { fontSize: 12.5, fontWeight: '600', color: Theme.colors.textMuted },
   legalDot: { fontSize: 12, color: Theme.colors.textMuted },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.58)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 440,
+    maxHeight: '82%',
+    backgroundColor: Theme.colors.surface,
+    borderRadius: 22,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: Theme.colors.border,
+  },
+  modalTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  modalIconBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: Theme.colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: Theme.colors.text,
+  },
+  modalCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: Theme.colors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: Theme.colors.textSecondary,
+  },
+  modalBody: {
+    marginTop: 12,
+    marginBottom: 14,
+  },
+  modalBodyContent: {
+    gap: 8,
+    paddingBottom: 6,
+  },
+  legalHeading: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: Theme.colors.text,
+    marginTop: 6,
+  },
+  legalPara: {
+    fontSize: 12.8,
+    lineHeight: 19,
+    color: Theme.colors.textSecondary,
+  },
+  modalPrimaryBtn: {
+    backgroundColor: Theme.colors.primary,
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalPrimaryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14.5,
+    fontWeight: '800',
+  },
 });

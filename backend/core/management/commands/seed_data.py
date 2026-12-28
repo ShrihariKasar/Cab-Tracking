@@ -80,6 +80,19 @@ class Command(BaseCommand):
         execute(
             """
             INSERT INTO admins (id, mobile_number, full_name, password_hash, is_active, admin_role, company_name)
+            VALUES (%s, '+15550000002', 'Apex Operations Admin', %s, %s, 'ADMIN', 'Apex Mobility')
+            ON CONFLICT (mobile_number) DO UPDATE
+            SET full_name = EXCLUDED.full_name,
+                password_hash = EXCLUDED.password_hash,
+                is_active = EXCLUDED.is_active,
+                admin_role = 'ADMIN',
+                company_name = 'Apex Mobility'
+            """,
+            [str(uuid.uuid4()), admin_hash, bool_true],
+        )
+        execute(
+            """
+            INSERT INTO admins (id, mobile_number, full_name, password_hash, is_active, admin_role, company_name)
             VALUES (%s, '+15550000000', 'Master Admin', %s, %s, 'MASTER_ADMIN', 'All Companies')
             ON CONFLICT (mobile_number) DO UPDATE
             SET full_name = EXCLUDED.full_name,

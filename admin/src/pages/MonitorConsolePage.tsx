@@ -861,27 +861,31 @@ export const MonitorConsolePage: React.FC = () => {
       </header>
 
       <div style={s.workspace}>
-        <div className={`fp-admin-backdrop ${sidebarOpen ? 'open' : ''}`} onClick={() => setSidebarOpen(false)} />
-        <aside className={`fp-admin-sidebar ${sidebarOpen ? 'open' : ''}`}>
-          <nav style={s.sbNav}>
-            {(isMaster
-              ? [NAV_ITEMS.find((n) => n.key === 'admins')!, ...NAV_ITEMS.filter((n) => n.key !== 'admins')]
-              : NAV_ITEMS.filter((n) => n.key !== 'admins')
-            ).map(({ key, label, icon: Icon }) => {
-              const active = activeNav === key;
-              return (
-                <button key={key} type="button" onClick={() => { switchNav(key); setSidebarOpen(false); }} style={{ ...s.sbItem, ...(active ? s.sbItemActive : {}) }}>
-                  <Icon size={17} />
-                  <span>{key === 'admins' && isMaster ? 'Master Overview' : label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </aside>
+        {!(isMaster && activeNav === 'admins') && (
+          <>
+            <div className={`fp-admin-backdrop ${sidebarOpen ? 'open' : ''}`} onClick={() => setSidebarOpen(false)} />
+            <aside className={`fp-admin-sidebar ${sidebarOpen ? 'open' : ''}`}>
+              <nav style={s.sbNav}>
+                {(isMaster
+                  ? [NAV_ITEMS.find((n) => n.key === 'admins')!, ...NAV_ITEMS.filter((n) => n.key !== 'admins')]
+                  : NAV_ITEMS.filter((n) => n.key !== 'admins')
+                ).map(({ key, label, icon: Icon }) => {
+                  const active = activeNav === key;
+                  return (
+                    <button key={key} type="button" onClick={() => { switchNav(key); setSidebarOpen(false); }} style={{ ...s.sbItem, ...(active ? s.sbItemActive : {}) }}>
+                      <Icon size={17} />
+                      <span>{key === 'admins' && isMaster ? 'All Companies' : label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </aside>
+          </>
+        )}
 
         <main style={s.main}>
           <EnableWebAlertsBanner />
-          {isMaster && (
+          {isMaster && activeNav !== 'admins' && (
             <div style={{ background: 'rgba(245,158,11,0.14)', borderBottom: '1px solid rgba(245,158,11,0.35)', padding: '8px 20px', fontSize: 12, fontWeight: 700, color: '#d97706', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
               <span>Master Admin Read-Only Mode — {masterScope === 'ALL' ? 'Viewing All Admins & Companies' : `Viewing: ${adminsList.find((a) => a.id === masterScope)?.companyName || 'Company'} (${adminsList.find((a) => a.id === masterScope)?.fullName || 'Admin'})`}</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -897,11 +901,9 @@ export const MonitorConsolePage: React.FC = () => {
                     </option>
                   ))}
                 </select>
-                {activeNav !== 'admins' && (
-                  <button type="button" style={s.btnLightSm} onClick={() => switchNav('admins')}>
-                    All Companies
-                  </button>
-                )}
+                <button type="button" style={s.btnLightSm} onClick={() => { setMasterScope('ALL'); switchNav('admins'); }}>
+                  ← All Companies
+                </button>
               </div>
             </div>
           )}
@@ -1442,71 +1444,131 @@ export const MonitorConsolePage: React.FC = () => {
             const companyAdmins = adminsList.filter((a) => a.adminRole !== 'MASTER_ADMIN');
             const totalRev = bookings.filter((b) => b.status !== 'NOT_COMING').reduce((acc, b) => acc + Number(b.fareAmount || seatFare), 0);
             const activeRidesCnt = rides.filter((r) => r.status === 'RIDE_STARTED').length;
+            const totalCompanies = Array.from(new Set(companyAdmins.map((a) => a.companyName || 'FleetPulse'))).length;
             return (
-              <div className="fp-admin-page" style={s.page}>
+              <div className="fp-admin-page" style={{ ...s.page, maxWidth: 1280, margin: '0 auto', width: '100%' }}>
                 <div>
-                  <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>Master Admin — All Admins &amp; Companies</h2>
-                  <div style={s.muted}>Overall platform summary across every admin and company. Select any company to inspect its data (Read-Only).</div>
+                  <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Companies Directory</h2>
+                  <div style={{ ...s.muted, marginTop: 4 }}>
+                    Select any company card below to inspect its fleet, rides, users, drivers, and reports in Read-Only mode.
+                  </div>
                 </div>
+
                 <div className="fp-kpi-grid" style={s.kpiGrid}>
-                  <div style={s.kpiCard}><div style={s.lbl}>Total Admins</div><div style={{ fontSize: 24, fontWeight: 800 }}>{companyAdmins.length}</div></div>
-                  <div style={s.kpiCard}><div style={s.lbl}>Companies</div><div style={{ fontSize: 24, fontWeight: 800, color: '#0284c7' }}>{Array.from(new Set(companyAdmins.map((a) => a.companyName || 'FleetPulse'))).length}</div></div>
+                  <div style={s.kpiCard}><div style={s.lbl}>Companies</div><div style={{ fontSize: 24, fontWeight: 800, color: '#0284c7' }}>{totalCompanies}</div></div>
+                  <div style={s.kpiCard}><div style={s.lbl}>Company Admins</div><div style={{ fontSize: 24, fontWeight: 800 }}>{companyAdmins.length}</div></div>
                   <div style={s.kpiCard}><div style={s.lbl}>All Users</div><div style={{ fontSize: 24, fontWeight: 800 }}>{customers.length}</div></div>
                   <div style={s.kpiCard}><div style={s.lbl}>All Drivers</div><div style={{ fontSize: 24, fontWeight: 800, color: '#16a34a' }}>{drivers.length}</div></div>
                   <div style={s.kpiCard}><div style={s.lbl}>Active Rides</div><div style={{ fontSize: 24, fontWeight: 800, color: '#16a34a' }}>{activeRidesCnt}</div></div>
                   <div style={s.kpiCard}><div style={s.lbl}>Total Revenue</div><div style={{ fontSize: 24, fontWeight: 800, color: '#16a34a' }}>₹{totalRev.toFixed(2)}</div></div>
                 </div>
-                <div className="fp-desktop-table" style={s.tableWrap}>
-                  <table style={s.table}>
-                    <thead>
-                      <tr>
-                        <th style={s.th}>Admin Name</th>
-                        <th style={s.th}>Mobile</th>
-                        <th style={s.th}>Role</th>
-                        <th style={s.th}>Company</th>
-                        <th style={s.th}>Status</th>
-                        <th style={s.th}>Created</th>
-                        <th style={s.th}>Inspect Data</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {companyAdmins.length === 0 ? (
-                        <tr><td colSpan={7} style={{ ...s.td, ...s.muted }}>No company admin accounts found.</td></tr>
-                      ) : (
-                        companyAdmins.map((a) => (
-                          <tr key={a.id}>
-                            <td style={s.td}><strong>{a.fullName}</strong></td>
-                            <td style={s.td}>{a.mobileNumber}</td>
-                            <td style={s.td}>
-                              <span style={{ ...s.badge, background: a.adminRole === 'MASTER_ADMIN' ? '#fef3c7' : '#eef2ff', color: a.adminRole === 'MASTER_ADMIN' ? '#92400e' : '#4338ca' }}>
-                                {a.adminRole || 'ADMIN'}
-                              </span>
-                            </td>
-                            <td style={s.td}><strong>{a.companyName || 'FleetPulse'}</strong></td>
-                            <td style={s.td}>
-                              <span style={{ ...s.badge, background: a.isActive ? '#dcfce7' : '#fee2e2', color: a.isActive ? '#15803d' : '#b91c1c' }}>
-                                {a.isActive ? 'ACTIVE' : 'INACTIVE'}
-                              </span>
-                            </td>
-                            <td style={s.td}>{a.createdAt ? fmtDate(a.createdAt) : '—'}</td>
-                            <td style={s.td}>
-                              <button
-                                type="button"
-                                style={s.btnLightSm}
-                                onClick={() => {
-                                  setMasterScope(a.id);
-                                  switchNav('dashboard');
+
+                {companyAdmins.length === 0 ? (
+                  <div style={{ ...s.panelBox, textAlign: 'center', padding: 36 }}>
+                    <div style={{ fontSize: 15, fontWeight: 700 }}>No companies registered yet</div>
+                    <div style={{ ...s.muted, marginTop: 4 }}>Company admin accounts will appear here as cards once created.</div>
+                  </div>
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))', gap: 16 }}>
+                    {companyAdmins.map((a) => {
+                      const cname = a.companyName || 'FleetPulse';
+                      const initials = cname.split(/\s+/).map((w: string) => w[0]).join('').slice(0, 2).toUpperCase() || 'FP';
+                      return (
+                        <button
+                          key={a.id}
+                          type="button"
+                          onClick={() => {
+                            setMasterScope(a.id);
+                            switchNav('dashboard');
+                          }}
+                          style={{
+                            ...s.panelBox,
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 14,
+                            padding: 20,
+                            transition: 'transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                              <div
+                                style={{
+                                  width: 46,
+                                  height: 46,
+                                  borderRadius: 14,
+                                  background: 'linear-gradient(135deg, #10B981, #047857)',
+                                  color: '#ffffff',
+                                  fontWeight: 800,
+                                  fontSize: 16,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  flexShrink: 0,
                                 }}
                               >
-                                View Company Data →
-                              </button>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                                {initials}
+                              </div>
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--fp-text, #0f172a)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {cname}
+                                </div>
+                                <div style={{ fontSize: 12.5, color: 'var(--fp-muted, #64748b)', marginTop: 2 }}>
+                                  {a.fullName}
+                                </div>
+                              </div>
+                            </div>
+                            <span style={{ ...s.badge, background: a.isActive ? '#dcfce7' : '#fee2e2', color: a.isActive ? '#15803d' : '#b91c1c', flexShrink: 0 }}>
+                              {a.isActive ? 'ACTIVE' : 'INACTIVE'}
+                            </span>
+                          </div>
+
+                          <div
+                            style={{
+                              display: 'grid',
+                              gridTemplateColumns: 'repeat(2, 1fr)',
+                              gap: 10,
+                              padding: '10px 12px',
+                              borderRadius: 12,
+                              background: 'var(--fp-surface-2, #f8fafc)',
+                              border: '1px solid var(--fp-border, #e2e8f0)',
+                              fontSize: 12,
+                            }}
+                          >
+                            <div>
+                              <div style={s.lbl}>Admin Mobile</div>
+                              <div style={{ fontWeight: 700, marginTop: 2 }}>{a.mobileNumber}</div>
+                            </div>
+                            <div>
+                              <div style={s.lbl}>Since</div>
+                              <div style={{ fontWeight: 700, marginTop: 2 }}>{a.createdAt ? fmtDate(a.createdAt) : '—'}</div>
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 4 }}>
+                            <span
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 800,
+                                color: '#b45309',
+                                background: '#fef3c7',
+                                padding: '4px 9px',
+                                borderRadius: 999,
+                              }}
+                            >
+                              READ-ONLY ACCESS
+                            </span>
+                            <span style={{ fontSize: 13, fontWeight: 800, color: '#059669' }}>
+                              Open Dashboard →
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })()}
