@@ -18,6 +18,12 @@ const api = axios.create({ baseURL: '/api' });
 const fmtDate = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 
+const getIstNow = (offsetDays = 0) => {
+  const d = new Date(Date.now() + 330 * 60 * 1000 + offsetDays * 86400 * 1000);
+  const iso = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  return { iso, hour: d.getUTCHours() };
+};
+
 export const UserPortalPage: React.FC = () => {
   const [token, setToken] = useState(() => localStorage.getItem('fp_cust_token') || '');
   const [user, setUser] = useState<any>(() => {
@@ -50,7 +56,7 @@ export const UserPortalPage: React.FC = () => {
   const [reqType, setReqType] = useState<'NOW' | 'SCHEDULED'>('NOW');
   const [pickupAddress, setPickupAddress] = useState('');
   const [dropAddress, setDropAddress] = useState('');
-  const [schedDate, setSchedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [schedDate, setSchedDate] = useState(() => (getIstNow(0).hour >= 18 ? getIstNow(1).iso : getIstNow(0).iso));
   const [schedTime, setSchedTime] = useState('09:00');
   const [schedDropTime, setSchedDropTime] = useState('18:00');
   const [seatsRequested, setSeatsRequested] = useState(1);
@@ -348,9 +354,9 @@ export const UserPortalPage: React.FC = () => {
   }
 
   const activeRequests = requests.filter((r) => r.status === 'PENDING' || r.status === 'ASSIGNED' || r.status === 'IN_PROGRESS');
-  const nowLocal = new Date();
-  const isAfter6Pm = nowLocal.getHours() >= 18;
-  const todayLocalIso = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+  const istNow = getIstNow(0);
+  const isAfter6Pm = istNow.hour >= 18;
+  const todayLocalIso = istNow.iso;
   const todayBookingClosed = isAfter6Pm && (reqType === 'NOW' || schedDate <= todayLocalIso);
 
   return (
@@ -433,7 +439,7 @@ export const UserPortalPage: React.FC = () => {
               const month = calMonth.getMonth();
               const firstDay = new Date(year, month, 1).getDay();
               const daysInMonth = new Date(year, month + 1, 0).getDate();
-              const todayIso = new Date().toISOString().slice(0, 10);
+              const todayIso = getIstNow(0).iso;
               const monthLabel = calMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
               const scheduledDates = new Set(
                 requests

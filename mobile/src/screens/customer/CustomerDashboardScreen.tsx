@@ -38,25 +38,31 @@ function fmtDate(raw?: string | null): string {
   return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-function toIsoLocal(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function getIstParts(offsetDays = 0): { iso: string; hour: number; dayShort: string; dayNum: string; monthLong: string } {
+  const istMs = Date.now() + 330 * 60 * 1000 + offsetDays * 86400 * 1000;
+  const d = new Date(istMs);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  const localForNames = new Date(y, d.getUTCMonth(), d.getUTCDate());
+  return {
+    iso: `${y}-${m}-${day}`,
+    hour: d.getUTCHours(),
+    dayShort: localForNames.toLocaleDateString('en-US', { weekday: 'short' }),
+    dayNum: String(d.getUTCDate()),
+    monthLong: localForNames.toLocaleDateString('en-US', { month: 'long' }),
+  };
 }
 
 function getLocalTodayIso(): string {
-  return toIsoLocal(new Date());
+  return getIstParts(0).iso;
 }
 
 function getNext7Days(): Array<{ iso: string; dayShort: string; dayNum: string; monthLong: string }> {
   const out = [];
-  const base = new Date();
   for (let i = 0; i < 7; i++) {
-    const dt = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i);
-    out.push({
-      iso: toIsoLocal(dt),
-      dayShort: dt.toLocaleDateString('en-US', { weekday: 'short' }),
-      dayNum: String(dt.getDate()),
-      monthLong: dt.toLocaleDateString('en-US', { month: 'long' }),
-    });
+    const p = getIstParts(i);
+    out.push({ iso: p.iso, dayShort: p.dayShort, dayNum: p.dayNum, monthLong: p.monthLong });
   }
   return out;
 }
@@ -96,7 +102,7 @@ export const CustomerDashboardScreen: React.FC = () => {
   const [profile, setProfile] = useState<any>(user || null);
   const [pickupAddress, setPickupAddress] = useState(user?.preferredPickup || user?.homeAddress || '');
   const [dropAddress, setDropAddress] = useState(user?.preferredDrop || user?.officeAddress || '');
-  const [schedDate, setSchedDate] = useState(getLocalTodayIso());
+  const [schedDate, setSchedDate] = useState(() => (getIstParts(0).hour >= 18 ? getIstParts(1).iso : getIstParts(0).iso));
   const [schedTime, setSchedTime] = useState('09:00');
   const [schedDropTime, setSchedDropTime] = useState('18:00');
   const [seatsRequested, setSeatsRequested] = useState(1);
@@ -226,9 +232,9 @@ export const CustomerDashboardScreen: React.FC = () => {
       : null;
 
   const weekDays = useMemo(() => getNext7Days(), []);
-  const nowLocal = new Date();
-  const isAfter6Pm = nowLocal.getHours() >= 18;
-  const todayLocalIso = getLocalTodayIso();
+  const istNow = getIstParts(0);
+  const isAfter6Pm = istNow.hour >= 18;
+  const todayLocalIso = istNow.iso;
   const todayBookingClosed = isAfter6Pm && (reqType === 'NOW' || schedDate <= todayLocalIso);
 
   const findDuplicateActiveRide = (pickup: string, drop: string, type: 'NOW' | 'SCHEDULED', dateIso: string) => {
@@ -262,8 +268,9 @@ export const CustomerDashboardScreen: React.FC = () => {
       Alert.alert('Route Required', 'Pickup and Drop locations must be assigned by Admin first.');
       return;
     }
-    if (isAfter6Pm && (t === 'NOW' || d <= todayLocalIso)) {
-      Alert.alert('Booking Closed', 'Same-day ride booking closes at 6:00 PM. Select a future date.');
+    const liveIst = getIstParts(0);
+    if (liveIst.hour >= 18 && (t === 'NOW' || d <= liveIst.iso)) {
+      Alert.alert('Booking Closed', 'Same-day ride booking closes at 6:00 PM IST. Select a future date.');
       return;
     }
     const dup = findDuplicateActiveRide(pickupAddress, dropAddress, t, d);

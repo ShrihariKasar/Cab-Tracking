@@ -1,6 +1,7 @@
 import json
+import os
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import requests as http_requests
 from asgiref.sync import async_to_sync
 from django.http import JsonResponse
@@ -10,6 +11,11 @@ from .infra import GEOCODE_CB, cache_get, cache_set
 from .socket_gateway import sio
 
 _DISPATCH_TABLE_READY = False
+_APP_TZ = timezone(timedelta(minutes=int(os.getenv("APP_TZ_OFFSET_MINUTES", "330"))))
+
+
+def _now_app_tz() -> datetime:
+    return datetime.now(_APP_TZ)
 
 
 def _emit_dispatch_update(kind: str, meta: dict | None = None):
@@ -336,17 +342,17 @@ def dispatch_requests(request):
         if req_type == "SCHEDULED" and not scheduled_at:
             return JsonResponse({"success": False, "message": "Schedule date & time is required"}, status=400)
 
-        now_local = datetime.now()
+        now_local = _now_app_tz()
         today_local_str = now_local.strftime("%Y-%m-%d")
         if now_local.hour >= 18:
             if req_type == "NOW":
                 return JsonResponse(
-                    {"success": False, "message": "Same-day ride booking is closed after 6:00 PM. Please schedule for a future date."},
+                    {"success": False, "message": "Same-day ride booking is closed after 6:00 PM IST. Please schedule for a future date."},
                     status=400,
                 )
             if scheduled_at and scheduled_at[:10] <= today_local_str:
                 return JsonResponse(
-                    {"success": False, "message": "Same-day ride booking is closed after 6:00 PM. Please select tomorrow or a future date."},
+                    {"success": False, "message": "Same-day ride booking is closed after 6:00 PM IST. Please select tomorrow or a future date."},
                     status=400,
                 )
 
@@ -543,7 +549,9 @@ def update_dispatch_status(request, req_id: str):
             if sched_str:
                 try:
                     sched_dt = datetime.fromisoformat(sched_str.replace("Z", "+00:00"))
-                    now_cmp = datetime.now(sched_dt.tzinfo) if sched_dt.tzinfo else datetime.now()
+                    if sched_dt.tzinfo is None:
+                        sched_dt = sched_dt.replace(tzinfo=_APP_TZ)
+                    now_cmp = datetime.now(sched_dt.tzinfo)
                     if (sched_dt - now_cmp).total_seconds() >= 7200:
                         is_before_2h = True
                 except Exception:
