@@ -9,8 +9,13 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 import bcrypt
-from argon2 import PasswordHasher, Type as ArgonType
 from django.conf import settings
+
+try:
+    from argon2 import PasswordHasher, Type as ArgonType
+    _ARGON2 = PasswordHasher(time_cost=2, memory_cost=65536, parallelism=2, type=ArgonType.ID)
+except Exception:
+    _ARGON2 = None
 
 try:
     import redis as redis_lib
@@ -25,19 +30,22 @@ if not logger.handlers:
     logger.setLevel(logging.INFO)
 
 # ---------------------------------------------------------------------------
-# 1. Argon2id Password Hashing (#14) with bcrypt backwards-compatibility
+# 1. Argon2id Password Hashing (#14) with bcrypt fallback & backwards-compatibility
 # ---------------------------------------------------------------------------
-_ARGON2 = PasswordHasher(time_cost=2, memory_cost=65536, parallelism=2, type=ArgonType.ID)
 
 
 def hash_password(plain: str) -> str:
-    return _ARGON2.hash(plain)
+    if _ARGON2 is not None:
+        return _ARGON2.hash(plain)
+    return bcrypt.hashpw(plain.encode("utf-8"), bcrypt.gensalt(rounds=12)).decode("utf-8")
 
 
 def verify_password(plain: str, stored_hash: str) -> bool:
     if not stored_hash:
         return False
     if stored_hash.startswith("$argon2"):
+        if _ARGON2 is None:
+            return False
         try:
             return _ARGON2.verify(stored_hash, plain)
         except Exception:
