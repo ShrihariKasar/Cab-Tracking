@@ -12,7 +12,9 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+body { margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); caret-color: transparent; }
+input, textarea, select, [contenteditable="true"] { caret-color: auto; }
+button, .fp-kpi-grid button, .fp-kpi-grid > div { user-select: none; -webkit-user-select: none; }
 .layout { display: flex; min-height: 100vh; }
 .sidebar { width: 240px; background: #0a2540; color: #fff; padding: 20px 14px; display: flex; flex-direction: column; gap: 6px; }
 .sidebar h2 { font-size: 18px; margin: 0 0 18px 8px; }
