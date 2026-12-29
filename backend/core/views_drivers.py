@@ -76,6 +76,7 @@ def list_drivers(request):
     rows = fetch_all(
         """
         SELECT d.id::text, d.mobile_number AS "mobileNumber", d.full_name AS "fullName", d.email, d.photo_url AS "photoUrl",
+               d.date_of_birth AS "dateOfBirth", d.created_at AS "createdAt",
                d.home_address AS "homeAddress", d.office_address AS "officeAddress",
                d.license_number AS "licenseNumber", d.aadhar_number AS "aadharNumber",
                d.pan_number AS "panNumber", d.rc_number AS "rcNumber",
@@ -221,6 +222,7 @@ def get_driver_by_id(request, driver_id: str):
     row = fetch_one(
         """
         SELECT d.id::text, d.mobile_number AS "mobileNumber", d.full_name AS "fullName", d.email, d.photo_url AS "photoUrl",
+               d.date_of_birth AS "dateOfBirth", d.created_at AS "createdAt",
                d.home_address AS "homeAddress", d.office_address AS "officeAddress",
                d.license_number AS "licenseNumber", d.aadhar_number AS "aadharNumber",
                d.pan_number AS "panNumber", d.rc_number AS "rcNumber",

@@ -201,29 +201,77 @@ export const MonitorConsolePage: React.FC = () => {
     });
   };
 
+  const triggerCsvDownload = (filename: string, rows: any[][]) => {
+    const csv = '\uFEFF' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const computeUniqueRideId = (r: any) => {
+    const canGroup = r.status !== 'CANCELLED' && Boolean(r.driverId);
+    const datePart = r.startTime ? String(r.startTime).slice(0, 10) : '';
+    const gKey = canGroup ? `${r.driverId}__${r.vehicleRegistration || ''}__${r.status}__${datePart}` : `single__${r.id}`;
+    const dtStamp = r.startTime ? new Date(r.startTime) : new Date();
+    const ymd = Number.isNaN(dtStamp.getTime())
+      ? '000000'
+      : `${String(dtStamp.getFullYear()).slice(-2)}${String(dtStamp.getMonth() + 1).padStart(2, '0')}${String(dtStamp.getDate()).padStart(2, '0')}`;
+    let h = 2166136261;
+    for (let i = 0; i < gKey.length; i++) {
+      h ^= gKey.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return `FP-${ymd}-${(h >>> 0).toString(36).toUpperCase().slice(0, 5).padStart(5, '0')}`;
+  };
+
   const exportUsersCsv = () => {
     const rows = [
-      ['Full Name', 'Mobile Number', 'Email', 'Date of Birth', 'Gender', 'Preferred Pickup', 'Preferred Drop', 'Preferred Pickup Time', 'Preferred Drop Time', 'Preferred Car Type', 'Bookings'],
+      [
+        'User ID',
+        'Full Name',
+        'Mobile Number',
+        'Email',
+        'Date of Birth',
+        'Gender',
+        'Home Address',
+        'Office Address',
+        'Preferred Pickup',
+        'Preferred Drop',
+        'Preferred Pickup Time',
+        'Preferred Drop Time',
+        'Preferred Car Type',
+        'SOS Emergency Contact',
+        'SOS Message',
+        'Bookings',
+        'Created At',
+      ],
       ...customers.map((c) => [
+        c.id || '',
         c.fullName || '',
         c.mobileNumber || '',
         c.email || '',
         c.dateOfBirth ? String(c.dateOfBirth).slice(0, 10) : '',
         c.gender || '',
+        c.homeAddress || '',
+        c.officeAddress || '',
         c.preferredPickup || '',
         c.preferredDrop || '',
         c.preferredTime || '',
         c.preferredDropTime || '',
         c.preferredCarType || 'Sedan',
+        c.sosNumber || '',
+        c.sosMessage || '',
         c.bookingCount || 0,
+        c.createdAt || '',
       ]),
     ];
-    const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-    a.download = 'fleetpulse-users.csv';
-    a.click();
-    toast(`Exported ${customers.length} user(s) to CSV`);
+    triggerCsvDownload('fleetpulse-users.csv', rows);
+    toast(`Exported ${customers.length} user(s) with all fields to CSV`);
   };
 
   const importUsersCsv = async (file: File) => {
@@ -269,9 +317,51 @@ export const MonitorConsolePage: React.FC = () => {
   };
 
   const exportDriversCsv = () => {
+    const docStatus = (d: any, key: string) => {
+      const docs = d?.kycDocs && typeof d.kycDocs === 'object' ? d.kycDocs : {};
+      return docs[key]?.status || (docs[key]?.url ? 'UPLOADED' : 'NOT_SUBMITTED');
+    };
     const rows = [
-      ['Full Name', 'Mobile Number', 'Email', 'Date of Birth', 'Home Address', 'Office Address', 'License Number', 'RC Number', 'Aadhaar Number', 'PAN Number', 'KYC Status', 'Account Status', 'Vehicle Registration'],
+      [
+        'Driver ID',
+        'Full Name',
+        'Mobile Number',
+        'Email',
+        'Date of Birth',
+        'Home Address',
+        'Office Address',
+        'License Number',
+        'RC Number',
+        'Aadhaar Number',
+        'PAN Number',
+        'KYC Status',
+        'KYC Notes',
+        'DL Doc Status',
+        'Medical Doc Status',
+        'PAN Doc Status',
+        'Aadhaar Doc Status',
+        'RC Doc Status',
+        'Insurance Doc Status',
+        'Photo Doc Status',
+        'Account Status',
+        'Availability Status',
+        'GPS Enabled',
+        'Internet Connected',
+        'Vehicle Registration',
+        'Vehicle Model',
+        'Vehicle Colour',
+        'Car Type',
+        'Total Seats',
+        'Occupied Seats',
+        'Last Latitude',
+        'Last Longitude',
+        'Last GPS Sync',
+        'Active Ride ID',
+        'Active Ride Status',
+        'Created At',
+      ],
       ...drivers.map((d) => [
+        d.id || '',
         d.fullName || '',
         d.mobileNumber || '',
         d.email || '',
@@ -283,16 +373,34 @@ export const MonitorConsolePage: React.FC = () => {
         d.aadharNumber || '',
         d.panNumber || '',
         d.kycStatus || 'PENDING',
+        d.kycNotes || '',
+        docStatus(d, 'dl'),
+        docStatus(d, 'medical'),
+        docStatus(d, 'pan'),
+        docStatus(d, 'aadhaar'),
+        docStatus(d, 'rc'),
+        docStatus(d, 'insurance'),
+        docStatus(d, 'photo'),
         d.accountStatus || 'ACTIVE',
+        d.availabilityStatus || '',
+        d.gpsEnabled ? 'Yes' : 'No',
+        d.internetConnected ? 'Yes' : 'No',
         d.vehicleRegistration || '',
+        d.vehicleModel || '',
+        d.vehicleColour || '',
+        d.carType || '',
+        d.totalSeats ?? '',
+        Array.isArray(d.occupiedSeats) ? d.occupiedSeats.join(', ') : '',
+        d.latitude ?? '',
+        d.longitude ?? '',
+        d.lastSyncedAt || d.capturedAt || '',
+        d.activeRideId || '',
+        d.rideStatus || '',
+        d.createdAt || '',
       ]),
     ];
-    const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-    a.download = 'fleetpulse-drivers.csv';
-    a.click();
-    toast(`Exported ${drivers.length} driver(s) to CSV`);
+    triggerCsvDownload('fleetpulse-drivers.csv', rows);
+    toast(`Exported ${drivers.length} driver(s) with all fields to CSV`);
   };
 
   const importDriversCsv = async (file: File) => {
@@ -610,6 +718,15 @@ export const MonitorConsolePage: React.FC = () => {
           officeAddress: '',
           status: normStatus,
           rawStatus: dr.attendanceStatus === 'ABSENT_HIDDEN' ? 'ABSENT_HIDDEN' : st,
+          requestType: dr.requestType || 'NOW',
+          scheduledAt: dr.scheduledAt || '',
+          seatsRequested: dr.seatsRequested || 1,
+          boardingOtp: dr.boardingOtp || '',
+          otpVerified: Boolean(dr.otpVerified),
+          attendanceStatus: dr.attendanceStatus || '',
+          notes: dr.notes || '',
+          createdAt: dr.createdAt || '',
+          updatedAt: dr.updatedAt || '',
           cancelledAt: normStatus === 'CANCELLED' ? (dr.cancelledAt || dr.updatedAt || dr.createdAt) : null,
           cancelReason: normStatus === 'CANCELLED'
             ? (dr.cancelReason || (dr.attendanceStatus === 'ABSENT_HIDDEN'
@@ -734,16 +851,83 @@ export const MonitorConsolePage: React.FC = () => {
   };
 
   const downloadCsv = () => {
-    const headers = ['Ride ID', 'Driver', 'Mobile', 'Vehicle', 'Car Type', 'Date', 'Start', 'End', 'From', 'To', 'State'];
-    const rows = filteredRides.map((r) => [
-      r.id, r.driverName, r.mobileNumber || '', r.vehicleRegistration || '', r.carType || 'Sedan',
-      fmtDate(r.startTime), fmtTime(r.startTime), fmtTime(r.endTime), r.pickupAddress || '', r.destinationAddress || '', r.status,
-    ]);
-    const csv = [headers, ...rows].map((row) => row.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    a.download = 'fleetpulse-rides.csv';
-    a.click();
+    const headers = [
+      'Unique Ride ID',
+      'Record ID',
+      'Source',
+      'Status',
+      'Raw Status',
+      'Request Type',
+      'Driver ID',
+      'Driver Name',
+      'Driver Mobile',
+      'Passenger Name',
+      'Passenger Mobile',
+      'Vehicle Registration',
+      'Vehicle Model',
+      'Car Type',
+      'Total Seats',
+      'Occupied Seats',
+      'Free Seats',
+      'Seats Requested',
+      'Ride Date',
+      'Start Time',
+      'End Time',
+      'Scheduled At',
+      'Pickup Address',
+      'Drop Address',
+      'Boarding OTP',
+      'OTP Verified',
+      'Attendance Status',
+      'Cancel Date',
+      'Cancel Time',
+      'Cancel Reason',
+      'Notes',
+      'Created At',
+      'Updated At',
+    ];
+    const rows = filteredRides.map((r) => {
+      const occ = Array.isArray(r.occupiedSeats) ? r.occupiedSeats : [];
+      const totalS = Number(r.totalSeats || 4);
+      const statusLabel = r.status === 'RIDE_STARTED' ? 'Active' : r.status === 'CANCELLED' ? (r.rawStatus === 'NOT_COMING' ? 'Not Coming' : 'Cancelled') : 'Completed';
+      return [
+        computeUniqueRideId(r),
+        r.id || '',
+        r._source || 'LEGACY',
+        statusLabel,
+        r.rawStatus || r.status || '',
+        r.requestType || 'NOW',
+        r.driverId || '',
+        r.driverName || 'Unassigned',
+        r.mobileNumber || '',
+        r.customerName || '',
+        r.customerMobile || '',
+        r.vehicleRegistration || '',
+        r.vehicleModel || '',
+        r.carType || 'Sedan',
+        totalS,
+        occ.join(', '),
+        Math.max(0, totalS - occ.length),
+        r.seatsRequested ?? occ.length ?? 1,
+        fmtDate(r.startTime),
+        fmtTime(r.startTime),
+        r.endTime ? fmtTime(r.endTime) : 'Live',
+        r.scheduledAt || '',
+        r.pickupAddress || '',
+        r.destinationAddress || '',
+        r.boardingOtp || '',
+        r.otpVerified ? 'Yes' : 'No',
+        r.attendanceStatus || '',
+        r.cancelledAt ? fmtDate(r.cancelledAt) : '',
+        r.cancelledAt ? fmtTime(r.cancelledAt) : '',
+        r.cancelReason || '',
+        r.notes || '',
+        r.createdAt || r.startTime || '',
+        r.updatedAt || '',
+      ];
+    });
+    triggerCsvDownload('fleetpulse-rides.csv', [headers, ...rows]);
+    toast(`Exported ${filteredRides.length} ride(s) with all fields to CSV`);
   };
 
   const handleRegisterDriver = async (e: React.FormEvent) => {
@@ -1438,16 +1622,102 @@ export const MonitorConsolePage: React.FC = () => {
 
             const downloadBookingsCsv = () => {
               const rows = [
-                ['Type', 'Customer', 'Driver', 'Pickup', 'Drop', 'Seat / Seats', 'Status', 'Date'],
-                ...bookings.map((b) => ['SEAT_BOOKING', b.customerName, b.driverName, b.pickupStop, b.dropStop, b.seatNumber, b.status, b.createdAt || '']),
-                ...dispatchRequests.map((r) => ['RIDE_REQUEST', r.customerName || '', r.driverName || '', r.pickupAddress || '', r.dropAddress || '', r.assignedSeats?.join(' ') || r.seatsRequested || 1, r.status, r.scheduledFor || r.createdAt || '']),
+                [
+                  'Record Type',
+                  'Record ID',
+                  'Ride ID',
+                  'Customer Name',
+                  'Customer Mobile',
+                  'Driver Name',
+                  'Driver Mobile',
+                  'Vehicle Registration',
+                  'Car Type',
+                  'Pickup Address',
+                  'Drop Address',
+                  'Seat(s)',
+                  'Seats Requested',
+                  'Request Type',
+                  'Scheduled At',
+                  'Boarding OTP',
+                  'OTP Verified',
+                  'Status',
+                  'Attendance Status',
+                  'Delay Minutes',
+                  'Delay Reason',
+                  'Payment Method',
+                  'Fare (INR)',
+                  'Cancel Reason',
+                  'Cancelled At',
+                  'Notes',
+                  'Created At',
+                ],
+                ...bookings.map((b) => [
+                  'SEAT_BOOKING',
+                  b.id || '',
+                  b.rideId || '',
+                  b.customerName || '',
+                  b.customerMobile || '',
+                  b.driverName || '',
+                  '',
+                  b.vehicleRegistration || '',
+                  b.carType || '',
+                  b.pickupStop || '',
+                  b.dropStop || '',
+                  b.seatNumber || '',
+                  1,
+                  'SEAT_BOOKING',
+                  '',
+                  '',
+                  '',
+                  b.status || '',
+                  '',
+                  b.delayMinutes ?? '',
+                  b.delayReason || '',
+                  b.paymentMethod || 'UPI',
+                  b.fareAmount ?? seatFare,
+                  '',
+                  '',
+                  '',
+                  b.createdAt || '',
+                ]),
+                ...dispatchRequests.map((r) => [
+                  'RIDE_REQUEST',
+                  r.id || '',
+                  computeUniqueRideId({
+                    id: r.id,
+                    driverId: r.driverId,
+                    vehicleRegistration: r.vehicleRegistration,
+                    status: r.status === 'ASSIGNED' || r.status === 'IN_PROGRESS' ? 'RIDE_STARTED' : r.status === 'COMPLETED' ? 'RIDE_ENDED' : 'CANCELLED',
+                    startTime: r.scheduledAt || r.createdAt,
+                  }),
+                  r.customerName || '',
+                  r.customerMobile || '',
+                  r.driverName || '',
+                  r.driverMobile || '',
+                  r.vehicleRegistration || '',
+                  r.carType || '',
+                  r.pickupAddress || '',
+                  r.dropAddress || '',
+                  Array.isArray(r.assignedSeats) ? r.assignedSeats.join(', ') : '',
+                  r.seatsRequested || 1,
+                  r.requestType || 'NOW',
+                  r.scheduledAt || r.scheduledFor || '',
+                  r.boardingOtp || '',
+                  r.otpVerified ? 'Yes' : 'No',
+                  r.status || '',
+                  r.attendanceStatus || '',
+                  '',
+                  '',
+                  '',
+                  '',
+                  r.cancelReason || '',
+                  r.cancelledAt || '',
+                  r.notes || '',
+                  r.createdAt || '',
+                ]),
               ];
-              const csv = rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-              const a = document.createElement('a');
-              a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-              a.download = 'fleetpulse-bookings.csv';
-              a.click();
-              toast(`Exported ${bookings.length + dispatchRequests.length} booking(s) to CSV`);
+              triggerCsvDownload('fleetpulse-bookings.csv', rows);
+              toast(`Exported ${bookings.length + dispatchRequests.length} booking(s) with all fields to CSV`);
             };
 
             return (
@@ -3645,19 +3915,65 @@ export const MonitorConsolePage: React.FC = () => {
             );
 
             const exportOverallReportCsv = () => {
+              const driverPerfRows = drivers.map((d) => {
+                const dRides = combinedRides.filter((r) => r.driverId === d.id);
+                const dAct = dRides.filter((r) => r.status === 'RIDE_STARTED').length;
+                const dComp = dRides.filter((r) => r.status === 'RIDE_ENDED').length;
+                const dCanc = dRides.filter((r) => r.status === 'CANCELLED').length;
+                const dSeats = bookings.filter((b) => b.driverId === d.id && b.status !== 'NOT_COMING').length;
+                const dRev = dSeats * seatFare;
+                return [
+                  d.id || '',
+                  d.fullName || '',
+                  d.mobileNumber || '',
+                  d.vehicleRegistration || 'Unassigned',
+                  d.vehicleModel || '',
+                  d.carType || 'Sedan',
+                  d.totalSeats ?? '',
+                  d.kycStatus || 'PENDING',
+                  d.accountStatus || 'ACTIVE',
+                  dRides.length,
+                  dAct,
+                  dComp,
+                  dCanc,
+                  dSeats,
+                  dRev.toFixed(2),
+                ];
+              });
               const csvRows = [
-                ['Category', 'Total', 'Active / Pending', 'Completed / Verified', 'Cancelled / Rejected', 'Health Rate', 'Insight'],
+                ['REPORT OVERVIEW'],
+                ['Generated At', new Date().toISOString(), 'Date Range', `${startKey} to ${endKey}`],
+                ['Total Revenue (INR)', totalRev.toFixed(2), 'Pending Approvals', totalPending],
+                ['Ride Completion Rate', pct(ridesCompleted, combinedRides.length), 'Fleet Assignment Rate', pct(vehAssigned, vehTotal)],
+                [],
+                ['PLATFORM OPERATIONS & HEALTH SUMMARY'],
+                ['Category', 'Total', 'Active / Pending', 'Completed / Verified', 'Cancelled / Rejected', 'Health Rate', 'Operational Insight'],
                 ...summaryRows.map((r) => [r.category, r.total, r.activePending, r.completedVerified, r.cancelledRejected, r.rate, r.insight]),
                 [],
-                ['Date (IST)', 'Total Rides', 'Completed', 'Cancelled', 'Completion Rate', 'Bookings', 'Revenue (INR)'],
-                ...dailyRows.map((d) => [d.label, d.rides, d.completed, d.cancelled, d.rate, d.bookings, d.revenue.toFixed(2)]),
+                ['DRIVER & FLEET PERFORMANCE'],
+                ['Driver ID', 'Driver Name', 'Driver Mobile', 'Vehicle Registration', 'Vehicle Model', 'Car Type', 'Total Seats', 'KYC Status', 'Account Status', 'Total Rides', 'Active Rides', 'Completed Rides', 'Cancelled Rides', 'Seats Booked', 'Revenue (INR)'],
+                ...driverPerfRows,
+                [],
+                ['DAILY ACTIVITY REPORT (IST)'],
+                ['Date (IST)', 'ISO Date', 'Total Rides', 'Active Rides', 'Completed', 'Cancelled', 'Completion Rate', 'Bookings', 'Revenue (INR)'],
+                ...dailyRows.map((d) => {
+                  const dAct = combinedRides.filter((r) => toIstDateKey(r.startedAt || r.startTime) === d.key && r.status === 'RIDE_STARTED').length;
+                  return [d.label, d.key, d.rides, dAct, d.completed, d.cancelled, d.rate, d.bookings, d.revenue.toFixed(2)];
+                }),
+                [
+                  hasCustomRange ? 'Range Total' : '7-Day Total',
+                  `${startKey} to ${endKey}`,
+                  sevenDayTotals.rides,
+                  '',
+                  sevenDayTotals.completed,
+                  sevenDayTotals.cancelled,
+                  pct(sevenDayTotals.completed, sevenDayTotals.rides),
+                  sevenDayTotals.bookings,
+                  sevenDayTotals.revenue.toFixed(2),
+                ],
               ];
-              const csv = csvRows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-              const a = document.createElement('a');
-              a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-              a.download = 'fleetpulse-overall-report.csv';
-              a.click();
-              toast('Downloaded Overall Platform Report CSV');
+              triggerCsvDownload('fleetpulse-overall-report.csv', csvRows);
+              toast('Downloaded Overall Platform Report CSV with all sections & fields');
             };
 
             const reportTableCardStyle: React.CSSProperties = {
@@ -3894,15 +4210,23 @@ export const MonitorConsolePage: React.FC = () => {
             });
             const exportLogsCsv = () => {
               const rows = [
-                ['Timestamp', 'Type', 'Title', 'Message', 'Read'],
-                ...filteredLogs.map((n) => [n.createdAt || '', n.kind || 'info', n.title || '', n.message || '', n.isRead ? 'Read' : 'Unread']),
+                ['Log ID', 'Date (IST)', 'Time (IST)', 'Timestamp (ISO)', 'Recipient Role', 'Recipient ID', 'Type', 'Event Title', 'Details', 'Read Status', 'Cleared Status'],
+                ...filteredLogs.map((n) => [
+                  n.id || '',
+                  n.createdAt ? fmtDate(n.createdAt) : '',
+                  n.createdAt ? fmtTime(n.createdAt) : '',
+                  n.createdAt || '',
+                  n.recipientRole || '',
+                  n.recipientId || '',
+                  n.kind || 'info',
+                  n.title || '',
+                  n.message || '',
+                  n.isRead ? 'Read' : 'Unread',
+                  n.isCleared ? 'Cleared' : 'Active',
+                ]),
               ];
-              const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-              const a = document.createElement('a');
-              a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-              a.download = 'fleetpulse-notification-logs.csv';
-              a.click();
-              toast(`Exported ${filteredLogs.length} notification log(s)`);
+              triggerCsvDownload('fleetpulse-notification-logs.csv', rows);
+              toast(`Exported ${filteredLogs.length} notification log(s) with all fields`);
             };
             return (
               <div className="fp-admin-page" style={{ ...s.page, overflowY: 'auto' }}>

@@ -538,6 +538,7 @@ def get_admin_overview(request):
                c.preferred_pickup AS "preferredPickup", c.preferred_drop AS "preferredDrop",
                c.preferred_car_type AS "preferredCarType", c.preferred_time AS "preferredTime",
                c.preferred_drop_time AS "preferredDropTime",
+               c.sos_number AS "sosNumber", c.sos_message AS "sosMessage",
                c.created_at AS "createdAt",
                (SELECT COUNT(*)::int FROM ride_bookings b WHERE b.customer_id = c.id) AS "bookingCount"
         FROM customers c ORDER BY c.created_at DESC

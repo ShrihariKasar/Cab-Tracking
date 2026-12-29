@@ -85,7 +85,7 @@ def notifications_list(request):
     rows = fetch_all(
         f"""
         SELECT id, recipient_role AS "recipientRole", recipient_id AS "recipientId",
-               title, message, kind, is_read AS "isRead", created_at AS "createdAt"
+               title, message, kind, is_read AS "isRead", COALESCE(is_cleared, 0) AS "isCleared", created_at AS "createdAt"
         FROM notifications
         WHERE recipient_role = %s AND (recipient_id = %s OR recipient_id = 'ALL') {cleared_clause}
         ORDER BY created_at DESC
