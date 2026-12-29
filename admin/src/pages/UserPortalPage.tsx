@@ -107,6 +107,8 @@ export const UserPortalPage: React.FC = () => {
         localStorage.setItem('fp_cust_user', JSON.stringify({ ...(user || {}), ...p }));
         setPickupAddress(p.preferredPickup || p.homeAddress || '');
         setDropAddress(p.preferredDrop || p.officeAddress || '');
+        if (p.preferredTime) setSchedTime(p.preferredTime);
+        if (p.preferredDropTime) setSchedDropTime(p.preferredDropTime);
         if (!editingProfileRef.current) {
           setProfForm({
             fullName: p.fullName || '',
@@ -754,12 +756,12 @@ export const UserPortalPage: React.FC = () => {
 
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
                           <div style={{ minWidth: 0 }}>
-                            <label style={st.lbl}>Pickup Time</label>
-                            <input style={st.inp} type="time" value={schedTime} onChange={(e) => setSchedTime(e.target.value)} required />
+                            <label style={st.lbl}>Pickup Time (Admin)</label>
+                            <input style={{ ...st.inp, opacity: 0.72, cursor: 'not-allowed' }} type="time" value={schedTime} disabled readOnly />
                           </div>
                           <div style={{ minWidth: 0 }}>
-                            <label style={st.lbl}>Drop Time</label>
-                            <input style={st.inp} type="time" value={schedDropTime} onChange={(e) => setSchedDropTime(e.target.value)} />
+                            <label style={st.lbl}>Drop Time (Admin)</label>
+                            <input style={{ ...st.inp, opacity: 0.72, cursor: 'not-allowed' }} type="time" value={schedDropTime} disabled readOnly />
                           </div>
                         </div>
 
@@ -964,12 +966,12 @@ export const UserPortalPage: React.FC = () => {
                         </div>
                       )}
                       <div>
-                        <label style={st.lbl}>Pickup Time</label>
-                        <input type="time" style={st.inp} value={schedTime} onChange={(e) => setSchedTime(e.target.value)} required />
+                        <label style={st.lbl}>Pickup Time (Admin)</label>
+                        <input type="time" style={{ ...st.inp, opacity: 0.72, cursor: 'not-allowed' }} value={schedTime} disabled readOnly />
                       </div>
                       <div>
-                        <label style={st.lbl}>Drop Time</label>
-                        <input type="time" style={st.inp} value={schedDropTime} onChange={(e) => setSchedDropTime(e.target.value)} />
+                        <label style={st.lbl}>Drop Time (Admin)</label>
+                        <input type="time" style={{ ...st.inp, opacity: 0.72, cursor: 'not-allowed' }} value={schedDropTime} disabled readOnly />
                       </div>
                       <div>
                         <label style={st.lbl}>Seats Needed</label>

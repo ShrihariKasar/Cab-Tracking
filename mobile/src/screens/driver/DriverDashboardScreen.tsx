@@ -156,20 +156,10 @@ export const DriverDashboardScreen: React.FC = () => {
     }
   };
 
-  const updateTripStatus = async (reqId: string, status: 'IN_PROGRESS' | 'COMPLETED', otp?: string) => {
+  const updateTripStatus = async (reqId: string, status: 'IN_PROGRESS' | 'COMPLETED') => {
     setBusyReqId(reqId);
     try {
-      await api.patch(
-        `/dispatch/requests/${reqId}/status`,
-        otp ? { status, otp } : { status }
-      );
-      if (status === 'IN_PROGRESS') {
-        setOtpInputs((prev) => {
-          const next = { ...prev };
-          delete next[reqId];
-          return next;
-        });
-      }
+      await api.patch(`/dispatch/requests/${reqId}/status`, { status });
       if (status === 'IN_PROGRESS' && user?.id && !gpsSnap.trackingActive) {
         try {
           const ok = await gpsService.checkAndRequestPermissions();
@@ -188,12 +178,43 @@ export const DriverDashboardScreen: React.FC = () => {
       Alert.alert(
         status === 'IN_PROGRESS' ? 'Trip Started' : 'Trip Completed',
         status === 'IN_PROGRESS'
-          ? 'Live GPS is active. Passenger and Admin have been notified.'
+          ? 'Live GPS is active. Verify each passenger OTP as they board.'
           : 'Seat freed and ride moved to History.'
       );
       await Promise.all([loadDispatch(), notif.load()]);
     } catch (err: any) {
       Alert.alert('Update Failed', err?.response?.data?.message || 'Unable to update trip status.');
+    } finally {
+      setBusyReqId(null);
+    }
+  };
+
+  const verifyPassengerOtp = async (reqId: string) => {
+    const code = (otpInputs[reqId] || '').trim();
+    if (code.length !== 4) {
+      Alert.alert('Enter OTP', 'Enter the 4-digit OTP shown on the passenger screen.');
+      return;
+    }
+    setBusyReqId(reqId);
+    try {
+      await api.patch(`/dispatch/requests/${reqId}/status`, { action: 'VERIFY_OTP', otp: code });
+      setOtpInputs((prev) => {
+        const next = { ...prev };
+        delete next[reqId];
+        return next;
+      });
+      if (user?.id && !gpsSnap.trackingActive) {
+        try {
+          const ok = await gpsService.checkAndRequestPermissions();
+          if (ok) await gpsService.startRideTracking(user.id);
+        } catch {
+          // ignore
+        }
+      }
+      Alert.alert('Passenger Boarded', 'OTP verified! Admin has been notified that the passenger got into the car.');
+      await Promise.all([loadDispatch(), notif.load()]);
+    } catch (err: any) {
+      Alert.alert('Invalid OTP', err?.response?.data?.message || 'Please check the 4-digit OTP and try again.');
     } finally {
       setBusyReqId(null);
     }
@@ -343,7 +364,25 @@ export const DriverDashboardScreen: React.FC = () => {
               </Text>
             </View>
           ) : (
-            requests.map((r, idx) => {
+            <>
+              {requests.some((r) => r.status === 'IN_PROGRESS') ? (
+                <View style={styles.boardedPill}>
+                  <AppIcon name="navigation" size={14} color="#059669" />
+                  <Text style={styles.boardedPillText}>Trip Live · Verify each passenger OTP as they board</Text>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  disabled={busyReqId !== null}
+                  onPress={() => updateTripStatus(requests[0].id, 'IN_PROGRESS')}
+                  style={[styles.primaryCta, { backgroundColor: '#2563EB' }, busyReqId !== null && styles.btnDisabled]}
+                >
+                  <AppIcon name="navigation" size={16} color="#FFFFFF" />
+                  <Text style={styles.primaryCtaText}>
+                    {busyReqId !== null ? 'Starting Trip...' : 'Start Trip'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {requests.map((r, idx) => {
               const pal = badgePalette(r.status);
               const showGuard = needsNightGuard(r.customerGender, r.scheduledAt || r.createdAt);
               const hasPickup = r.pickupLat != null && r.pickupLng != null;
@@ -449,50 +488,53 @@ export const DriverDashboardScreen: React.FC = () => {
                   ) : null}
 
                   {/* Trip Actions — NO Cancel button allowed for drivers */}
-                  {r.status === 'ASSIGNED' && (
+                  {r.otpRequired && !r.otpVerified ? (
                     <View style={styles.otpActionWrap}>
-                      {r.otpRequired && !r.otpVerified ? (
-                        <TextInput
-                          value={otpInputs[r.id] || ''}
-                          onChangeText={(txt) =>
-                            setOtpInputs((prev) => ({
-                              ...prev,
-                              [r.id]: txt.replace(/\D/g, '').slice(0, 4),
-                            }))
-                          }
-                          placeholder="Enter 4-digit Passenger OTP"
-                          placeholderTextColor={Theme.colors.textMuted}
-                          keyboardType="number-pad"
-                          maxLength={4}
-                          style={styles.otpInput}
-                        />
+                      <TextInput
+                        value={otpInputs[r.id] || ''}
+                        onChangeText={(txt) =>
+                          setOtpInputs((prev) => ({
+                            ...prev,
+                            [r.id]: txt.replace(/\D/g, '').slice(0, 4),
+                          }))
+                        }
+                        placeholder="Enter 4-digit Passenger OTP"
+                        placeholderTextColor={Theme.colors.textMuted}
+                        keyboardType="number-pad"
+                        maxLength={4}
+                        style={styles.otpInput}
+                      />
+                      <TouchableOpacity
+                        disabled={busy}
+                        onPress={() => verifyPassengerOtp(r.id)}
+                        style={[styles.primaryCta, busy && styles.btnDisabled]}
+                      >
+                        <AppIcon name="shield" size={16} color="#FFFFFF" />
+                        <Text style={styles.primaryCtaText}>{busy ? 'Verifying...' : 'Verify OTP'}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <View style={styles.otpActionWrap}>
+                      {r.otpVerified ? (
+                        <View style={styles.boardedPill}>
+                          <AppIcon name="check-circle" size={14} color="#059669" />
+                          <Text style={styles.boardedPillText}>Boarded · OTP Verified</Text>
+                        </View>
                       ) : null}
                       <TouchableOpacity
                         disabled={busy}
-                        onPress={() => updateTripStatus(r.id, 'IN_PROGRESS', otpInputs[r.id])}
-                        style={[styles.primaryCta, busy && styles.btnDisabled]}
+                        onPress={() => updateTripStatus(r.id, 'COMPLETED')}
+                        style={[styles.completeCta, busy && styles.btnDisabled]}
                       >
-                        <AppIcon name="navigation" size={16} color="#FFFFFF" />
-                        <Text style={styles.primaryCtaText}>
-                          {busy ? 'Starting...' : r.otpRequired && !r.otpVerified ? 'Verify OTP & Start Trip' : 'Start Trip'}
-                        </Text>
+                        <AppIcon name="check-circle" size={16} color="#FFFFFF" />
+                        <Text style={styles.primaryCtaText}>{busy ? 'Completing...' : 'Complete & Free Seat'}</Text>
                       </TouchableOpacity>
                     </View>
                   )}
-
-                  {r.status === 'IN_PROGRESS' && (
-                    <TouchableOpacity
-                      disabled={busy}
-                      onPress={() => updateTripStatus(r.id, 'COMPLETED')}
-                      style={[styles.completeCta, busy && styles.btnDisabled]}
-                    >
-                      <AppIcon name="check-circle" size={16} color="#FFFFFF" />
-                      <Text style={styles.primaryCtaText}>{busy ? 'Completing...' : 'Complete & Free Seat'}</Text>
-                    </TouchableOpacity>
-                  )}
                 </View>
               );
-            })
+            })}
+            </>
           )}
         </View>
       </ScrollView>
@@ -780,5 +822,22 @@ const styles = StyleSheet.create({
     letterSpacing: 4,
     textAlign: 'center',
     color: Theme.colors.text,
+  },
+  boardedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: 'rgba(16,185,129,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(16,185,129,0.35)',
+  },
+  boardedPillText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#047857',
   },
 });

@@ -173,6 +173,8 @@ export const CustomerDashboardScreen: React.FC = () => {
         setProfile(p);
         setPickupAddress(p.preferredPickup || p.homeAddress || '');
         setDropAddress(p.preferredDrop || p.officeAddress || '');
+        if (p.preferredTime) setSchedTime(p.preferredTime);
+        if (p.preferredDropTime) setSchedDropTime(p.preferredDropTime);
         if (!editingProfileRef.current) {
           setProfForm({
             fullName: p.fullName || '',
@@ -966,45 +968,20 @@ export const CustomerDashboardScreen: React.FC = () => {
 
             <View style={styles.twoCol}>
               <View style={[styles.field, styles.flex1]}>
-                <Text style={styles.label}>PICKUP TIME</Text>
-                <View style={styles.iconInput}>
+                <Text style={styles.label}>PICKUP TIME (ADMIN)</Text>
+                <View style={[styles.iconInput, { opacity: 0.72 }]}>
                   <AppIcon name="clock" size={15} color={Theme.colors.accentDark} />
-                  <TextInput value={schedTime} onChangeText={setSchedTime} placeholder="09:00" placeholderTextColor={Theme.colors.textMuted} style={styles.iconInputText} />
+                  <TextInput value={schedTime} editable={false} placeholder="Assigned by Admin" placeholderTextColor={Theme.colors.textMuted} style={styles.iconInputText} />
                 </View>
               </View>
               <View style={[styles.field, styles.flex1]}>
-                <Text style={styles.label}>DROP TIME</Text>
-                <View style={styles.iconInput}>
+                <Text style={styles.label}>DROP TIME (ADMIN)</Text>
+                <View style={[styles.iconInput, { opacity: 0.72 }]}>
                   <AppIcon name="clock" size={15} color={Theme.colors.textMuted} />
-                  <TextInput value={schedDropTime} onChangeText={setSchedDropTime} placeholder="18:00" placeholderTextColor={Theme.colors.textMuted} style={styles.iconInputText} />
+                  <TextInput value={schedDropTime} editable={false} placeholder="Assigned by Admin" placeholderTextColor={Theme.colors.textMuted} style={styles.iconInputText} />
                 </View>
               </View>
             </View>
-
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickTimeRow}>
-              {QUICK_TIMES.map((tm) => (
-                <TouchableOpacity
-                  key={tm}
-                  onPress={() => {
-                    if (Number(tm.slice(0, 2)) < 12) setSchedTime(tm);
-                    else setSchedDropTime(tm);
-                  }}
-                  style={[
-                    styles.quickTimePill,
-                    (schedTime === tm || schedDropTime === tm) && styles.quickTimePillActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.quickTimeText,
-                      (schedTime === tm || schedDropTime === tm) && styles.quickTimeTextActive,
-                    ]}
-                  >
-                    {tm}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
 
             {/* Full-Width Notes Row */}
             <View style={styles.field}>
@@ -1405,12 +1382,12 @@ export const CustomerDashboardScreen: React.FC = () => {
             {renderUnifiedABRoute(pickupAddress, dropAddress, 'ADMIN')}
             <View style={styles.twoCol}>
               <View style={[styles.field, styles.flex1]}>
-                <Text style={styles.label}>PICKUP TIME</Text>
-                <TextInput value={schedTime} onChangeText={setSchedTime} style={styles.input} />
+                <Text style={styles.label}>PICKUP TIME (ADMIN)</Text>
+                <TextInput value={schedTime} editable={false} style={[styles.input, { opacity: 0.72 }]} />
               </View>
               <View style={[styles.field, styles.flex1]}>
-                <Text style={styles.label}>DROP TIME</Text>
-                <TextInput value={schedDropTime} onChangeText={setSchedDropTime} style={styles.input} />
+                <Text style={styles.label}>DROP TIME (ADMIN)</Text>
+                <TextInput value={schedDropTime} editable={false} style={[styles.input, { opacity: 0.72 }]} />
               </View>
             </View>
             <View style={styles.field}>

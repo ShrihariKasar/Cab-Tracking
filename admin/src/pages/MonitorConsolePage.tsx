@@ -338,7 +338,7 @@ export const MonitorConsolePage: React.FC = () => {
   const [pwDriver, setPwDriver] = useState<{ id: string; fullName: string } | null>(null);
   const [drvNewPw, setDrvNewPw] = useState('');
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
-  const [usrForm, setUsrForm] = useState({ fullName: '', mobileNumber: '', email: '', gender: '', password: '', dateOfBirth: '1996-04-12', preferredPickup: '', preferredDrop: '', preferredTime: '', preferredDropTime: '', preferredCarType: 'Sedan' });
+  const [usrForm, setUsrForm] = useState({ fullName: '', mobileNumber: '', email: '', gender: '', password: '', confirmPassword: '', dateOfBirth: '1996-04-12', preferredPickup: '', preferredDrop: '', preferredTime: '', preferredDropTime: '', preferredCarType: 'Sedan' });
   const [usrErr, setUsrErr] = useState('');
   const [mapFilterTab, setMapFilterTab] = useState<'ALL' | 'LIVE' | 'IDLE'>('ALL');
   const [mapVehicleType, setMapVehicleType] = useState<string>('');
@@ -2204,7 +2204,7 @@ export const MonitorConsolePage: React.FC = () => {
                     <Download size={14} /> Export CSV
                   </button>
                   {!isMaster && (
-                    <button type="button" onClick={() => { setEditingUserId(null); setUsrForm({ fullName: '', mobileNumber: '', email: '', gender: '', password: '', dateOfBirth: '1996-04-12', preferredPickup: '', preferredDrop: '', preferredTime: '', preferredDropTime: '', preferredCarType: 'Sedan' }); setUsrErr(''); setShowUserModal(true); }} style={{ ...s.btnGreen, padding: '8px 14px', fontSize: 13 }}>
+                    <button type="button" onClick={() => { setEditingUserId(null); setUsrForm({ fullName: '', mobileNumber: '', email: '', gender: '', password: '', confirmPassword: '', dateOfBirth: '1996-04-12', preferredPickup: '', preferredDrop: '', preferredTime: '', preferredDropTime: '', preferredCarType: 'Sedan' }); setUsrErr(''); setShowUserModal(true); }} style={{ ...s.btnGreen, padding: '8px 14px', fontSize: 13 }}>
                       <Plus size={15} /> Create User
                     </button>
                   )}
@@ -2243,6 +2243,7 @@ export const MonitorConsolePage: React.FC = () => {
                                   email: c.email || '',
                                   gender: c.gender || '',
                                   password: '',
+                                  confirmPassword: '',
                                   dateOfBirth: c.dateOfBirth || '1996-04-12',
                                   preferredPickup: c.preferredPickup || '',
                                   preferredDrop: c.preferredDrop || '',
@@ -2306,6 +2307,7 @@ export const MonitorConsolePage: React.FC = () => {
                               email: c.email || '',
                               gender: c.gender || '',
                               password: '',
+                              confirmPassword: '',
                               dateOfBirth: c.dateOfBirth || '1996-04-12',
                               preferredPickup: c.preferredPickup || '',
                               preferredDrop: c.preferredDrop || '',
@@ -4120,6 +4122,10 @@ export const MonitorConsolePage: React.FC = () => {
                 setUsrErr(editingUserId ? 'Name, mobile, and optional password (6+ chars) must be valid.' : 'Name, mobile, and password (6+ chars) are required.');
                 return;
               }
+              if ((!editingUserId || usrForm.password) && usrForm.password !== usrForm.confirmPassword) {
+                setUsrErr('Password and Confirm Password do not match.');
+                return;
+              }
               try {
                 if (editingUserId) {
                   await adminApi.patch(`/admin/users/${editingUserId}`, {
@@ -4156,7 +4162,7 @@ export const MonitorConsolePage: React.FC = () => {
                 }
                 setShowUserModal(false);
                 setEditingUserId(null);
-                setUsrForm({ fullName: '', mobileNumber: '', email: '', gender: '', password: '', dateOfBirth: '1996-04-12', preferredPickup: '', preferredDrop: '', preferredTime: '', preferredDropTime: '', preferredCarType: 'Sedan' });
+                setUsrForm({ fullName: '', mobileNumber: '', email: '', gender: '', password: '', confirmPassword: '', dateOfBirth: '1996-04-12', preferredPickup: '', preferredDrop: '', preferredTime: '', preferredDropTime: '', preferredCarType: 'Sedan' });
                 loadAll();
               } catch (err: any) {
                 setUsrErr(err?.response?.data?.message || 'Failed to save user');
@@ -4184,6 +4190,10 @@ export const MonitorConsolePage: React.FC = () => {
               <div>
                 <label style={s.lbl}>{editingUserId ? 'New Password (Optional, 6+ chars)' : 'Password (min 6 chars)'}</label>
                 <input style={s.inp} type="password" placeholder={editingUserId ? 'Leave blank to keep current' : 'Password'} value={usrForm.password} onChange={(e) => setUsrForm({ ...usrForm, password: e.target.value })} required={!editingUserId} />
+              </div>
+              <div>
+                <label style={s.lbl}>{editingUserId ? 'Confirm New Password' : 'Confirm Password'}</label>
+                <input style={s.inp} type="password" placeholder="Re-enter password" value={usrForm.confirmPassword} onChange={(e) => setUsrForm({ ...usrForm, confirmPassword: e.target.value })} required={!editingUserId || Boolean(usrForm.password)} />
               </div>
               <div><label style={s.lbl}>Date of Birth</label><DateInputDMY style={s.inp} value={usrForm.dateOfBirth} onChange={(v) => setUsrForm({ ...usrForm, dateOfBirth: v })} /></div>
               <div><label style={s.lbl}>Preferred Pickup</label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="e.g. Kharadi" value={usrForm.preferredPickup} onChange={(v) => setUsrForm({ ...usrForm, preferredPickup: v })} /></div>

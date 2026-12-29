@@ -155,14 +155,33 @@ export const DriverPortalPage: React.FC = () => {
     );
   };
 
-  const updateReqStatus = async (id: string, status: 'IN_PROGRESS' | 'COMPLETED', otp?: string) => {
+  const updateReqStatus = async (id: string, status: 'IN_PROGRESS' | 'COMPLETED') => {
     try {
       await api.patch(
         `/dispatch/requests/${id}/status`,
-        otp ? { status, otp } : { status },
+        { status },
         { headers: { Authorization: `Bearer ${token}` } }
       );
-      toast(status === 'IN_PROGRESS' ? 'OTP verified — Trip started!' : 'Trip completed & seat freed!');
+      toast(status === 'IN_PROGRESS' ? 'Trip started! Vehicle is now live.' : 'Trip completed & seat freed!');
+      loadDriverData();
+    } catch (err: any) {
+      toast(err?.response?.data?.message || 'Unable to update status', 'error');
+    }
+  };
+
+  const verifyPassengerOtp = async (id: string) => {
+    const code = (otpInputs[id] || '').trim();
+    if (code.length !== 4) {
+      toast('Enter the 4-digit OTP shown on the passenger screen', 'error');
+      return;
+    }
+    try {
+      await api.patch(
+        `/dispatch/requests/${id}/status`,
+        { action: 'VERIFY_OTP', otp: code },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast('Passenger OTP verified! Admin notified that passenger boarded.');
       setOtpInputs((prev) => {
         const next = { ...prev };
         delete next[id];
@@ -170,7 +189,7 @@ export const DriverPortalPage: React.FC = () => {
       });
       loadDriverData();
     } catch (err: any) {
-      toast(err?.response?.data?.message || 'Unable to update status', 'error');
+      toast(err?.response?.data?.message || 'Invalid OTP', 'error');
     }
   };
 
@@ -457,7 +476,24 @@ export const DriverPortalPage: React.FC = () => {
                   </div>
 
                   <div className="fp-floating-card" style={st.panel}>
-                    <h3 style={{ margin: '0 0 12px', fontSize: 16 }}>Assigned Passenger Stops ({requests.length})</h3>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+                      <h3 style={{ margin: 0, fontSize: 16 }}>Assigned Passenger Stops ({requests.length})</h3>
+                      {requests.length > 0 && (
+                        requests.some((r) => r.status === 'IN_PROGRESS') ? (
+                          <span style={{ padding: '5px 12px', borderRadius: 999, background: 'rgba(16,185,129,0.14)', color: '#059669', fontSize: 12, fontWeight: 800 }}>
+                            ● Trip Live
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => updateReqStatus(requests[0].id, 'IN_PROGRESS')}
+                            style={{ ...st.btnPrimary, background: '#2563EB', minHeight: 38, padding: '0 16px' }}
+                          >
+                            Start Trip
+                          </button>
+                        )
+                      )}
+                    </div>
                     {requests.length === 0 ? (
                       <EmptyState icon={<Navigation size={22} />} title="Waiting for dispatch" subtitle="Admin will assign passenger ride requests to your vehicle based on seat capacity." />
                     ) : (
@@ -506,34 +542,37 @@ export const DriverPortalPage: React.FC = () => {
                             })()}
                             {r.notes && <div style={{ fontSize: 12, color: 'var(--fp-muted, #64748b)' }}>Note: {r.notes}</div>}
 
-                            {r.status === 'ASSIGNED' && r.otpRequired && !r.otpVerified && (
-                              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                            {r.otpRequired && !r.otpVerified ? (
+                              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 2 }}>
                                 <input
                                   type="text"
                                   inputMode="numeric"
                                   maxLength={4}
-                                  placeholder="Enter 4-digit Passenger OTP"
+                                  placeholder="4-digit Passenger OTP"
                                   value={otpInputs[r.id] || ''}
                                   onChange={(e) => setOtpInputs((prev) => ({ ...prev, [r.id]: e.target.value.replace(/\D/g, '').slice(0, 4) }))}
-                                  style={{ ...st.inp, flex: 1, minWidth: 160, fontFamily: 'monospace', fontWeight: 800, letterSpacing: 3, textAlign: 'center' }}
+                                  style={{ ...st.inp, flex: 1, minWidth: 145, fontFamily: 'monospace', fontWeight: 800, letterSpacing: 3, textAlign: 'center' }}
                                 />
-                              </div>
-                            )}
-
-                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
-                              {r.status === 'ASSIGNED' && (
                                 <button
                                   type="button"
-                                  onClick={() => updateReqStatus(r.id, 'IN_PROGRESS', otpInputs[r.id])}
-                                  style={{ ...st.btnPrimary, background: '#2563EB', flex: 1 }}
+                                  onClick={() => verifyPassengerOtp(r.id)}
+                                  style={{ ...st.btnPrimary, background: '#2563EB', minHeight: 42, padding: '0 18px' }}
                                 >
-                                  {r.otpRequired && !r.otpVerified ? 'Verify OTP & Start Trip' : 'Start Trip'}
+                                  Verify OTP
                                 </button>
-                              )}
-                              <button type="button" onClick={() => updateReqStatus(r.id, 'COMPLETED')} style={{ ...st.btnEmerald, flex: 1 }}>
-                                Complete &amp; Free Seat
-                              </button>
-                            </div>
+                              </div>
+                            ) : (
+                              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 2 }}>
+                                {r.otpVerified ? (
+                                  <span style={{ padding: '5px 10px', borderRadius: 999, background: 'rgba(16,185,129,0.14)', color: '#059669', fontSize: 12, fontWeight: 800 }}>
+                                    ✓ Boarded (OTP Verified)
+                                  </span>
+                                ) : null}
+                                <button type="button" onClick={() => updateReqStatus(r.id, 'COMPLETED')} style={{ ...st.btnEmerald, flex: 1 }}>
+                                  Complete &amp; Free Seat
+                                </button>
+                              </div>
+                            )}
                           </motion.div>
                         ))}
                       </div>

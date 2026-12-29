@@ -368,11 +368,12 @@ def dispatch_requests(request):
         seats_req = max(1, min(6, int(body.get("seatsRequested") or 1)))
         notes = (body.get("notes") or "").strip() or None
         cust_row = fetch_one(
-            "SELECT preferred_pickup, preferred_drop, home_address, office_address FROM customers WHERE id = %s",
+            "SELECT preferred_pickup, preferred_drop, home_address, office_address, preferred_time, preferred_drop_time FROM customers WHERE id = %s",
             [sub],
         )
         assigned_pickup = ((cust_row or {}).get("preferred_pickup") or (cust_row or {}).get("home_address") or "").strip()
         assigned_drop = ((cust_row or {}).get("preferred_drop") or (cust_row or {}).get("office_address") or "").strip()
+        assigned_time = ((cust_row or {}).get("preferred_time") or "").strip()
         if assigned_pickup and assigned_drop:
             pickup = assigned_pickup
             drop = assigned_drop
@@ -380,6 +381,8 @@ def dispatch_requests(request):
             return JsonResponse({"success": False, "message": "Pickup and Drop locations must be assigned by Admin"}, status=400)
         if req_type == "SCHEDULED" and not scheduled_at:
             return JsonResponse({"success": False, "message": "Schedule date & time is required"}, status=400)
+        if req_type == "SCHEDULED" and scheduled_at and assigned_time:
+            scheduled_at = f"{scheduled_at[:10]}T{assigned_time[:5]}"
 
         now_local = _now_app_tz()
         today_local_str = now_local.strftime("%Y-%m-%d")
@@ -652,18 +655,54 @@ def update_dispatch_status(request, req_id: str):
         if status != "CANCELLED":
             return JsonResponse({"success": False, "message": "Customers can only cancel or reschedule their own request"}, status=403)
     elif role == "DRIVER":
-        if rr.get("driver_id") != sub or status not in ("IN_PROGRESS", "COMPLETED"):
+        if rr.get("driver_id") != sub:
             return JsonResponse({"success": False, "message": "Invalid driver status update"}, status=403)
-        if status == "IN_PROGRESS":
+        if action == "VERIFY_OTP":
             expected_otp = str(rr.get("boarding_otp") or "").strip()
-            already_verified = int(rr.get("otp_verified") or 0) == 1
-            if expected_otp and not already_verified:
-                supplied_otp = str(body.get("otp") or "").strip()
-                if supplied_otp != expected_otp:
-                    return JsonResponse(
-                        {"success": False, "message": "Enter the valid 4-digit boarding OTP from the passenger to start the trip."},
-                        status=400,
-                    )
+            supplied_otp = str(body.get("otp") or "").strip()
+            if expected_otp and supplied_otp != expected_otp:
+                return JsonResponse(
+                    {"success": False, "message": "Invalid 4-digit boarding OTP. Ask the passenger for their OTP."},
+                    status=400,
+                )
+            execute(
+                "UPDATE ride_requests SET otp_verified = 1, status = 'IN_PROGRESS', updated_at = %s WHERE id = %s",
+                [now_iso, req_id],
+            )
+            cust_row = fetch_one("SELECT full_name FROM customers WHERE id = %s", [rr["customer_id"]])
+            drv_row = fetch_one(
+                "SELECT d.full_name, v.registration_number FROM drivers d LEFT JOIN vehicles v ON v.driver_id = d.id WHERE d.id = %s",
+                [sub],
+            )
+            cust_name = (cust_row or {}).get("full_name") or "Passenger"
+            drv_name = (drv_row or {}).get("full_name") or "Driver"
+            veh_reg = (drv_row or {}).get("registration_number") or "Assigned Car"
+            from .views_notifications import create_notification
+            create_notification(
+                "ADMIN",
+                "ALL",
+                "Passenger Boarded",
+                f"{cust_name} has got into the car ({veh_reg} · Driver: {drv_name}).",
+                "success",
+            )
+            create_notification(
+                "CUSTOMER",
+                rr["customer_id"],
+                "OTP Verified — Boarded",
+                f"Your boarding OTP was verified by {drv_name}. Have a safe ride!",
+                "success",
+            )
+            try:
+                execute(
+                    "UPDATE drivers SET availability_status = 'ON_RIDE', internet_connected = TRUE, gps_enabled = TRUE WHERE id = %s",
+                    [sub],
+                )
+            except Exception:
+                pass
+            _emit_dispatch_update("OTP_VERIFIED", {"requestId": req_id, "customerId": rr["customer_id"], "driverId": sub})
+            return JsonResponse({"success": True, "data": {"otpVerified": True, "status": "IN_PROGRESS"}})
+        if status not in ("IN_PROGRESS", "COMPLETED"):
+            return JsonResponse({"success": False, "message": "Invalid driver status update"}, status=403)
     elif role == "ADMIN":
         if status not in ("PENDING", "IN_PROGRESS", "COMPLETED", "CANCELLED"):
             return JsonResponse({"success": False, "message": "Invalid status"}, status=400)
@@ -692,8 +731,11 @@ def update_dispatch_status(request, req_id: str):
         if rr.get("driver_id"):
             create_notification("DRIVER", rr["driver_id"], "Passenger Cancelled", f"Passenger cancelled ride ({rr['pickup_address']}). Seat freed.", "warning")
     else:
-        if status == "IN_PROGRESS":
-            execute("UPDATE ride_requests SET status = %s, otp_verified = 1, updated_at = %s WHERE id = %s", [status, now_iso, req_id])
+        if status == "IN_PROGRESS" and rr.get("driver_id"):
+            execute(
+                "UPDATE ride_requests SET status = 'IN_PROGRESS', updated_at = %s WHERE driver_id = %s AND status = 'ASSIGNED'",
+                [now_iso, rr.get("driver_id")],
+            )
         else:
             execute("UPDATE ride_requests SET status = %s, updated_at = %s WHERE id = %s", [status, now_iso, req_id])
         from .views_notifications import create_notification
