@@ -66,6 +66,8 @@ def ensure_dispatch_table():
         "ALTER TABLE ride_requests ADD COLUMN attendance_status TEXT DEFAULT 'COMING'",
         "ALTER TABLE ride_requests ADD COLUMN last_driver_id TEXT",
         "ALTER TABLE ride_requests ADD COLUMN cancelled_by_role TEXT",
+        "ALTER TABLE ride_requests ADD COLUMN cancel_reason TEXT",
+        "ALTER TABLE ride_requests ADD COLUMN cancelled_at TEXT",
     ):
         try:
             execute(col_def)
@@ -284,6 +286,7 @@ def dispatch_requests(request):
                        COALESCE(rr.attendance_status, 'COMING') AS "attendanceStatus",
                        rr.driver_id AS "driverId", rr.last_driver_id AS "lastDriverId",
                        rr.assigned_seats AS "assignedSeats", rr.cancelled_by_role AS "cancelledByRole",
+                       rr.cancel_reason AS "cancelReason", rr.cancelled_at AS "cancelledAt",
                        rr.created_at AS "createdAt", rr.updated_at AS "updatedAt",
                        c.full_name AS "customerName", c.mobile_number AS "customerMobile", c.gender AS "customerGender",
                        d.full_name AS "driverName", d.mobile_number AS "driverMobile",
@@ -308,6 +311,7 @@ def dispatch_requests(request):
                        COALESCE(rr.attendance_status, 'COMING') AS "attendanceStatus",
                        COALESCE(rr.driver_id, rr.last_driver_id) AS "driverId",
                        rr.assigned_seats AS "assignedSeats", rr.cancelled_by_role AS "cancelledByRole",
+                       rr.cancel_reason AS "cancelReason", rr.cancelled_at AS "cancelledAt",
                        rr.created_at AS "createdAt", rr.updated_at AS "updatedAt",
                        c.full_name AS "customerName", c.mobile_number AS "customerMobile", c.gender AS "customerGender",
                        d.full_name AS "driverName", d.mobile_number AS "driverMobile",
@@ -594,10 +598,12 @@ def update_dispatch_status(request, req_id: str):
                     SET attendance_status = 'ABSENT_HIDDEN', status = 'CANCELLED',
                         last_driver_id = COALESCE(driver_id, last_driver_id),
                         cancelled_by_role = 'CUSTOMER',
+                        cancel_reason = %s,
+                        cancelled_at = %s,
                         driver_id = NULL, vehicle_id = NULL, assigned_seats = '[]', updated_at = %s
                     WHERE id = %s
                     """,
-                    [now_iso, req_id],
+                    [(body.get("cancelReason") or body.get("reason") or "Marked Not Coming (>2h before trip)").strip(), now_iso, now_iso, req_id],
                 )
                 from .views_notifications import create_notification
                 create_notification("ADMIN", "ALL", "Passenger Absent (>2h)", f"Passenger marked Not Coming (>2h notice) for ride {req_id}.", "warning")
@@ -611,10 +617,12 @@ def update_dispatch_status(request, req_id: str):
                 SET attendance_status = 'NOT_COMING', status = 'NOT_COMING',
                     last_driver_id = COALESCE(driver_id, last_driver_id),
                     cancelled_by_role = 'CUSTOMER',
+                    cancel_reason = %s,
+                    cancelled_at = %s,
                     driver_id = NULL, vehicle_id = NULL, assigned_seats = '[]', updated_at = %s
                 WHERE id = %s
                 """,
-                [now_iso, req_id],
+                [(body.get("cancelReason") or body.get("reason") or "Marked Not Coming (<2h notice)").strip(), now_iso, now_iso, req_id],
             )
             from .views_notifications import create_notification
             create_notification("ADMIN", "ALL", "Passenger Not Coming", f"Passenger marked Not Coming (<2h notice) for ride {req_id}.", "warning")
@@ -634,16 +642,21 @@ def update_dispatch_status(request, req_id: str):
         return JsonResponse({"success": False, "message": "Access denied"}, status=403)
 
     if status == "CANCELLED":
+        cancel_reason = (body.get("cancelReason") or body.get("reason") or "").strip()
+        if not cancel_reason:
+            cancel_reason = "Cancelled by Passenger" if role == "CUSTOMER" else f"Cancelled by {role.title()}"
         execute(
             """
             UPDATE ride_requests
             SET status = 'CANCELLED',
                 last_driver_id = COALESCE(driver_id, last_driver_id),
                 cancelled_by_role = %s,
+                cancel_reason = %s,
+                cancelled_at = %s,
                 driver_id = NULL, vehicle_id = NULL, assigned_seats = '[]', updated_at = %s
             WHERE id = %s
             """,
-            [role, now_iso, req_id],
+            [role, cancel_reason, now_iso, now_iso, req_id],
         )
         from .views_notifications import create_notification
         create_notification("ADMIN", "ALL", "Ride Cancelled", f"Ride {req_id} was cancelled ({rr['pickup_address']}).", "warning")

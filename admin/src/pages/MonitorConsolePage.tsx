@@ -595,6 +595,16 @@ export const MonitorConsolePage: React.FC = () => {
           officeAddress: '',
           status: normStatus,
           rawStatus: dr.attendanceStatus === 'ABSENT_HIDDEN' ? 'ABSENT_HIDDEN' : st,
+          cancelledAt: normStatus === 'CANCELLED' ? (dr.cancelledAt || dr.updatedAt || dr.createdAt) : null,
+          cancelReason: normStatus === 'CANCELLED'
+            ? (dr.cancelReason || (dr.attendanceStatus === 'ABSENT_HIDDEN'
+                ? 'Marked Not Coming (>2h before trip)'
+                : st === 'NOT_COMING'
+                  ? 'Marked Not Coming (<2h notice)'
+                  : dr.cancelledByRole
+                    ? `Cancelled by ${dr.cancelledByRole === 'CUSTOMER' ? 'Passenger' : dr.cancelledByRole}`
+                    : 'Cancelled by Passenger'))
+            : '',
           _source: 'DISPATCH' as const,
         };
       });
@@ -1193,10 +1203,24 @@ export const MonitorConsolePage: React.FC = () => {
                               </button>
                             </div>
                           </td>
-                          <td style={{ ...tdTop, whiteSpace: 'nowrap' }}>
+                          <td style={{ ...tdTop, minWidth: 165 }}>
                             <span style={{ ...s.badge, background: r.status === 'RIDE_STARTED' ? '#dcfce7' : r.status === 'CANCELLED' ? '#fee2e2' : '#e0f2fe', color: r.status === 'RIDE_STARTED' ? '#15803d' : r.status === 'CANCELLED' ? '#b91c1c' : '#0369a1' }}>
                               {r.status === 'RIDE_STARTED' ? 'Active' : r.status === 'CANCELLED' ? (r.rawStatus === 'NOT_COMING' ? 'Not Coming' : 'Cancelled') : 'Completed'}
                             </span>
+                            {r.status === 'CANCELLED' && (
+                              <div style={{ marginTop: 6, fontSize: 11.5, lineHeight: 1.4 }}>
+                                {r.cancelledAt && (
+                                  <div style={{ color: '#475569', fontWeight: 600 }}>
+                                    {fmtDate(r.cancelledAt)} · {fmtTime(r.cancelledAt)}
+                                  </div>
+                                )}
+                                {r.cancelReason && (
+                                  <div style={{ color: '#b91c1c', marginTop: 2 }}>
+                                    Reason: {r.cancelReason}
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </td>
                           <td style={{ ...tdTop, whiteSpace: 'nowrap' }}>
                             {r.driverId ? (
