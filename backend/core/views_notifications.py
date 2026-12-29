@@ -21,10 +21,15 @@ def ensure_notifications_table():
             message TEXT NOT NULL,
             kind TEXT NOT NULL DEFAULT 'info',
             is_read INTEGER NOT NULL DEFAULT 0,
+            is_cleared INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL
         )
         """
     )
+    try:
+        execute("ALTER TABLE notifications ADD COLUMN is_cleared INTEGER NOT NULL DEFAULT 0")
+    except Exception:
+        pass
     _NOTIF_TABLE_READY = True
 
 
@@ -75,12 +80,14 @@ def notifications_list(request):
         limit = min(300, max(1, int(request.GET.get("limit") or 40)))
     except Exception:
         limit = 40
+    include_cleared = str(request.GET.get("includeCleared") or "").strip().lower() in ("1", "true", "yes")
+    cleared_clause = "" if include_cleared else "AND COALESCE(is_cleared, 0) = 0"
     rows = fetch_all(
-        """
+        f"""
         SELECT id, recipient_role AS "recipientRole", recipient_id AS "recipientId",
                title, message, kind, is_read AS "isRead", created_at AS "createdAt"
         FROM notifications
-        WHERE recipient_role = %s AND (recipient_id = %s OR recipient_id = 'ALL')
+        WHERE recipient_role = %s AND (recipient_id = %s OR recipient_id = 'ALL') {cleared_clause}
         ORDER BY created_at DESC
         LIMIT %s
         """,
@@ -101,7 +108,12 @@ def notifications_mark_read(request):
     sub = str(request.auth_user.get("sub") or "")
     body = json_body(request)
     nid = (body.get("id") or "").strip()
-    if body.get("all"):
+    if body.get("clear"):
+        execute(
+            "UPDATE notifications SET is_read = 1, is_cleared = 1 WHERE recipient_role = %s AND (recipient_id = %s OR recipient_id = 'ALL')",
+            [role, sub],
+        )
+    elif body.get("all"):
         execute(
             "UPDATE notifications SET is_read = 1 WHERE recipient_role = %s AND (recipient_id = %s OR recipient_id = 'ALL')",
             [role, sub],

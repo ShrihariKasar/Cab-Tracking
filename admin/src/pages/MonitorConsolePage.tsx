@@ -88,14 +88,14 @@ const SEATS_BY_TYPE: Record<string, string[]> = {
   Hatchback: ['1A', '2A', '2B', '2C'],
   SUV: ['1A', '2A', '2B', '2C', '3A', '3B'],
   '7 Seater': ['1A', '2A', '2B', '2C', '3A', '3B'],
-  Bus: Array.from({ length: 8 }, (_, r) => ['A', 'B', 'C', 'D'].map((c) => `${r + 1}${c}`)).flat(),
+  Bus: Array.from({ length: 15 }, (_, r) => ['A', 'B', 'C', 'D'].map((c) => `${r + 1}${c}`)).flat(),
 };
 
 const getVehicleSeats = (carType?: string, totalSeats?: number): string[] => {
   const ct = carType || 'Sedan';
   const base = SEATS_BY_TYPE[ct] || SEATS_BY_TYPE.Sedan;
   if (ct === 'Bus') {
-    const cnt = Math.min(32, Math.max(4, Number(totalSeats || 20)));
+    const cnt = Math.min(60, Math.max(4, Number(totalSeats || 20)));
     return base.slice(0, cnt);
   }
   return base;
@@ -449,7 +449,7 @@ export const MonitorConsolePage: React.FC = () => {
         safeGet('/admin/vehicles', []),
         safeGet('/customer/reschedule-requests', []),
         safeGet('/dispatch/requests', { requests: [], cancelledRequests: [], cars: [] }),
-        safeGet('/notifications?limit=200', { items: [] }),
+        safeGet('/notifications?limit=200&includeCleared=1', { items: [] }),
       ]);
       const dList = [...(dRes.data?.data || [])];
       const rList = rRes.data?.data || [];
@@ -1146,10 +1146,20 @@ export const MonitorConsolePage: React.FC = () => {
                       const statusBg = r.status === 'RIDE_STARTED' ? '#dcfce7' : r.status === 'CANCELLED' ? '#fee2e2' : '#e0f2fe';
                       const statusFg = r.status === 'RIDE_STARTED' ? '#15803d' : r.status === 'CANCELLED' ? '#b91c1c' : '#0369a1';
                       const statusLabel = r.status === 'RIDE_STARTED' ? 'Active' : r.status === 'CANCELLED' ? (r.rawStatus === 'NOT_COMING' ? 'Not Coming' : 'Cancelled') : 'Completed';
+                      const dtStamp = r.startTime ? new Date(r.startTime) : new Date();
+                      const ymd = Number.isNaN(dtStamp.getTime())
+                        ? '000000'
+                        : `${String(dtStamp.getFullYear()).slice(-2)}${String(dtStamp.getMonth() + 1).padStart(2, '0')}${String(dtStamp.getDate()).padStart(2, '0')}`;
+                      let h = 2166136261;
+                      for (let i = 0; i < key.length; i++) {
+                        h ^= key.charCodeAt(i);
+                        h = Math.imul(h, 16777619);
+                      }
+                      const uniqueRideId = `FP-${ymd}-${(h >>> 0).toString(36).toUpperCase().slice(0, 5).padStart(5, '0')}`;
 
                       return (
                         <div key={key} style={{ ...s.panelBox, display: 'flex', flexDirection: 'column', gap: 12, padding: 16 }}>
-                          {/* Card Header: Driver, Vehicle, Status & Live Map */}
+                          {/* Card Header: Driver, Unique Ride ID, Vehicle, Status & Live Map */}
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
                             <div>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -1158,7 +1168,23 @@ export const MonitorConsolePage: React.FC = () => {
                                 </strong>
                                 <span style={{ ...s.badge, background: statusBg, color: statusFg }}>{statusLabel}</span>
                               </div>
-                              <div style={{ ...s.muted, marginTop: 3 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>
+                                <span style={{ padding: '2px 8px', borderRadius: 6, background: 'var(--fp-surface-2, #f1f5f9)', border: '1px solid var(--fp-border, #cbd5e1)', fontFamily: 'monospace', fontSize: 11.5, fontWeight: 800, color: '#0f172a' }}>
+                                  {uniqueRideId}
+                                </span>
+                                <button
+                                  type="button"
+                                  style={s.copyBtn}
+                                  onClick={() => {
+                                    navigator.clipboard?.writeText(uniqueRideId);
+                                    setCopiedId(uniqueRideId);
+                                    setTimeout(() => setCopiedId(null), 1200);
+                                  }}
+                                >
+                                  {copiedId === uniqueRideId ? 'Copied' : 'Copy ID'}
+                                </button>
+                              </div>
+                              <div style={{ ...s.muted, marginTop: 4 }}>
                                 {[r.mobileNumber, fmtDate(r.startTime), `${fmtTime(r.startTime)} – ${r.endTime ? fmtTime(r.endTime) : 'Live'}`].filter(Boolean).join(' • ')}
                               </div>
                             </div>
@@ -2591,10 +2617,22 @@ export const MonitorConsolePage: React.FC = () => {
                   </div>
                   {vehForm.carType === 'Bus' && (
                     <div>
-                      <label style={s.lbl}>Bus Total Seats</label>
-                      <select style={s.inp} value={vehForm.totalSeats} onChange={(e) => setVehForm({ ...vehForm, totalSeats: Number(e.target.value) })}>
-                        {[12, 16, 20, 24, 28, 32].map((n) => <option key={n} value={n}>{n} Seats</option>)}
-                      </select>
+                      <label style={s.lbl}>Bus Total Seats (4–60)</label>
+                      <input
+                        type="number"
+                        min={4}
+                        max={60}
+                        step={1}
+                        style={s.inp}
+                        placeholder="Enter seats (e.g. 24, 40)"
+                        value={vehForm.totalSeats}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          const n = raw === '' ? 0 : Math.min(60, Math.max(1, Number(raw)));
+                          setVehForm({ ...vehForm, totalSeats: n });
+                        }}
+                        required
+                      />
                     </div>
                   )}
                 </div>

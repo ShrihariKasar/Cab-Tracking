@@ -29,7 +29,7 @@ SEATS_BY_TYPE = {
     "Hatchback": ["1A", "2A", "2B", "2C"],
     "SUV": ["1A", "2A", "2B", "2C", "3A", "3B"],
     "7 Seater": ["1A", "2A", "2B", "2C", "3A", "3B"],
-    "Bus": [f"{r}{c}" for r in range(1, 9) for c in ("A", "B", "C", "D")],
+    "Bus": [f"{r}{c}" for r in range(1, 16) for c in ("A", "B", "C", "D")],
 }
 
 

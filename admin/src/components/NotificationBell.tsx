@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Clock,
   ShieldAlert,
+  Trash2,
   X,
 } from 'lucide-react';
 import { toast } from './AppControls';
@@ -321,7 +322,7 @@ export const NotificationBell: React.FC<{
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
-  const markRead = async (payload: { id?: string; all?: boolean }) => {
+  const markRead = async (payload: { id?: string; all?: boolean; clear?: boolean }) => {
     if (readOnly) return;
     const tok = localStorage.getItem(tokenKey);
     if (!tok) return;
@@ -329,7 +330,14 @@ export const NotificationBell: React.FC<{
       await axios.patch('/api/notifications/read', payload, {
         headers: { Authorization: `Bearer ${tok}` },
       });
-      loadNotifs();
+      if (payload.clear) {
+        setItems([]);
+        setUnread(0);
+        setIncomingCards([]);
+        toast('Notifications cleared');
+      } else {
+        loadNotifs();
+      }
     } catch {
       // ignore
     }
@@ -631,27 +639,53 @@ export const NotificationBell: React.FC<{
                 </span>
               )}
             </div>
-            {!readOnly && unread > 0 && (
-              <button
-                type="button"
-                onClick={() => markRead({ all: true })}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#10B981',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  padding: '3px 6px',
-                  borderRadius: 7,
-                }}
-              >
-                <CheckCheck size={14} />
-                Mark all read
-              </button>
+            {!readOnly && (unread > 0 || items.length > 0) && (
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                {unread > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => markRead({ all: true })}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: '#10B981',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      padding: '3px 6px',
+                      borderRadius: 7,
+                    }}
+                  >
+                    <CheckCheck size={14} />
+                    Mark all read
+                  </button>
+                )}
+                {items.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => markRead({ clear: true })}
+                    style={{
+                      background: 'rgba(239,68,68,0.08)',
+                      border: '1px solid rgba(239,68,68,0.25)',
+                      color: '#DC2626',
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      padding: '4px 9px',
+                      borderRadius: 8,
+                    }}
+                  >
+                    <Trash2 size={12} />
+                    Clear
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
