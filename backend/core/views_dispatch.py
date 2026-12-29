@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -16,6 +17,91 @@ _APP_TZ = timezone(timedelta(minutes=int(os.getenv("APP_TZ_OFFSET_MINUTES", "330
 
 def _now_app_tz() -> datetime:
     return datetime.now(_APP_TZ)
+
+
+def _haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    r = 6371000.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lng2 - lng1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1 - a)))
+
+
+def auto_complete_arrived_drops(driver_id: str, lat: float, lng: float, radius_m: float = 150.0):
+    """Automatically complete individual boarded passengers when driver reaches their drop."""
+    if not driver_id or lat is None or lng is None:
+        return []
+    try:
+        ensure_dispatch_table()
+        rows = fetch_all(
+            """
+            SELECT rr.id, rr.customer_id, rr.drop_address, rr.drop_lat, rr.drop_lng,
+                   c.full_name AS customer_name
+            FROM ride_requests rr
+            LEFT JOIN customers c ON c.id::text = rr.customer_id
+            WHERE rr.driver_id = %s
+              AND rr.status = 'IN_PROGRESS'
+              AND COALESCE(rr.otp_verified, 0) = 1
+              AND rr.drop_lat IS NOT NULL AND rr.drop_lng IS NOT NULL
+            """,
+            [driver_id],
+        )
+        if not rows:
+            return []
+        drv_row = fetch_one(
+            "SELECT d.full_name, v.registration_number FROM drivers d LEFT JOIN vehicles v ON v.driver_id = d.id WHERE d.id = %s",
+            [driver_id],
+        )
+        drv_name = (drv_row or {}).get("full_name") or "Driver"
+        veh_reg = (drv_row or {}).get("registration_number") or "Assigned Car"
+        now_iso = datetime.now(timezone.utc).isoformat()
+        completed_ids: list[str] = []
+        from .views_notifications import create_notification
+
+        for rr in rows:
+            dist = _haversine_m(float(lat), float(lng), float(rr["drop_lat"]), float(rr["drop_lng"]))
+            if dist <= radius_m:
+                execute(
+                    "UPDATE ride_requests SET status = 'COMPLETED', updated_at = %s WHERE id = %s",
+                    [now_iso, rr["id"]],
+                )
+                cust_name = rr.get("customer_name") or "Passenger"
+                drop_addr = rr.get("drop_address") or "Drop Location"
+                create_notification(
+                    "ADMIN",
+                    "ALL",
+                    "Passenger Dropped — Trip Completed",
+                    f"{cust_name} reached drop ({drop_addr}) · {veh_reg} (Driver: {drv_name}). Seat freed.",
+                    "success",
+                )
+                create_notification(
+                    "CUSTOMER",
+                    rr["customer_id"],
+                    "Trip Completed — Reached Drop",
+                    f"You have reached your drop location ({drop_addr}). Thank you for riding with FleetPulse!",
+                    "success",
+                )
+                create_notification(
+                    "DRIVER",
+                    driver_id,
+                    "Passenger Dropped",
+                    f"{cust_name} reached drop ({drop_addr}). Seat freed.",
+                    "success",
+                )
+                _emit_dispatch_update("STATUS_CHANGED", {"requestId": rr["id"], "status": "COMPLETED", "customerId": rr["customer_id"], "driverId": driver_id})
+                completed_ids.append(rr["id"])
+
+        if completed_ids:
+            still_live = fetch_one(
+                "SELECT id FROM ride_requests WHERE driver_id = %s AND status = 'IN_PROGRESS' LIMIT 1",
+                [driver_id],
+            )
+            if not still_live:
+                execute("UPDATE drivers SET availability_status = 'AVAILABLE' WHERE id = %s", [driver_id])
+        return completed_ids
+    except Exception:
+        return []
 
 
 def _emit_dispatch_update(kind: str, meta: dict | None = None):
@@ -774,7 +860,29 @@ def update_dispatch_status(request, req_id: str):
                 except Exception:
                     pass
         elif status == "COMPLETED":
-            create_notification("CUSTOMER", rr["customer_id"], "Trip Completed", "Your trip is complete. Thank you for riding with FleetPulse!", "success")
+            cust_row = fetch_one("SELECT full_name FROM customers WHERE id = %s", [rr["customer_id"]])
+            drv_row = fetch_one(
+                "SELECT d.full_name, v.registration_number FROM drivers d LEFT JOIN vehicles v ON v.driver_id = d.id WHERE d.id = %s",
+                [drv_id],
+            ) if drv_id else None
+            cust_name = (cust_row or {}).get("full_name") or "Passenger"
+            drv_name = (drv_row or {}).get("full_name") or "Driver"
+            veh_reg = (drv_row or {}).get("registration_number") or "Assigned Car"
+            drop_addr = rr.get("drop_address") or "Drop Location"
+            create_notification(
+                "ADMIN",
+                "ALL",
+                "Passenger Dropped — Trip Completed",
+                f"{cust_name} reached drop ({drop_addr}) · {veh_reg} (Driver: {drv_name}). Seat freed.",
+                "success",
+            )
+            create_notification(
+                "CUSTOMER",
+                rr["customer_id"],
+                "Trip Completed — Reached Drop",
+                f"You have reached your drop location ({drop_addr}). Thank you for riding with FleetPulse!",
+                "success",
+            )
             if drv_id:
                 try:
                     still_live = fetch_one(

@@ -423,6 +423,11 @@ def driver_location_endpoint(request, driver_id: str):
         if last_pt is not None:
             execute("UPDATE drivers SET gps_enabled = TRUE, updated_at = NOW() WHERE id = %s", [driver_id])
             try:
+                from .views_dispatch import auto_complete_arrived_drops
+                auto_complete_arrived_drops(driver_id, last_pt[0], last_pt[1])
+            except Exception:
+                pass
+            try:
                 async_to_sync(sio.emit)(
                     "admin:location:updated",
                     {

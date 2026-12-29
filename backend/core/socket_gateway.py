@@ -66,6 +66,11 @@ async def handle_driver_location(sid, data):
             "INSERT INTO ride_location_history (ride_id, driver_id, latitude, longitude, accuracy, captured_at) VALUES (%s, %s, %s, %s, %s, %s)",
             [active_ride["id"], driver_id, lat, lng, acc, captured],
         )
+    try:
+        from .views_dispatch import auto_complete_arrived_drops
+        auto_complete_arrived_drops(driver_id, lat, lng)
+    except Exception:
+        pass
     await sio.emit(
         "admin:location:updated",
         {
