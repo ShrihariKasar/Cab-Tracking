@@ -754,6 +754,12 @@ export const MonitorConsolePage: React.FC = () => {
       toast(m, 'error');
       return;
     }
+    if (!regForm.email.trim() || !regForm.dateOfBirth || !regForm.homeAddress.trim() || !regForm.officeAddress.trim()) {
+      const m = 'Please fill all required (*) fields.';
+      setRegErr(m);
+      toast(m, 'error');
+      return;
+    }
     try {
       const payload: any = {
         fullName: regForm.fullName.trim(),
@@ -4301,6 +4307,10 @@ export const MonitorConsolePage: React.FC = () => {
                 setUsrErr('Password and Confirm Password do not match.');
                 return;
               }
+              if (!usrForm.email.trim() || !usrForm.gender || !usrForm.dateOfBirth || !usrForm.preferredPickup.trim() || !usrForm.preferredDrop.trim() || !usrForm.preferredTime.trim() || !usrForm.preferredDropTime.trim()) {
+                setUsrErr('Please fill all required (*) fields.');
+                return;
+              }
               try {
                 if (editingUserId) {
                   await adminApi.patch(`/admin/users/${editingUserId}`, {
@@ -4350,32 +4360,42 @@ export const MonitorConsolePage: React.FC = () => {
               <button type="button" style={s.btnLightSm} onClick={() => setShowUserModal(false)}>✕</button>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
-              <div><label style={s.lbl}>Full Name</label><input style={s.inp} placeholder="Full Name" value={usrForm.fullName} onChange={(e) => setUsrForm({ ...usrForm, fullName: e.target.value })} required /></div>
-              <div><label style={s.lbl}>Mobile Number</label><input style={s.inp} placeholder="+91..." value={usrForm.mobileNumber} onChange={(e) => setUsrForm({ ...usrForm, mobileNumber: e.target.value })} required /></div>
-              <div><label style={s.lbl}>Email (Optional)</label><input style={s.inp} type="email" placeholder="user@example.com" value={usrForm.email} onChange={(e) => setUsrForm({ ...usrForm, email: e.target.value })} /></div>
+              <div><label style={s.lbl}>Full Name <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} placeholder="Full Name" value={usrForm.fullName} onChange={(e) => setUsrForm({ ...usrForm, fullName: e.target.value })} required /></div>
+              <div><label style={s.lbl}>Mobile Number <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} placeholder="+91..." value={usrForm.mobileNumber} onChange={(e) => setUsrForm({ ...usrForm, mobileNumber: e.target.value })} required /></div>
+              <div><label style={s.lbl}>Email <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} type="email" placeholder="user@example.com" value={usrForm.email} onChange={(e) => setUsrForm({ ...usrForm, email: e.target.value })} required /></div>
               <div>
-                <label style={s.lbl}>Gender</label>
-                <select style={s.inp} value={usrForm.gender} onChange={(e) => setUsrForm({ ...usrForm, gender: e.target.value })}>
-                  <option value="">Prefer not to say</option>
+                <label style={s.lbl}>Gender <span style={{ color: '#dc2626' }}>*</span></label>
+                <select style={s.inp} value={usrForm.gender} onChange={(e) => setUsrForm({ ...usrForm, gender: e.target.value })} required>
+                  <option value="">Select Gender</option>
                   <option value="Female">Female</option>
                   <option value="Male">Male</option>
                   <option value="Other">Other</option>
                 </select>
               </div>
               <div>
-                <label style={s.lbl}>{editingUserId ? 'New Password (Optional, 6+ chars)' : 'Password (min 6 chars)'}</label>
+                <label style={s.lbl}>{editingUserId ? 'New Password (Optional, 6+ chars)' : <>Password (min 6 chars) <span style={{ color: '#dc2626' }}>*</span></>}</label>
                 <input style={s.inp} type="password" placeholder={editingUserId ? 'Leave blank to keep current' : 'Password'} value={usrForm.password} onChange={(e) => setUsrForm({ ...usrForm, password: e.target.value })} required={!editingUserId} />
               </div>
               <div>
-                <label style={s.lbl}>{editingUserId ? 'Confirm New Password' : 'Confirm Password'}</label>
+                <label style={s.lbl}>{editingUserId ? 'Confirm New Password' : <>Confirm Password <span style={{ color: '#dc2626' }}>*</span></>}</label>
                 <input style={s.inp} type="password" placeholder="Re-enter password" value={usrForm.confirmPassword} onChange={(e) => setUsrForm({ ...usrForm, confirmPassword: e.target.value })} required={!editingUserId || Boolean(usrForm.password)} />
               </div>
-              <div><label style={s.lbl}>Date of Birth</label><DateInputDMY style={s.inp} value={usrForm.dateOfBirth} onChange={(v) => setUsrForm({ ...usrForm, dateOfBirth: v })} /></div>
-              <div><label style={s.lbl}>Preferred Pickup</label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="e.g. Kharadi" value={usrForm.preferredPickup} onChange={(v) => setUsrForm({ ...usrForm, preferredPickup: v })} /></div>
-              <div><label style={s.lbl}>Preferred Drop</label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="e.g. Hinjewadi" value={usrForm.preferredDrop} onChange={(v) => setUsrForm({ ...usrForm, preferredDrop: v })} /></div>
-              <div><label style={s.lbl}>Pickup Time</label><input style={s.inp} type="time" value={usrForm.preferredTime} onChange={(e) => setUsrForm({ ...usrForm, preferredTime: e.target.value })} /></div>
-              <div><label style={s.lbl}>Drop Time</label><input style={s.inp} type="time" value={usrForm.preferredDropTime} onChange={(e) => setUsrForm({ ...usrForm, preferredDropTime: e.target.value })} /></div>
-              <div><label style={s.lbl}>Preferred Car Type</label><select style={s.inp} value={usrForm.preferredCarType} onChange={(e) => setUsrForm({ ...usrForm, preferredCarType: e.target.value })}><option value="Sedan">Sedan</option><option value="SUV">SUV</option><option value="Hatchback">Hatchback</option><option value="7 Seater">7 Seater</option></select></div>
+              <div><label style={s.lbl}>Date of Birth <span style={{ color: '#dc2626' }}>*</span></label><DateInputDMY style={s.inp} value={usrForm.dateOfBirth} onChange={(v) => setUsrForm({ ...usrForm, dateOfBirth: v })} /></div>
+              <div><label style={s.lbl}>Preferred Pickup <span style={{ color: '#dc2626' }}>*</span></label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="e.g. Kharadi" value={usrForm.preferredPickup} onChange={(v) => setUsrForm({ ...usrForm, preferredPickup: v })} /></div>
+              <div><label style={s.lbl}>Preferred Drop <span style={{ color: '#dc2626' }}>*</span></label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="e.g. Hinjewadi" value={usrForm.preferredDrop} onChange={(v) => setUsrForm({ ...usrForm, preferredDrop: v })} /></div>
+              <div><label style={s.lbl}>Pickup Time <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} type="time" value={usrForm.preferredTime} onChange={(e) => setUsrForm({ ...usrForm, preferredTime: e.target.value })} required /></div>
+              <div><label style={s.lbl}>Drop Time <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} type="time" value={usrForm.preferredDropTime} onChange={(e) => setUsrForm({ ...usrForm, preferredDropTime: e.target.value })} required /></div>
+              <div>
+                <label style={s.lbl}>Preferred Car Type (Optional)</label>
+                <select style={s.inp} value={usrForm.preferredCarType} onChange={(e) => setUsrForm({ ...usrForm, preferredCarType: e.target.value })}>
+                  <option value="">Any (Optional)</option>
+                  <option value="Sedan">Sedan</option>
+                  <option value="SUV">SUV</option>
+                  <option value="Hatchback">Hatchback</option>
+                  <option value="7 Seater">7 Seater</option>
+                  <option value="Bus">Bus</option>
+                </select>
+              </div>
             </div>
             {usrErr ? <div style={{ color: '#dc2626', fontSize: 12, marginTop: 8 }}>{usrErr}</div> : null}
             <button type="submit" style={{ ...s.btnDark, marginTop: 14, width: '100%' }}>{editingUserId ? 'Save Changes' : 'Create User Account'}</button>
@@ -4481,14 +4501,14 @@ export const MonitorConsolePage: React.FC = () => {
               <button type="button" style={s.btnLightSm} onClick={() => setShowRegModal(false)}>✕</button>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
-              <div><label style={s.lbl}>Full Name</label><input style={s.inp} placeholder="Full Name" value={regForm.fullName} onChange={(e) => setRegForm({ ...regForm, fullName: e.target.value })} /></div>
-              <div><label style={s.lbl}>Mobile Number</label><input style={s.inp} placeholder="Mobile (+91...)" value={regForm.mobileNumber} onChange={(e) => setRegForm({ ...regForm, mobileNumber: e.target.value })} /></div>
-              <div><label style={s.lbl}>Email (Optional)</label><input style={s.inp} type="email" placeholder="driver@example.com" value={regForm.email} onChange={(e) => setRegForm({ ...regForm, email: e.target.value })} /></div>
-              <div><label style={s.lbl}>Password (min 6 chars)</label><input style={s.inp} type="password" placeholder="Password (6+ chars)" value={regForm.password} onChange={(e) => setRegForm({ ...regForm, password: e.target.value })} /></div>
-              <div><label style={s.lbl}>Confirm Password</label><input style={s.inp} type="password" placeholder="Re-enter password" value={regForm.confirmPassword} onChange={(e) => setRegForm({ ...regForm, confirmPassword: e.target.value })} /></div>
-              <div><label style={s.lbl}>Date of Birth (18+)</label><DateInputDMY style={s.inp} value={regForm.dateOfBirth} onChange={(v) => setRegForm({ ...regForm, dateOfBirth: v })} /></div>
-              <div><label style={s.lbl}>Home Address</label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="Home Address" value={regForm.homeAddress} onChange={(v) => setRegForm({ ...regForm, homeAddress: v })} /></div>
-              <div><label style={s.lbl}>Office Address</label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="Office Address" value={regForm.officeAddress} onChange={(v) => setRegForm({ ...regForm, officeAddress: v })} /></div>
+              <div><label style={s.lbl}>Full Name <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} placeholder="Full Name" value={regForm.fullName} onChange={(e) => setRegForm({ ...regForm, fullName: e.target.value })} required /></div>
+              <div><label style={s.lbl}>Mobile Number <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} placeholder="Mobile (+91...)" value={regForm.mobileNumber} onChange={(e) => setRegForm({ ...regForm, mobileNumber: e.target.value })} required /></div>
+              <div><label style={s.lbl}>Email <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} type="email" placeholder="driver@example.com" value={regForm.email} onChange={(e) => setRegForm({ ...regForm, email: e.target.value })} required /></div>
+              <div><label style={s.lbl}>Password (min 6 chars) <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} type="password" placeholder="Password (6+ chars)" value={regForm.password} onChange={(e) => setRegForm({ ...regForm, password: e.target.value })} required /></div>
+              <div><label style={s.lbl}>Confirm Password <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} type="password" placeholder="Re-enter password" value={regForm.confirmPassword} onChange={(e) => setRegForm({ ...regForm, confirmPassword: e.target.value })} required /></div>
+              <div><label style={s.lbl}>Date of Birth (18+) <span style={{ color: '#dc2626' }}>*</span></label><DateInputDMY style={s.inp} value={regForm.dateOfBirth} onChange={(v) => setRegForm({ ...regForm, dateOfBirth: v })} /></div>
+              <div><label style={s.lbl}>Home Address <span style={{ color: '#dc2626' }}>*</span></label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="Home Address" value={regForm.homeAddress} onChange={(v) => setRegForm({ ...regForm, homeAddress: v })} /></div>
+              <div><label style={s.lbl}>Office Address <span style={{ color: '#dc2626' }}>*</span></label><PlaceAutocompleteInput tokenKey="fp_admin_token" style={s.inp} placeholder="Office Address" value={regForm.officeAddress} onChange={(v) => setRegForm({ ...regForm, officeAddress: v })} /></div>
             </div>
             <div style={{ fontSize: 12, color: '#64748b', marginTop: 10 }}>
               Vehicles are added and assigned separately in the <strong>Vehicles</strong> tab.
