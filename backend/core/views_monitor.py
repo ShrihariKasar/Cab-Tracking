@@ -131,3 +131,186 @@ def web_manifest(_request):
     resp = JsonResponse(manifest)
     resp["Content-Type"] = "application/manifest+json"
     return resp
+
+
+def vr_voice_bridge(_request):
+    html = """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>FleetPulse VR Voice Engine</title>
+</head>
+<body style="margin:0;background:transparent;">
+  <audio id="remoteAudio" autoplay playsinline></audio>
+  <script>
+    (function () {
+      var pc = null;
+      var localStream = null;
+      var pendingIce = [];
+      var activeCallId = null;
+      var remoteAudio = document.getElementById('remoteAudio');
+
+      function post(evt) {
+        try {
+          if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+            window.ReactNativeWebView.postMessage(JSON.stringify(evt));
+          }
+        } catch (e) {}
+      }
+
+      function cleanup() {
+        try {
+          if (localStream) {
+            localStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+          }
+        } catch (e) {}
+        localStream = null;
+        try {
+          if (pc) {
+            pc.onicecandidate = null;
+            pc.ontrack = null;
+            pc.onconnectionstatechange = null;
+            pc.oniceconnectionstatechange = null;
+            pc.close();
+          }
+        } catch (e) {}
+        pc = null;
+        pendingIce = [];
+        activeCallId = null;
+        try {
+          if (remoteAudio) {
+            remoteAudio.srcObject = null;
+          }
+        } catch (e) {}
+      }
+
+      function ensureMic() {
+        if (localStream) return Promise.resolve(localStream);
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          return Promise.reject(new Error('Audio calling is not supported on this device'));
+        }
+        return navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        }).then(function (stream) {
+          localStream = stream;
+          return stream;
+        });
+      }
+
+      function flushPendingIce() {
+        if (!pc || !pc.remoteDescription) return;
+        while (pendingIce.length > 0) {
+          var cand = pendingIce.shift();
+          pc.addIceCandidate(new RTCIceCandidate(cand)).catch(function () {});
+        }
+      }
+
+      function createPeer(callId, iceServers) {
+        var peer = new RTCPeerConnection({ iceServers: iceServers || [] });
+        peer.onicecandidate = function (ev) {
+          if (ev.candidate) {
+            post({ type: 'ICE', callId: callId, candidate: ev.candidate });
+          }
+        };
+        peer.ontrack = function (ev) {
+          try {
+            if (remoteAudio && ev.streams && ev.streams[0]) {
+              remoteAudio.srcObject = ev.streams[0];
+              var p = remoteAudio.play();
+              if (p && p.catch) p.catch(function () {});
+            }
+          } catch (e) {}
+        };
+        peer.onconnectionstatechange = function () {
+          post({ type: 'STATE', callId: callId, state: peer.connectionState });
+        };
+        peer.oniceconnectionstatechange = function () {
+          post({ type: 'ICE_STATE', callId: callId, state: peer.iceConnectionState });
+        };
+        return peer;
+      }
+
+      window.__fpRtcCommand = function (cmd) {
+        if (!cmd || !cmd.type) return;
+        if (cmd.type === 'START_CALLER') {
+          cleanup();
+          activeCallId = cmd.callId;
+          ensureMic().then(function (stream) {
+            if (activeCallId !== cmd.callId) return;
+            pc = createPeer(cmd.callId, cmd.iceServers);
+            stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
+            return pc.createOffer({ offerToReceiveAudio: true }).then(function (offer) {
+              return pc.setLocalDescription(offer).then(function () {
+                post({ type: 'OFFER', callId: cmd.callId, sdp: offer });
+              });
+            });
+          }).catch(function (err) {
+            post({ type: 'ERROR', callId: cmd.callId, message: (err && err.message) || 'Microphone access denied' });
+          });
+          return;
+        }
+        if (cmd.type === 'START_CALLEE') {
+          cleanup();
+          activeCallId = cmd.callId;
+          ensureMic().then(function (stream) {
+            if (activeCallId !== cmd.callId) return;
+            pc = createPeer(cmd.callId, cmd.iceServers);
+            stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
+            return pc.setRemoteDescription(new RTCSessionDescription(cmd.offer)).then(function () {
+              flushPendingIce();
+              return pc.createAnswer();
+            }).then(function (answer) {
+              return pc.setLocalDescription(answer).then(function () {
+                post({ type: 'ANSWER', callId: cmd.callId, sdp: answer });
+              });
+            });
+          }).catch(function (err) {
+            post({ type: 'ERROR', callId: cmd.callId, message: (err && err.message) || 'Microphone access denied' });
+          });
+          return;
+        }
+        if (cmd.type === 'REMOTE_ANSWER') {
+          if (!pc || (cmd.callId && activeCallId && cmd.callId !== activeCallId)) return;
+          pc.setRemoteDescription(new RTCSessionDescription(cmd.sdp)).then(function () {
+            flushPendingIce();
+          }).catch(function (err) {
+            post({ type: 'ERROR', callId: activeCallId, message: (err && err.message) || 'Failed to finalize call audio' });
+          });
+          return;
+        }
+        if (cmd.type === 'REMOTE_ICE') {
+          if (!cmd.candidate) return;
+          if (!pc || !pc.remoteDescription) {
+            pendingIce.push(cmd.candidate);
+            return;
+          }
+          pc.addIceCandidate(new RTCIceCandidate(cmd.candidate)).catch(function () {});
+          return;
+        }
+        if (cmd.type === 'SET_MUTE') {
+          var muted = !!cmd.muted;
+          if (localStream) {
+            localStream.getAudioTracks().forEach(function (t) { t.enabled = !muted; });
+          }
+          return;
+        }
+        if (cmd.type === 'HANGUP') {
+          cleanup();
+        }
+      };
+
+      post({ type: 'READY' });
+    })();
+  </script>
+</body>
+</html>
+"""
+    resp = HttpResponse(html, content_type="text/html; charset=utf-8")
+    resp["Cache-Control"] = "no-cache"
+    resp["Permissions-Policy"] = "microphone=(self)"
+    return resp

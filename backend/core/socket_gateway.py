@@ -1,9 +1,56 @@
+import secrets
+import time
 from datetime import datetime, timezone
 import socketio
 from .auth import verify_token
 from .db import execute, fetch_one
 
 sio = socketio.AsyncServer(async_mode="asgi", cors_allowed_origins="*")
+
+ACTIVE_CALLS: dict[str, dict] = {}
+USER_ACTIVE_CALL: dict[str, str] = {}
+
+
+def _user_key(role: str, user_id: str) -> str:
+    return f"{(role or '').upper()}:{str(user_id or '')}"
+
+
+def _room_for(role: str, user_id: str) -> str:
+    r = (role or "").upper()
+    if r in ("ADMIN", "MASTER_ADMIN"):
+        return f"admin:{user_id}"
+    if r == "DRIVER":
+        return f"driver:{user_id}"
+    return f"customer:{user_id}"
+
+
+def _room_has_members(room: str) -> bool:
+    try:
+        rooms_map = (getattr(sio.manager, "rooms", {}) or {}).get("/") or {}
+        members = rooms_map.get(room)
+        return bool(members)
+    except Exception:
+        return False
+
+
+def _cleanup_call(call_id: str) -> dict | None:
+    call = ACTIVE_CALLS.pop(call_id, None)
+    if not call:
+        return None
+    for k in (call.get("callerKey"), call.get("targetKey")):
+        if k and USER_ACTIVE_CALL.get(k) == call_id:
+            USER_ACTIVE_CALL.pop(k, None)
+    return call
+
+
+def _purge_stale_calls() -> None:
+    now = time.time()
+    stale_ids = [
+        cid for cid, c in ACTIVE_CALLS.items()
+        if c.get("status") == "RINGING" and (now - float(c.get("createdAt") or 0)) > 60
+    ]
+    for cid in stale_ids:
+        _cleanup_call(cid)
 
 
 @sio.event
@@ -16,12 +63,215 @@ async def connect(sid, environ, auth):
         await sio.save_session(sid, {"user": user})
         if user.get("role") in ("ADMIN", "MASTER_ADMIN"):
             await sio.enter_room(sid, "admins")
+            await sio.enter_room(sid, f"admin:{user['sub']}")
         elif user.get("role") == "DRIVER":
             await sio.enter_room(sid, f"driver:{user['sub']}")
         elif user.get("role") == "CUSTOMER":
             await sio.enter_room(sid, f"customer:{user['sub']}")
     except Exception:
         return False
+
+
+@sio.event
+async def disconnect(sid):
+    matched = [
+        cid for cid, c in list(ACTIVE_CALLS.items())
+        if c.get("callerSid") == sid or c.get("calleeSid") == sid
+    ]
+    for cid in matched:
+        call = _cleanup_call(cid)
+        if not call:
+            continue
+        if call.get("callerSid") == sid:
+            target = call.get("calleeSid") or call.get("targetRoom")
+            if target:
+                await sio.emit("call:ended", {"callId": cid, "reason": "DISCONNECTED"}, room=target)
+        else:
+            caller_sid = call.get("callerSid")
+            if caller_sid:
+                await sio.emit("call:ended", {"callId": cid, "reason": "DISCONNECTED"}, to=caller_sid)
+
+
+@sio.on("call:invite")
+async def handle_call_invite(sid, data):
+    _purge_stale_calls()
+    sess = await sio.get_session(sid)
+    user = (sess or {}).get("user")
+    if not user:
+        await sio.emit("call:error", {"message": "Unauthorized"}, to=sid)
+        return
+
+    data = data or {}
+    caller_role = (user.get("role") or "").upper()
+    caller_id = str(user.get("sub") or "")
+    target_role = (data.get("targetRole") or "").strip().upper()
+    target_id = str(data.get("targetId") or "").strip()
+    target_name_in = str(data.get("targetName") or target_role).strip()
+
+    from .views_dispatch import can_initiate_vr_call, get_webrtc_ice_servers
+    ok, err_msg, target_row, caller_name = can_initiate_vr_call(caller_role, caller_id, target_role, target_id)
+    if not ok:
+        await sio.emit("call:error", {"message": err_msg}, to=sid)
+        return
+
+    target_name = (target_row or {}).get("full_name") or target_name_in
+    caller_key = _user_key(caller_role, caller_id)
+    target_key = _user_key(target_role, target_id)
+    caller_room = _room_for(caller_role, caller_id)
+    target_room = _room_for(target_role, target_id)
+
+    if not _room_has_members(target_room):
+        try:
+            from .views_notifications import create_notification
+            create_notification(
+                target_role,
+                target_id,
+                "Missed VR Call",
+                f"{caller_name} tried calling you via FleetPulse VR Voice.",
+                "info",
+            )
+        except Exception:
+            pass
+        await sio.emit(
+            "call:unavailable",
+            {"reason": "OFFLINE", "targetName": target_name, "message": f"{target_name} is currently offline. A missed call alert has been sent."},
+            to=sid,
+        )
+        return
+
+    if target_key in USER_ACTIVE_CALL:
+        await sio.emit(
+            "call:unavailable",
+            {"reason": "BUSY", "targetName": target_name, "message": f"{target_name} is currently on another call."},
+            to=sid,
+        )
+        return
+
+    existing_caller = USER_ACTIVE_CALL.get(caller_key)
+    if existing_caller:
+        _cleanup_call(existing_caller)
+
+    call_id = f"VR-{secrets.token_hex(4).upper()}"
+    ice_servers = get_webrtc_ice_servers()
+    ACTIVE_CALLS[call_id] = {
+        "callId": call_id,
+        "status": "RINGING",
+        "createdAt": time.time(),
+        "callerSid": sid,
+        "calleeSid": None,
+        "callerRole": caller_role,
+        "callerId": caller_id,
+        "callerName": caller_name,
+        "callerKey": caller_key,
+        "callerRoom": caller_room,
+        "targetRole": target_role,
+        "targetId": target_id,
+        "targetName": target_name,
+        "targetKey": target_key,
+        "targetRoom": target_room,
+        "iceServers": ice_servers,
+    }
+    USER_ACTIVE_CALL[caller_key] = call_id
+    USER_ACTIVE_CALL[target_key] = call_id
+
+    await sio.emit(
+        "call:ringing",
+        {
+            "callId": call_id,
+            "targetRole": target_role,
+            "targetId": target_id,
+            "targetName": target_name,
+            "iceServers": ice_servers,
+        },
+        to=sid,
+    )
+    await sio.emit(
+        "call:incoming",
+        {
+            "callId": call_id,
+            "callerRole": caller_role,
+            "callerId": caller_id,
+            "callerName": caller_name,
+            "iceServers": ice_servers,
+        },
+        room=target_room,
+    )
+
+
+@sio.on("call:accept")
+async def handle_call_accept(sid, data):
+    call_id = str((data or {}).get("callId") or "")
+    call = ACTIVE_CALLS.get(call_id)
+    if not call:
+        await sio.emit("call:ended", {"callId": call_id, "reason": "NOT_FOUND"}, to=sid)
+        return
+    sess = await sio.get_session(sid)
+    user = (sess or {}).get("user") or {}
+    ukey = _user_key(user.get("role") or "", str(user.get("sub") or ""))
+    if ukey != call.get("targetKey"):
+        await sio.emit("call:error", {"message": "Not authorized to accept this call"}, to=sid)
+        return
+    call["status"] = "CONNECTED"
+    call["calleeSid"] = sid
+    await sio.emit("call:answered_elsewhere", {"callId": call_id}, room=call["targetRoom"], skip_sid=sid)
+    await sio.emit("call:accepted", {"callId": call_id}, to=call["callerSid"])
+
+
+@sio.on("call:offer")
+async def handle_call_offer(sid, data):
+    data = data or {}
+    call_id = str(data.get("callId") or "")
+    call = ACTIVE_CALLS.get(call_id)
+    if not call or sid != call.get("callerSid") or not call.get("calleeSid"):
+        return
+    await sio.emit("call:offer", {"callId": call_id, "sdp": data.get("sdp")}, to=call["calleeSid"])
+
+
+@sio.on("call:answer")
+async def handle_call_answer(sid, data):
+    data = data or {}
+    call_id = str(data.get("callId") or "")
+    call = ACTIVE_CALLS.get(call_id)
+    if not call or sid != call.get("calleeSid") or not call.get("callerSid"):
+        return
+    await sio.emit("call:answer", {"callId": call_id, "sdp": data.get("sdp")}, to=call["callerSid"])
+
+
+@sio.on("call:ice")
+async def handle_call_ice(sid, data):
+    data = data or {}
+    call_id = str(data.get("callId") or "")
+    call = ACTIVE_CALLS.get(call_id)
+    if not call:
+        return
+    if sid == call.get("callerSid") and call.get("calleeSid"):
+        await sio.emit("call:ice", {"callId": call_id, "candidate": data.get("candidate")}, to=call["calleeSid"])
+    elif sid == call.get("calleeSid") and call.get("callerSid"):
+        await sio.emit("call:ice", {"callId": call_id, "candidate": data.get("candidate")}, to=call["callerSid"])
+
+
+@sio.on("call:reject")
+async def handle_call_reject(sid, data):
+    data = data or {}
+    call_id = str(data.get("callId") or "")
+    reason = str(data.get("reason") or "DECLINED")
+    call = _cleanup_call(call_id)
+    if not call:
+        return
+    await sio.emit("call:rejected", {"callId": call_id, "reason": reason}, to=call["callerSid"])
+    await sio.emit("call:ended", {"callId": call_id, "reason": reason}, room=call["targetRoom"], skip_sid=sid)
+
+
+@sio.on("call:end")
+async def handle_call_end(sid, data):
+    data = data or {}
+    call_id = str(data.get("callId") or "")
+    reason = str(data.get("reason") or "ENDED")
+    call = _cleanup_call(call_id)
+    if not call:
+        return
+    await sio.emit("call:ended", {"callId": call_id, "reason": reason}, room=call["callerRoom"])
+    await sio.emit("call:ended", {"callId": call_id, "reason": reason}, room=call["targetRoom"])
 
 
 @sio.on("driver:location:update")

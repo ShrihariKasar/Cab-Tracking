@@ -2,10 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { motion } from 'framer-motion';
 import { AlertTriangle, CalendarClock, ChevronLeft, ChevronRight, Clock, Eye, EyeOff, History, MapPin, Menu, Navigation, User, X } from 'lucide-react';
-import { io } from 'socket.io-client';
+import { io, Socket } from 'socket.io-client';
 import { DateInputDMY } from '../components/DateInputDMY';
 import { RouteStopsMap, RouteMapStop } from '../components/RouteStopsMap';
 import { VRCallButton } from '../components/VRCallButton';
+import { VRVoiceCallHost } from '../components/VRVoiceCallManager';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { NotificationBell } from '../components/NotificationBell';
 import { VehicleSvg } from '../components/VehicleSvg';
@@ -45,6 +46,7 @@ export const UserPortalPage: React.FC = () => {
   );
   const [histFilter, setHistFilter] = useState<'ALL' | 'PENDING' | 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED' | 'NOT_COMING'>('ALL');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [liveSocket, setLiveSocket] = useState<Socket | null>(null);
   const [calMonth, setCalMonth] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
@@ -129,6 +131,7 @@ export const UserPortalPage: React.FC = () => {
     if (!token) return;
     loadData(token);
     const s = io('/', { auth: { token } });
+    setLiveSocket(s);
     s.on('dispatch:updated', () => {
       loadData(token);
       window.dispatchEvent(new Event('fp:dispatch-updated'));
@@ -136,6 +139,7 @@ export const UserPortalPage: React.FC = () => {
     const id = setInterval(() => loadData(token), 6000);
     return () => {
       clearInterval(id);
+      setLiveSocket(null);
       s.disconnect();
     };
   }, [token]);
@@ -1362,6 +1366,7 @@ export const UserPortalPage: React.FC = () => {
           <span>Profile</span>
         </button>
       </nav>
+      <VRVoiceCallHost socket={liveSocket} />
     </div>
   );
 };

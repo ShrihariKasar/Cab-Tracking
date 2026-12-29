@@ -6,7 +6,12 @@ class SocketManager {
   private socket: Socket | null = null;
 
   async connect(): Promise<Socket | null> {
-    if (this.socket?.connected) return this.socket;
+    if (this.socket) {
+      if (!this.socket.connected) {
+        this.socket.connect();
+      }
+      return this.socket;
+    }
     const token = await getToken();
     if (!token) return null;
 

@@ -973,25 +973,46 @@ def assign_club_to_car(request):
     return JsonResponse({"success": True, "data": {"assignedCount": assigned_count, "skippedCount": skipped_count}})
 
 
-@require_auth
-def initiate_vr_call(request):
-    if request.method != "POST":
-        return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
-    body = json_body(request)
-    target_role = (body.get("targetRole") or "").strip().upper()
-    target_id = (body.get("targetId") or "").strip()
-    target_name = (body.get("targetName") or target_role).strip()
-    if target_role not in ("DRIVER", "CUSTOMER") or not target_id:
-        return JsonResponse({"success": False, "message": "Valid targetRole and targetId are required"}, status=400)
+def get_webrtc_ice_servers() -> list[dict]:
+    servers: list[dict] = [
+        {"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun2.l.google.com:19302"]},
+        {"urls": ["stun:stun.cloudflare.com:3478"]},
+    ]
+    turn_url = (os.getenv("TURN_URL") or "").strip()
+    if turn_url:
+        turn_urls = [u.strip() for u in turn_url.split(",") if u.strip()]
+        if turn_urls:
+            entry: dict = {"urls": turn_urls}
+            turn_user = (os.getenv("TURN_USERNAME") or "").strip()
+            turn_cred = (os.getenv("TURN_CREDENTIAL") or "").strip()
+            if turn_user:
+                entry["username"] = turn_user
+            if turn_cred:
+                entry["credential"] = turn_cred
+            servers.append(entry)
+    return servers
 
-    caller_role = (request.auth_user.get("role") or "").upper()
-    caller_id = str(request.auth_user.get("sub") or "")
-    if caller_role == "CUSTOMER":
-        if target_role != "DRIVER":
-            return JsonResponse({"success": False, "message": "Customers can only call their assigned driver"}, status=403)
+
+def can_initiate_vr_call(
+    caller_role: str,
+    caller_id: str,
+    target_role: str,
+    target_id: str,
+) -> tuple[bool, str, dict | None, str]:
+    c_role = (caller_role or "").strip().upper()
+    c_id = str(caller_id or "").strip()
+    t_role = (target_role or "").strip().upper()
+    t_id = str(target_id or "").strip()
+
+    if t_role not in ("DRIVER", "CUSTOMER") or not t_id:
+        return False, "Valid targetRole and targetId are required", None, ""
+
+    if c_role == "CUSTOMER":
+        if t_role != "DRIVER":
+            return False, "Customers can only call their assigned driver", None, ""
         assigned = fetch_one(
             "SELECT id FROM ride_requests WHERE customer_id = %s AND driver_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS') LIMIT 1",
-            [caller_id, target_id],
+            [c_id, t_id],
         )
         if not assigned:
             assigned = fetch_one(
@@ -1003,16 +1024,16 @@ def initiate_vr_call(request):
                   AND rb.status NOT IN ('NOT_COMING', 'CANCELLED', 'RESCHEDULED_RELEASED')
                 LIMIT 1
                 """,
-                [caller_id, target_id],
+                [c_id, t_id],
             )
         if not assigned:
-            return JsonResponse({"success": False, "message": "Driver is not assigned to your active ride"}, status=403)
-    elif caller_role == "DRIVER":
-        if target_role != "CUSTOMER":
-            return JsonResponse({"success": False, "message": "Drivers can only call their assigned passengers"}, status=403)
+            return False, "Driver is not assigned to your active ride", None, ""
+    elif c_role == "DRIVER":
+        if t_role != "CUSTOMER":
+            return False, "Drivers can only call their assigned passengers", None, ""
         assigned = fetch_one(
             "SELECT id FROM ride_requests WHERE driver_id = %s AND customer_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS') LIMIT 1",
-            [caller_id, target_id],
+            [c_id, t_id],
         )
         if not assigned:
             assigned = fetch_one(
@@ -1024,33 +1045,65 @@ def initiate_vr_call(request):
                   AND rb.status NOT IN ('NOT_COMING', 'CANCELLED', 'RESCHEDULED_RELEASED')
                 LIMIT 1
                 """,
-                [caller_id, target_id],
+                [c_id, t_id],
             )
         if not assigned:
-            return JsonResponse({"success": False, "message": "Passenger is not assigned to your active ride"}, status=403)
-    elif caller_role not in ("ADMIN", "MASTER_ADMIN"):
-        return JsonResponse({"success": False, "message": "Access denied"}, status=403)
+            return False, "Passenger is not assigned to your active ride", None, ""
+    elif c_role not in ("ADMIN", "MASTER_ADMIN"):
+        return False, "Access denied", None, ""
 
-    tbl = "drivers" if target_role == "DRIVER" else "customers"
-    row = fetch_one(f"SELECT id::text, full_name, mobile_number FROM {tbl} WHERE id = %s", [target_id])
-    if not row:
-        return JsonResponse({"success": False, "message": "Recipient not found"}, status=404)
+    tbl = "drivers" if t_role == "DRIVER" else "customers"
+    target_row = fetch_one(f"SELECT id::text, full_name FROM {tbl} WHERE id = %s", [t_id])
+    if not target_row:
+        return False, "Recipient not found", None, ""
 
-    bridge_override = (os.getenv("VR_BRIDGE_NUMBER") or "").strip()
-    raw_phone = bridge_override or str(row.get("mobile_number") or "").strip()
-    dial_number = "".join(ch for ch in raw_phone if ch.isdigit() or ch == "+")
-    if not dial_number:
-        return JsonResponse({"success": False, "message": "Recipient has no phone number configured"}, status=400)
+    caller_fallback = "Fleet Admin" if c_role in ("ADMIN", "MASTER_ADMIN") else ("Driver" if c_role == "DRIVER" else "Passenger")
+    caller_name = caller_fallback
+    try:
+        if c_role == "CUSTOMER":
+            crow = fetch_one("SELECT full_name FROM customers WHERE id = %s", [c_id])
+            caller_name = (crow or {}).get("full_name") or caller_fallback
+        elif c_role == "DRIVER":
+            crow = fetch_one("SELECT full_name FROM drivers WHERE id = %s", [c_id])
+            caller_name = (crow or {}).get("full_name") or caller_fallback
+        elif c_role in ("ADMIN", "MASTER_ADMIN"):
+            crow = fetch_one("SELECT full_name FROM admins WHERE id = %s", [c_id])
+            caller_name = (crow or {}).get("full_name") or caller_fallback
+    except Exception:
+        caller_name = caller_fallback
+
+    return True, "", target_row, caller_name
+
+
+@require_auth
+def initiate_vr_call(request):
+    if request.method != "POST":
+        return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
+    body = json_body(request)
+    target_role = (body.get("targetRole") or "").strip().upper()
+    target_id = (body.get("targetId") or "").strip()
+    target_name = (body.get("targetName") or target_role).strip()
+
+    caller_role = (request.auth_user.get("role") or "").upper()
+    caller_id = str(request.auth_user.get("sub") or "")
+    ok, err_msg, target_row, _caller_name = can_initiate_vr_call(caller_role, caller_id, target_role, target_id)
+    if not ok:
+        status_code = 400 if "required" in err_msg.lower() else (404 if "not found" in err_msg.lower() else 403)
+        return JsonResponse({"success": False, "message": err_msg}, status=status_code)
 
     bridge_id = f"VR-{secrets.token_hex(4).upper()}"
-    return JsonResponse({
-        "success": True,
-        "data": {
-            "bridgeId": bridge_id,
-            "targetName": row.get("full_name") or target_name,
-            "targetRole": target_role,
-            "dialNumber": dial_number,
-            "maskedLine": "FleetPulse Virtual Bridge" if bridge_override else "Direct Call Connected",
-            "status": "CONNECTED",
-        },
-    })
+    bridge_override = (os.getenv("VR_BRIDGE_NUMBER") or "").strip()
+    payload = {
+        "bridgeId": bridge_id,
+        "targetName": (target_row or {}).get("full_name") or target_name,
+        "targetRole": target_role,
+        "mode": "WEBRTC",
+        "maskedLine": "FleetPulse Free Encrypted VR Voice",
+        "iceServers": get_webrtc_ice_servers(),
+        "status": "READY",
+    }
+    if bridge_override:
+        dial_number = "".join(ch for ch in bridge_override if ch.isdigit() or ch == "+")
+        if dial_number:
+            payload["dialNumber"] = dial_number
+    return JsonResponse({"success": True, "data": payload})

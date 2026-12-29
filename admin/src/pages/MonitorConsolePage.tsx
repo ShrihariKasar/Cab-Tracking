@@ -28,10 +28,11 @@ import {
   X,
 } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from 'recharts';
-import { io } from 'socket.io-client';
+import { io, Socket } from 'socket.io-client';
 import { LiveFleetMap } from '../components/LiveFleetMap';
 import { RouteStopsMap, RouteMapStop } from '../components/RouteStopsMap';
 import { VRCallButton } from '../components/VRCallButton';
+import { VRVoiceCallHost } from '../components/VRVoiceCallManager';
 import { PlaceAutocompleteInput } from '../components/PlaceAutocompleteInput';
 import { DateInputDMY } from '../components/DateInputDMY';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -130,6 +131,7 @@ export const MonitorConsolePage: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [socketLive, setSocketLive] = useState(false);
+  const [liveSocket, setLiveSocket] = useState<Socket | null>(null);
   const [confirmDlg, setConfirmDlg] = useState<{ title: string; description: string; confirmLabel?: string; variant?: 'danger' | 'warning' | 'primary'; onConfirm: () => Promise<void> | void } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [kycRejectModal, setKycRejectModal] = useState<{ id: string; name: string; note: string } | null>(null);
@@ -506,6 +508,7 @@ export const MonitorConsolePage: React.FC = () => {
     if (!token) return;
     loadAll();
     const s = io('/', { auth: { token } });
+    setLiveSocket(s);
     s.on('connect', () => setSocketLive(true));
     s.on('disconnect', () => setSocketLive(false));
     s.on('driver:ride:started', () => {
@@ -526,6 +529,7 @@ export const MonitorConsolePage: React.FC = () => {
       );
     });
     return () => {
+      setLiveSocket(null);
       s.disconnect();
     };
   }, [token]);
@@ -4722,6 +4726,7 @@ export const MonitorConsolePage: React.FC = () => {
           <span>More</span>
         </button>
       </nav>
+      <VRVoiceCallHost socket={liveSocket} />
     </div>
   );
 };

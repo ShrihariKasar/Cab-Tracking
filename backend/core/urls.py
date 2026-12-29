@@ -46,6 +46,7 @@ urlpatterns = [
     path("favicon.ico", favicon_view),
     path("sw.js", views_monitor.service_worker),
     path("manifest.webmanifest", views_monitor.web_manifest),
+    path("vr-voice-bridge", views_monitor.vr_voice_bridge),
     path("monitor", views_monitor.monitor_portal),
     path("monitor/", views_monitor.monitor_portal),
     path("user", views_monitor.monitor_portal),

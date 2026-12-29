@@ -17,8 +17,11 @@ import {
   Home,
   LogOut,
   MapPin,
+  Mic,
+  MicOff,
   Navigation,
   Phone,
+  PhoneOff,
   Search,
   Settings,
   ShieldCheck,
@@ -35,8 +38,11 @@ export type IconName =
   | 'users'
   | 'car'
   | 'location'
+  | 'mic'
+  | 'mic-off'
   | 'navigation'
   | 'phone'
+  | 'phone-off'
   | 'bell'
   | 'settings'
   | 'wifi'
@@ -64,8 +70,11 @@ const ICON_MAP = {
   users: Users,
   car: Car,
   location: MapPin,
+  mic: Mic,
+  'mic-off': MicOff,
   navigation: Navigation,
   phone: Phone,
+  'phone-off': PhoneOff,
   bell: Bell,
   settings: Settings,
   wifi: Wifi,

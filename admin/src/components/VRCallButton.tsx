@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
-import axios from 'axios';
+import React from 'react';
 import { Phone } from 'lucide-react';
-import { toast } from './AppControls';
+import { triggerVRCall } from './VRVoiceCallManager';
 
 interface VRCallButtonProps {
   tokenKey: 'fp_admin_token' | 'fp_cust_token' | 'fp_driver_token';
@@ -16,43 +15,15 @@ export const VRCallButton: React.FC<VRCallButtonProps> = ({
   targetRole,
   targetId,
   targetName,
-  title = 'VR Call (Number Hidden)',
+  title = 'Free VR Voice Call (Number Hidden)',
 }) => {
-  const [busy, setBusy] = useState(false);
-
-  const startCall = async () => {
-    if (busy) return;
-    setBusy(true);
-    const tok = localStorage.getItem(tokenKey) || '';
-    try {
-      const res = await axios.post(
-        '/api/dispatch/vr-call',
-        { targetRole, targetId, targetName },
-        { headers: { Authorization: `Bearer ${tok}` } }
-      );
-      const dialNumber = String(res.data?.data?.dialNumber || '').trim();
-      if (!dialNumber) {
-        toast('No phone number available for this contact', 'error');
-        return;
-      }
-      const a = document.createElement('a');
-      a.href = `tel:${dialNumber}`;
-      a.style.display = 'none';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      toast(`Connecting call to ${res.data?.data?.targetName || targetName}...`);
-    } catch (err: any) {
-      toast(err?.response?.data?.message || 'Unable to connect call', 'error');
-    } finally {
-      setBusy(false);
-    }
+  const startCall = () => {
+    triggerVRCall({ tokenKey, targetRole, targetId, targetName });
   };
 
   return (
     <button
       type="button"
-      disabled={busy}
       onClick={startCall}
       title={title}
       aria-label={title}
@@ -66,8 +37,7 @@ export const VRCallButton: React.FC<VRCallButtonProps> = ({
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        cursor: busy ? 'wait' : 'pointer',
-        opacity: busy ? 0.6 : 1,
+        cursor: 'pointer',
         flexShrink: 0,
       }}
     >

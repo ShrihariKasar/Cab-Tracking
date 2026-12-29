@@ -5,6 +5,7 @@ import { AppIcon, IconName } from '../components/AppIcon';
 import { AppUpdateBanner } from '../components/AppUpdateBanner';
 import { Theme } from '../config/theme';
 import { useAuth } from '../contexts/AuthContext';
+import { VRCallProvider } from '../contexts/VRCallContext';
 import { LoginScreen } from '../screens/LoginScreen';
 import { CustomerDashboardScreen } from '../screens/customer/CustomerDashboardScreen';
 import { DriverDashboardScreen } from '../screens/driver/DriverDashboardScreen';
@@ -28,32 +29,36 @@ export const AppNavigator: React.FC = () => {
 
   if (user.role === 'CUSTOMER') {
     return (
-      <SafeAreaView style={styles.safe} edges={['left', 'right']}>
-        <AppUpdateBanner />
-        <CustomerDashboardScreen />
-      </SafeAreaView>
+      <VRCallProvider>
+        <SafeAreaView style={styles.safe} edges={['left', 'right']}>
+          <AppUpdateBanner />
+          <CustomerDashboardScreen />
+        </SafeAreaView>
+      </VRCallProvider>
     );
   }
 
   if (user.role === 'DRIVER') {
     return (
-      <SafeAreaView style={styles.safe} edges={['left', 'right']}>
-        <AppUpdateBanner />
-        <View style={styles.content}>
-          {driverTab === 'roster' ? (
-            <DriverDashboardScreen />
-          ) : driverTab === 'history' ? (
-            <DriverHistoryScreen />
-          ) : (
-            <DriverProfileScreen />
-          )}
-        </View>
-        <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-          <TabBtn label="Roster" icon="home" active={driverTab === 'roster'} onPress={() => setDriverTab('roster')} />
-          <TabBtn label="History" icon="history" active={driverTab === 'history'} onPress={() => setDriverTab('history')} />
-          <TabBtn label="Profile" icon="user" active={driverTab === 'profile'} onPress={() => setDriverTab('profile')} />
-        </View>
-      </SafeAreaView>
+      <VRCallProvider>
+        <SafeAreaView style={styles.safe} edges={['left', 'right']}>
+          <AppUpdateBanner />
+          <View style={styles.content}>
+            {driverTab === 'roster' ? (
+              <DriverDashboardScreen />
+            ) : driverTab === 'history' ? (
+              <DriverHistoryScreen />
+            ) : (
+              <DriverProfileScreen />
+            )}
+          </View>
+          <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+            <TabBtn label="Roster" icon="home" active={driverTab === 'roster'} onPress={() => setDriverTab('roster')} />
+            <TabBtn label="History" icon="history" active={driverTab === 'history'} onPress={() => setDriverTab('history')} />
+            <TabBtn label="Profile" icon="user" active={driverTab === 'profile'} onPress={() => setDriverTab('profile')} />
+          </View>
+        </SafeAreaView>
+      </VRCallProvider>
     );
   }
 

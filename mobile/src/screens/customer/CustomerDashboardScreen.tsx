@@ -22,6 +22,7 @@ import { APP_VERSION_NAME } from '../../config/appVersion';
 import { ENV } from '../../config/env';
 import { Theme } from '../../config/theme';
 import { useAuth } from '../../contexts/AuthContext';
+import { useVRCall } from '../../contexts/VRCallContext';
 import { api } from '../../services/api';
 import { socketManager } from '../../services/socket';
 
@@ -111,6 +112,7 @@ function badgePalette(status: string): { bg: string; fg: string } {
 
 export const CustomerDashboardScreen: React.FC = () => {
   const { user, updateUser, logout } = useAuth();
+  const { startVRCall } = useVRCall();
   const insets = useSafeAreaInsets();
   const notif = useNotifications(8000);
 
@@ -213,23 +215,12 @@ export const CustomerDashboardScreen: React.FC = () => {
     };
   }, []);
 
-  const handleVrCallDriver = async (r: any) => {
-    try {
-      const res = await api.post('/dispatch/vr-call', {
-        targetRole: 'DRIVER',
-        targetId: r.driverId,
-        targetName: r.driverName || 'Driver',
-      });
-      const d = res.data?.data || {};
-      const dialNumber = String(d.dialNumber || '').trim();
-      if (!dialNumber) {
-        Alert.alert('Call Unavailable', 'Driver phone number is not available.');
-        return;
-      }
-      await Linking.openURL(`tel:${dialNumber}`);
-    } catch (err: any) {
-      Alert.alert('Call Failed', err?.response?.data?.message || 'Unable to connect call.');
-    }
+  const handleVrCallDriver = (r: any) => {
+    startVRCall({
+      targetRole: 'DRIVER',
+      targetId: String(r.driverId || ''),
+      targetName: String(r.driverName || 'Driver'),
+    });
   };
 
   const activeRequests = useMemo(

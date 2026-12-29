@@ -5,6 +5,7 @@ import { Eye, EyeOff, History, MapPin, Menu, Navigation, User, X } from 'lucide-
 import { io, Socket } from 'socket.io-client';
 import { RouteStopsMap, RouteMapStop } from '../components/RouteStopsMap';
 import { VRCallButton } from '../components/VRCallButton';
+import { VRVoiceCallHost } from '../components/VRVoiceCallManager';
 import { VehicleSvg } from '../components/VehicleSvg';
 import { NotificationBell } from '../components/NotificationBell';
 import { CapacityProgress, EmptyState, GuardBadge, RouteTimeline, StatusBadge, calcRouteEst, needsNightGuard } from '../components/MobilityUI';
@@ -34,6 +35,7 @@ export const DriverPortalPage: React.FC = () => {
     return saved === 'HISTORY' || saved === 'PROFILE' ? saved : 'ASSIGNED';
   });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [liveSocket, setLiveSocket] = useState<Socket | null>(null);
 
   const [driverInfo, setDriverInfo] = useState<any>(null);
   const [requests, setRequests] = useState<any[]>([]);
@@ -100,6 +102,7 @@ export const DriverPortalPage: React.FC = () => {
     loadDriverData(token, user);
     const s = io('/', { auth: { token } });
     sockRef.current = s;
+    setLiveSocket(s);
     s.on('dispatch:updated', () => {
       loadDriverData(token, user);
       window.dispatchEvent(new Event('fp:dispatch-updated'));
@@ -107,6 +110,7 @@ export const DriverPortalPage: React.FC = () => {
     const id = setInterval(() => loadDriverData(token, user), 5000);
     return () => {
       clearInterval(id);
+      setLiveSocket(null);
       s.disconnect();
       if (watchRef.current !== null) navigator.geolocation.clearWatch(watchRef.current);
     };
@@ -695,6 +699,7 @@ export const DriverPortalPage: React.FC = () => {
           <span>Profile</span>
         </button>
       </nav>
+      <VRVoiceCallHost socket={liveSocket} />
     </div>
   );
 };
