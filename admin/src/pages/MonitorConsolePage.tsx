@@ -135,6 +135,7 @@ export const MonitorConsolePage: React.FC = () => {
   const [confirmDlg, setConfirmDlg] = useState<{ title: string; description: string; confirmLabel?: string; variant?: 'danger' | 'warning' | 'primary'; onConfirm: () => Promise<void> | void } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [kycRejectModal, setKycRejectModal] = useState<{ id: string; name: string; note: string } | null>(null);
+  const [viewRideDetail, setViewRideDetail] = useState<any | null>(null);
   const askConfirm = (title: string, description: string, onConfirm: () => Promise<void> | void, variant: 'danger' | 'warning' | 'primary' = 'danger', confirmLabel = 'Confirm') => {
     setConfirmDlg({ title, description, confirmLabel, variant, onConfirm });
   };
@@ -1165,7 +1166,7 @@ export const MonitorConsolePage: React.FC = () => {
                 }
 
                 return (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 460px), 1fr))', gap: 14 }}>
+                  <div className="fp-rides-grid">
                     {rideGroups.map(({ key, primary: r, items }) => {
                       const seats = getVehicleSeats(r.carType, r.totalSeats);
                       const totalS = seats.length;
@@ -1194,33 +1195,6 @@ export const MonitorConsolePage: React.FC = () => {
                           });
                       }
                       const takenList = Array.from(new Set([...occAll, ...Object.keys(seatOwner)]));
-                      const renderMiniSeat = (sid: string) => {
-                        const owner = seatOwner[sid];
-                        const taken = Boolean(owner) || occAll.includes(sid);
-                        return (
-                          <div
-                            key={sid}
-                            title={owner ? `${sid}: ${owner}` : taken ? `${sid}: Taken` : `${sid}: Open`}
-                            style={{
-                              minWidth: 46,
-                              padding: '4px 6px',
-                              borderRadius: 7,
-                              border: '1px solid ' + (taken ? '#5b21b6' : '#bbf7d0'),
-                              background: taken ? '#ede9fe' : '#ecfdf5',
-                              color: taken ? '#5b21b6' : '#15803d',
-                              fontWeight: 700,
-                              fontSize: 10,
-                              textAlign: 'center',
-                              lineHeight: 1.2,
-                            }}
-                          >
-                            <div>{sid}</div>
-                            <div style={{ fontSize: 9, fontWeight: 600, maxWidth: 58, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {owner ? owner.split(' ')[0] : taken ? 'Taken' : 'Open'}
-                            </div>
-                          </div>
-                        );
-                      };
 
                       const statusBg = r.status === 'RIDE_STARTED' ? '#dcfce7' : r.status === 'CANCELLED' ? '#fee2e2' : '#e0f2fe';
                       const statusFg = r.status === 'RIDE_STARTED' ? '#15803d' : r.status === 'CANCELLED' ? '#b91c1c' : '#0369a1';
@@ -1235,154 +1209,143 @@ export const MonitorConsolePage: React.FC = () => {
                         h = Math.imul(h, 16777619);
                       }
                       const uniqueRideId = `FP-${ymd}-${(h >>> 0).toString(36).toUpperCase().slice(0, 5).padStart(5, '0')}`;
+                      const hasVehicleOccupancy = Boolean(r.vehicleRegistration && r.status !== 'CANCELLED');
+                      const seatSummary = Object.keys(seatOwner).length > 0
+                        ? Object.entries(seatOwner).map(([sn, nm]) => `${sn}: ${nm}`).join(' • ')
+                        : items.map((p) => p.customerName || 'Passenger').join(', ');
+                      const cancelReasonSummary = r.status === 'CANCELLED'
+                        ? (items.find((p) => p.cancelReason)?.cancelReason || 'Cancelled')
+                        : '';
 
                       return (
-                        <div key={key} style={{ ...s.panelBox, display: 'flex', flexDirection: 'column', gap: 12, padding: 16 }}>
-                          {/* Card Header: Driver, Unique Ride ID, Vehicle, Status & Live Map */}
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
-                            <div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                <strong style={{ fontSize: 15.5, color: r.driverName === 'Unassigned' ? '#64748b' : undefined }}>
-                                  {r.driverName}
-                                </strong>
-                                <span style={{ ...s.badge, background: statusBg, color: statusFg }}>{statusLabel}</span>
-                              </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>
-                                <span style={{ padding: '2px 8px', borderRadius: 6, background: 'var(--fp-surface-2, #f1f5f9)', border: '1px solid var(--fp-border, #cbd5e1)', fontFamily: 'monospace', fontSize: 11.5, fontWeight: 800, color: '#0f172a' }}>
-                                  {uniqueRideId}
-                                </span>
-                                <button
-                                  type="button"
-                                  style={s.copyBtn}
-                                  onClick={() => {
-                                    navigator.clipboard?.writeText(uniqueRideId);
-                                    setCopiedId(uniqueRideId);
-                                    setTimeout(() => setCopiedId(null), 1200);
-                                  }}
-                                >
-                                  {copiedId === uniqueRideId ? 'Copied' : 'Copy ID'}
-                                </button>
-                              </div>
-                              <div style={{ ...s.muted, marginTop: 4 }}>
-                                {[r.mobileNumber, fmtDate(r.startTime), `${fmtTime(r.startTime)} – ${r.endTime ? fmtTime(r.endTime) : 'Live'}`].filter(Boolean).join(' • ')}
-                              </div>
-                            </div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              {r.vehicleRegistration && (
-                                <span style={{ padding: '4px 9px', borderRadius: 8, background: '#fef3c7', color: '#78350f', fontWeight: 800, fontSize: 11.5, fontFamily: 'monospace' }}>
-                                  {r.vehicleRegistration}
-                                </span>
-                              )}
-                              {r.driverId && (
-                                <button type="button" style={s.btnLightSm} onClick={() => { setSelectedDriverId(r.driverId); switchNav('map'); }}>
-                                  Live Map
-                                </button>
-                              )}
-                            </div>
+                        <div key={key} style={{ ...s.panelBox, display: 'flex', flexDirection: 'column', gap: 7, padding: 13, minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, minWidth: 0 }}>
+                            <strong
+                              title={r.driverName}
+                              style={{
+                                fontSize: 14,
+                                color: r.driverName === 'Unassigned' ? '#64748b' : undefined,
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                minWidth: 0,
+                              }}
+                            >
+                              {r.driverName}
+                            </strong>
+                            <span style={{ ...s.badge, background: statusBg, color: statusFg, flexShrink: 0, fontSize: 10.5, padding: '2px 8px' }}>
+                              {statusLabel}
+                            </span>
                           </div>
 
-                          {/* Vehicle & Single 2D Seat Layout (shown once per ride card) */}
-                          {r.vehicleRegistration && r.status !== 'CANCELLED' && (
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, padding: '10px 12px', borderRadius: 12, background: '#f5f3ff', border: '1px solid #e9d5ff' }}>
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                                <div style={{ fontSize: 12, fontWeight: 800, color: '#4c1d95' }}>
-                                  {[r.vehicleModel, r.carType || 'Sedan'].filter(Boolean).join(' • ')}
-                                </div>
-                                <div style={{ fontSize: 11.5, color: '#5b21b6', fontWeight: 600 }}>
-                                  {takenList.length}/{totalS} occupied · {Math.max(0, totalS - takenList.length)} free
-                                </div>
-                                {Object.keys(seatOwner).length > 0 && (
-                                  <div style={{ fontSize: 11, color: '#6d28d9', marginTop: 2 }}>
-                                    {Object.entries(seatOwner).map(([sn, nm]) => `${sn}: ${nm}`).join(' • ')}
-                                  </div>
-                                )}
+                          <div>
+                            <button
+                              type="button"
+                              title="Click to copy Ride ID"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(uniqueRideId);
+                                setCopiedId(uniqueRideId);
+                                setTimeout(() => setCopiedId(null), 1200);
+                              }}
+                              style={{
+                                padding: '2px 7px',
+                                borderRadius: 6,
+                                background: 'var(--fp-surface-2, #f1f5f9)',
+                                border: '1px solid var(--fp-border, #cbd5e1)',
+                                fontFamily: 'monospace',
+                                fontSize: 11,
+                                fontWeight: 800,
+                                color: '#0f172a',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {copiedId === uniqueRideId ? 'Copied!' : uniqueRideId}
+                            </button>
+                          </div>
+
+                          <div style={{ fontSize: 11.5, color: 'var(--fp-muted, #64748b)', lineHeight: 1.4 }}>
+                            {[r.mobileNumber, fmtDate(r.startTime), `${fmtTime(r.startTime)} – ${r.endTime ? fmtTime(r.endTime) : 'Live'}`].filter(Boolean).join(' • ')}
+                          </div>
+
+                          {hasVehicleOccupancy ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11.5, lineHeight: 1.35 }}>
+                              <div style={{ color: '#5b21b6', fontWeight: 700 }}>
+                                {takenList.length}/{totalS} occupied · {Math.max(0, totalS - takenList.length)} free
                               </div>
-                              <div style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, alignItems: 'center' }}>
-                                {r.carType === 'Bus' ? (
-                                  <>
-                                    <div style={{ width: '100%', display: 'flex', justifyContent: 'flex-end' }}>
-                                      <div style={{ minWidth: 46, padding: '3px 6px', borderRadius: 6, background: '#e2e8f0', color: '#334155', fontWeight: 700, fontSize: 9, textAlign: 'center' }}>Driver</div>
-                                    </div>
-                                    {Array.from({ length: Math.ceil(seats.length / 4) }).map((_, rowIdx) => {
-                                      const rowSeats = seats.slice(rowIdx * 4, rowIdx * 4 + 4);
-                                      return (
-                                        <div key={rowIdx} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                                          {rowSeats.slice(0, 2).map(renderMiniSeat)}
-                                          <div style={{ width: 8 }} />
-                                          {rowSeats.slice(2, 4).map(renderMiniSeat)}
-                                        </div>
-                                      );
-                                    })}
-                                  </>
-                                ) : (
-                                  <>
-                                    <div style={{ display: 'flex', gap: 4 }}>
-                                      {renderMiniSeat('1A')}
-                                      <div style={{ minWidth: 46, padding: '4px 6px', borderRadius: 7, background: '#e2e8f0', color: '#334155', fontWeight: 700, fontSize: 9.5, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Driver</div>
-                                    </div>
-                                    <div style={{ display: 'flex', gap: 4 }}>
-                                      {['2A', '2B', '2C'].map(renderMiniSeat)}
-                                    </div>
-                                    {seats.includes('3A') && (
-                                      <div style={{ display: 'flex', gap: 4 }}>
-                                        {['3A', '3B'].map(renderMiniSeat)}
-                                      </div>
-                                    )}
-                                  </>
-                                )}
+                              <div
+                                title={seatSummary}
+                                style={{
+                                  color: '#6d28d9',
+                                  fontWeight: 600,
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                              >
+                                {seatSummary}
                               </div>
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11.5, lineHeight: 1.35 }}>
+                              <div style={{ color: '#334155', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {items.map((p) => p.customerName || 'Passenger').join(', ')}
+                              </div>
+                              {cancelReasonSummary && (
+                                <div
+                                  title={cancelReasonSummary}
+                                  style={{ color: '#b91c1c', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                                >
+                                  {cancelReasonSummary}
+                                </div>
+                              )}
                             </div>
                           )}
 
-                          {/* Passengers & Routes inside this ride card */}
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                            <div style={s.lbl}>Passengers ({items.length})</div>
-                            {items.map((p) => {
-                              const pSeats = Array.isArray(p.occupiedSeats) ? p.occupiedSeats : [];
-                              return (
-                                <div key={p.id} style={{ padding: '10px 12px', borderRadius: 12, border: '1px solid var(--fp-border, #e2e8f0)', background: 'var(--fp-surface-2, #f8fafc)', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                                      <strong style={{ fontSize: 13.5 }}>{p.customerName || 'Passenger'}</strong>
-                                      {p.customerMobile && <span style={s.muted}>{p.customerMobile}</span>}
-                                      {pSeats.length > 0 && (
-                                        <span style={{ padding: '2px 7px', borderRadius: 999, background: '#ede9fe', color: '#5b21b6', fontSize: 10.5, fontWeight: 800 }}>
-                                          Seat {pSeats.join(', ')}
-                                        </span>
-                                      )}
-                                    </div>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                                      <span style={{ fontFamily: 'monospace', fontSize: 11, color: '#64748b' }}>{String(p.id).slice(0, 8)}…</span>
-                                      <button type="button" style={s.copyBtn} onClick={() => { navigator.clipboard?.writeText(p.id); setCopiedId(p.id); setTimeout(() => setCopiedId(null), 1200); }}>
-                                        {copiedId === p.id ? 'Copied' : 'Copy'}
-                                      </button>
-                                    </div>
-                                  </div>
-                                  <div style={{ fontSize: 12, lineHeight: 1.4, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
-                                      <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#10b981', marginTop: 4, flexShrink: 0 }} />
-                                      <span>{p.pickupAddress || 'Current GPS'}</span>
-                                    </div>
-                                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
-                                      <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#ef4444', marginTop: 4, flexShrink: 0 }} />
-                                      <span style={{ color: '#475569' }}>{p.destinationAddress || '—'}</span>
-                                    </div>
-                                  </div>
-                                  {p.status === 'CANCELLED' && (
-                                    <div style={{ marginTop: 2, paddingTop: 6, borderTop: '1px dashed #fecaca', fontSize: 11.5, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
-                                      <span style={{ color: '#b91c1c', fontWeight: 700 }}>
-                                        Reason: {p.cancelReason || 'Cancelled'}
-                                      </span>
-                                      {p.cancelledAt && (
-                                        <span style={{ color: '#64748b', fontWeight: 600 }}>
-                                          {fmtDate(p.cancelledAt)} · {fmtTime(p.cancelledAt)}
-                                        </span>
-                                      )}
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })}
+                          <div style={{ marginTop: 'auto', paddingTop: 6, display: 'flex', gap: 8 }}>
+                            {r.driverId && (
+                              <button
+                                type="button"
+                                style={{ ...s.btnLightSm, flex: 1, justifyContent: 'center', display: 'inline-flex', alignItems: 'center', padding: '5px 8px' }}
+                                onClick={() => { setSelectedDriverId(r.driverId); switchNav('map'); }}
+                              >
+                                Live
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              style={{
+                                flex: 1,
+                                background: '#0f172a',
+                                color: '#fff',
+                                border: 'none',
+                                borderRadius: 10,
+                                padding: '5px 8px',
+                                fontSize: 12,
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                              onClick={() =>
+                                setViewRideDetail({
+                                  key,
+                                  uniqueRideId,
+                                  r,
+                                  items,
+                                  seats,
+                                  totalS,
+                                  seatOwner,
+                                  occAll,
+                                  takenList,
+                                  statusBg,
+                                  statusFg,
+                                  statusLabel,
+                                })
+                              }
+                            >
+                              View
+                            </button>
                           </div>
                         </div>
                       );
@@ -4663,6 +4626,228 @@ export const MonitorConsolePage: React.FC = () => {
           </form>
         </div>
       )}
+
+      {viewRideDetail && (() => {
+        const { uniqueRideId, r, items, seats, totalS, seatOwner, occAll, takenList, statusBg, statusFg, statusLabel } = viewRideDetail;
+        const renderMiniSeat = (sid: string) => {
+          const owner = seatOwner[sid];
+          const taken = Boolean(owner) || occAll.includes(sid);
+          return (
+            <div
+              key={sid}
+              title={owner ? `${sid}: ${owner}` : taken ? `${sid}: Taken` : `${sid}: Open`}
+              style={{
+                minWidth: 46,
+                padding: '4px 6px',
+                borderRadius: 7,
+                border: '1px solid ' + (taken ? '#5b21b6' : '#bbf7d0'),
+                background: taken ? '#ede9fe' : '#ecfdf5',
+                color: taken ? '#5b21b6' : '#15803d',
+                fontWeight: 700,
+                fontSize: 10,
+                textAlign: 'center',
+                lineHeight: 1.2,
+              }}
+            >
+              <div>{sid}</div>
+              <div style={{ fontSize: 9, fontWeight: 600, maxWidth: 58, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {owner ? owner.split(' ')[0] : taken ? 'Taken' : 'Open'}
+              </div>
+            </div>
+          );
+        };
+        return (
+          <div style={s.modalBackdrop} onClick={() => setViewRideDetail(null)}>
+            <div
+              style={{
+                width: '100%',
+                maxWidth: 680,
+                maxHeight: '88vh',
+                overflowY: 'auto',
+                background: 'var(--fp-surface, #fff)',
+                borderRadius: 20,
+                padding: 22,
+                boxShadow: '0 24px 60px rgba(15,23,42,0.28)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 14,
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: 18, color: r.driverName === 'Unassigned' ? '#64748b' : undefined }}>
+                      {r.driverName}
+                    </strong>
+                    <span style={{ ...s.badge, background: statusBg, color: statusFg }}>{statusLabel}</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+                    <span style={{ padding: '2px 8px', borderRadius: 6, background: 'var(--fp-surface-2, #f1f5f9)', border: '1px solid var(--fp-border, #cbd5e1)', fontFamily: 'monospace', fontSize: 12, fontWeight: 800, color: '#0f172a' }}>
+                      {uniqueRideId}
+                    </span>
+                    <button
+                      type="button"
+                      style={s.copyBtn}
+                      onClick={() => {
+                        navigator.clipboard?.writeText(uniqueRideId);
+                        setCopiedId(uniqueRideId);
+                        setTimeout(() => setCopiedId(null), 1200);
+                      }}
+                    >
+                      {copiedId === uniqueRideId ? 'Copied' : 'Copy ID'}
+                    </button>
+                  </div>
+                  <div style={{ ...s.muted, marginTop: 5 }}>
+                    {[r.mobileNumber, fmtDate(r.startTime), `${fmtTime(r.startTime)} – ${r.endTime ? fmtTime(r.endTime) : 'Live'}`].filter(Boolean).join(' • ')}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  {r.vehicleRegistration && (
+                    <span style={{ padding: '4px 9px', borderRadius: 8, background: '#fef3c7', color: '#78350f', fontWeight: 800, fontSize: 11.5, fontFamily: 'monospace' }}>
+                      {r.vehicleRegistration}
+                    </span>
+                  )}
+                  {r.driverId && (
+                    <button
+                      type="button"
+                      style={s.btnLightSm}
+                      onClick={() => {
+                        setViewRideDetail(null);
+                        setSelectedDriverId(r.driverId);
+                        switchNav('map');
+                      }}
+                    >
+                      Live Map
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="Close ride details"
+                    onClick={() => setViewRideDetail(null)}
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: 10,
+                      border: '1px solid var(--fp-border, #cbd5e1)',
+                      background: 'var(--fp-surface-2, #f8fafc)',
+                      color: '#0f172a',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              </div>
+
+              {r.vehicleRegistration && r.status !== 'CANCELLED' && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, padding: '12px 14px', borderRadius: 12, background: '#f5f3ff', border: '1px solid #e9d5ff' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ fontSize: 12.5, fontWeight: 800, color: '#4c1d95' }}>
+                      {[r.vehicleModel, r.carType || 'Sedan'].filter(Boolean).join(' • ')}
+                    </div>
+                    <div style={{ fontSize: 12, color: '#5b21b6', fontWeight: 600 }}>
+                      {takenList.length}/{totalS} occupied · {Math.max(0, totalS - takenList.length)} free
+                    </div>
+                    {Object.keys(seatOwner).length > 0 && (
+                      <div style={{ fontSize: 11.5, color: '#6d28d9', marginTop: 2 }}>
+                        {Object.entries(seatOwner).map(([sn, nm]) => `${sn}: ${nm}`).join(' • ')}
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, alignItems: 'center' }}>
+                    {r.carType === 'Bus' ? (
+                      <>
+                        <div style={{ width: '100%', display: 'flex', justifyContent: 'flex-end' }}>
+                          <div style={{ minWidth: 46, padding: '3px 6px', borderRadius: 6, background: '#e2e8f0', color: '#334155', fontWeight: 700, fontSize: 9, textAlign: 'center' }}>Driver</div>
+                        </div>
+                        {Array.from({ length: Math.ceil(seats.length / 4) }).map((_, rowIdx) => {
+                          const rowSeats = seats.slice(rowIdx * 4, rowIdx * 4 + 4);
+                          return (
+                            <div key={rowIdx} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                              {rowSeats.slice(0, 2).map(renderMiniSeat)}
+                              <div style={{ width: 8 }} />
+                              {rowSeats.slice(2, 4).map(renderMiniSeat)}
+                            </div>
+                          );
+                        })}
+                      </>
+                    ) : (
+                      <>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          {renderMiniSeat('1A')}
+                          <div style={{ minWidth: 46, padding: '4px 6px', borderRadius: 7, background: '#e2e8f0', color: '#334155', fontWeight: 700, fontSize: 9.5, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Driver</div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          {['2A', '2B', '2C'].map(renderMiniSeat)}
+                        </div>
+                        {seats.includes('3A') && (
+                          <div style={{ display: 'flex', gap: 4 }}>
+                            {['3A', '3B'].map(renderMiniSeat)}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={s.lbl}>Passengers ({items.length})</div>
+                {items.map((p: any) => {
+                  const pSeats = Array.isArray(p.occupiedSeats) ? p.occupiedSeats : [];
+                  return (
+                    <div key={p.id} style={{ padding: '11px 13px', borderRadius: 12, border: '1px solid var(--fp-border, #e2e8f0)', background: 'var(--fp-surface-2, #f8fafc)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: 13.5 }}>{p.customerName || 'Passenger'}</strong>
+                          {p.customerMobile && <span style={s.muted}>{p.customerMobile}</span>}
+                          {pSeats.length > 0 && (
+                            <span style={{ padding: '2px 7px', borderRadius: 999, background: '#ede9fe', color: '#5b21b6', fontSize: 10.5, fontWeight: 800 }}>
+                              Seat {pSeats.join(', ')}
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <span style={{ fontFamily: 'monospace', fontSize: 11, color: '#64748b' }}>{String(p.id).slice(0, 8)}…</span>
+                          <button type="button" style={s.copyBtn} onClick={() => { navigator.clipboard?.writeText(p.id); setCopiedId(p.id); setTimeout(() => setCopiedId(null), 1200); }}>
+                            {copiedId === p.id ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+                      </div>
+                      <div style={{ fontSize: 12.5, lineHeight: 1.45, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                          <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#10b981', marginTop: 5, flexShrink: 0 }} />
+                          <span>{p.pickupAddress || 'Current GPS'}</span>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                          <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#ef4444', marginTop: 5, flexShrink: 0 }} />
+                          <span style={{ color: '#475569' }}>{p.destinationAddress || '—'}</span>
+                        </div>
+                      </div>
+                      {p.status === 'CANCELLED' && (
+                        <div style={{ marginTop: 2, paddingTop: 6, borderTop: '1px dashed #fecaca', fontSize: 11.5, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                          <span style={{ color: '#b91c1c', fontWeight: 700 }}>
+                            Reason: {p.cancelReason || 'Cancelled'}
+                          </span>
+                          {p.cancelledAt && (
+                            <span style={{ color: '#64748b', fontWeight: 600 }}>
+                              {fmtDate(p.cancelledAt)} · {fmtTime(p.cancelledAt)}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <ConfirmModal
         open={!!confirmDlg}
