@@ -2012,7 +2012,40 @@ export const MonitorConsolePage: React.FC = () => {
                     })}
                   </div>
                   <div style={{ flex: 2.5, minWidth: 'min(100%, 300px)', display: 'flex', flexDirection: 'column', gap: 14 }}>
-                    <LiveFleetMap drivers={visibleDrivers} selectedDriverId={selectedDriverId} />
+                    {(() => {
+                      const selDispatch = selectedDriver
+                        ? dispatchRequests.filter(
+                            (dr) => dr.driverId === selectedDriver.id && (dr.status === 'ASSIGNED' || dr.status === 'IN_PROGRESS')
+                          )
+                        : [];
+                      const selStops = [
+                        ...selDispatch
+                          .filter((dr) => dr.pickupLat != null && dr.pickupLng != null)
+                          .map((dr) => ({
+                            id: `${dr.id}-p`,
+                            kind: 'PICKUP' as const,
+                            customerName: dr.customerName || 'Passenger',
+                            seats: Array.isArray(dr.assignedSeats) ? dr.assignedSeats : [],
+                            label: dr.pickupAddress || 'Pickup',
+                            lat: dr.pickupLat,
+                            lng: dr.pickupLng,
+                            status: dr.status,
+                          })),
+                        ...selDispatch
+                          .filter((dr) => dr.dropLat != null && dr.dropLng != null)
+                          .map((dr) => ({
+                            id: `${dr.id}-d`,
+                            kind: 'DROP' as const,
+                            customerName: dr.customerName || 'Passenger',
+                            seats: Array.isArray(dr.assignedSeats) ? dr.assignedSeats : [],
+                            label: dr.dropAddress || 'Drop',
+                            lat: dr.dropLat,
+                            lng: dr.dropLng,
+                            status: dr.status,
+                          })),
+                      ];
+                      return <LiveFleetMap drivers={visibleDrivers} selectedDriverId={selectedDriverId} stops={selStops} />;
+                    })()}
                     {selectedDriver && (
                       <div style={s.panelBox}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
@@ -2043,9 +2076,13 @@ export const MonitorConsolePage: React.FC = () => {
                         {driverDetailTab === 'OVERVIEW' && (() => {
                           const occSeats: string[] = Array.isArray(selectedDriver.occupiedSeats) ? selectedDriver.occupiedSeats : [];
                           const totSeats = Number(selectedDriver.totalSeats || 4);
-                          const inCarNow = selectedDriver.activeRideId
+                          const legacyInCar = selectedDriver.activeRideId
                             ? bookings.filter((b) => b.rideId === selectedDriver.activeRideId && ['CONFIRMED', 'DELAYED', 'RESCHEDULED'].includes(b.status))
                             : [];
+                          const dispatchInCar = dispatchRequests.filter(
+                            (dr) => dr.driverId === selectedDriver.id && (dr.status === 'ASSIGNED' || dr.status === 'IN_PROGRESS')
+                          );
+                          const totalPassengers = legacyInCar.length + dispatchInCar.length;
                           return (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, fontSize: 13 }}>
@@ -2058,12 +2095,43 @@ export const MonitorConsolePage: React.FC = () => {
                                 <div><div style={s.lbl}>Office Address</div><span>{selectedDriver.officeAddress || '—'}</span></div>
                               </div>
                               <div style={{ paddingTop: 10, borderTop: '1px solid #f1f5f9' }}>
-                                <div style={{ ...s.lbl, marginBottom: 6 }}>In Car Now ({inCarNow.length})</div>
-                                {inCarNow.length === 0 ? (
-                                  <div style={s.muted}>No passengers currently in the car.</div>
+                                <div style={{ ...s.lbl, marginBottom: 8 }}>In Car Now &amp; Passenger Stops ({totalPassengers})</div>
+                                {totalPassengers === 0 ? (
+                                  <div style={s.muted}>No passengers currently assigned to this vehicle.</div>
                                 ) : (
-                                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                                    {inCarNow.map((p) => (
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                    {dispatchInCar.map((dr, idx) => (
+                                      <div key={dr.id} style={{ padding: '10px 12px', borderRadius: 12, border: '1px solid var(--fp-border, #e2e8f0)', background: 'var(--fp-surface-2, #f8fafc)', display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5 }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                            <span style={{ padding: '2px 7px', borderRadius: 999, background: '#10b981', color: '#fff', fontSize: 10.5, fontWeight: 800 }}>P{idx + 1}</span>
+                                            <strong>{dr.customerName || 'Passenger'}</strong>
+                                            {Array.isArray(dr.assignedSeats) && dr.assignedSeats.length > 0 && (
+                                              <span style={{ padding: '2px 8px', borderRadius: 999, background: '#ede9fe', color: '#5b21b6', fontSize: 11, fontWeight: 700 }}>
+                                                Seat {dr.assignedSeats.join(', ')}
+                                              </span>
+                                            )}
+                                            {dr.scheduledAt && (
+                                              <span style={s.muted}>{fmtDate(dr.scheduledAt)} · {fmtTime(dr.scheduledAt)}</span>
+                                            )}
+                                          </div>
+                                          <span style={{ ...s.badge, background: dr.status === 'IN_PROGRESS' ? '#dcfce7' : '#dbeafe', color: dr.status === 'IN_PROGRESS' ? '#15803d' : '#1d4ed8' }}>
+                                            {dr.status === 'IN_PROGRESS' ? 'On Trip' : 'Assigned'}
+                                          </span>
+                                        </div>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingLeft: 2 }}>
+                                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                                            <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#10b981', marginTop: 5, flexShrink: 0 }} />
+                                            <span><strong>Pickup:</strong> {dr.pickupAddress || '—'}</span>
+                                          </div>
+                                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                                            <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#ef4444', marginTop: 5, flexShrink: 0 }} />
+                                            <span><strong>Drop:</strong> {dr.dropAddress || '—'}</span>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    ))}
+                                    {legacyInCar.map((p) => (
                                       <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: '8px 10px', borderRadius: 8, border: '1px solid #e5e7eb', fontSize: 12 }}>
                                         <span>
                                           <strong>Seat {p.seatNumber}</strong> • <strong>{p.customerName}</strong> ({p.customerMobile}) — {p.pickupStop} → {p.dropStop}
