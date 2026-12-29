@@ -599,6 +599,19 @@ export const UserPortalPage: React.FC = () => {
                                   <VRCallButton tokenKey="fp_cust_token" targetRole="DRIVER" targetId={r.driverId} targetName={r.driverName} title="VR Call Driver" />
                                 </div>
                               )}
+                              {r.boardingOtp && (r.status === 'ASSIGNED' || r.status === 'IN_PROGRESS') && (
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '8px 12px', borderRadius: 12, background: r.otpVerified ? 'rgba(16,185,129,0.12)' : 'rgba(15,23,42,0.06)', border: r.otpVerified ? '1px solid rgba(16,185,129,0.35)' : '1px dashed rgba(15,23,42,0.28)' }}>
+                                  <div>
+                                    <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 0.7, textTransform: 'uppercase', color: r.otpVerified ? '#059669' : '#475569' }}>
+                                      {r.otpVerified ? '✓ Boarding OTP Verified' : 'Boarding OTP — Show to Driver'}
+                                    </div>
+                                    {!r.otpVerified && <div style={{ fontSize: 11, color: '#64748b' }}>Share this 4-digit code to start your trip</div>}
+                                  </div>
+                                  <div style={{ fontFamily: 'monospace', fontSize: 20, fontWeight: 900, letterSpacing: 4, color: r.otpVerified ? '#059669' : '#0f172a', background: '#ffffff', padding: '4px 10px', borderRadius: 9, border: '1px solid #cbd5e1' }}>
+                                    {r.boardingOtp}
+                                  </div>
+                                </div>
+                              )}
                               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                                 <button
                                   type="button"
@@ -1129,6 +1142,22 @@ export const UserPortalPage: React.FC = () => {
                               </div>
                               <CapacityProgress filled={r.carFilledSeats || 0} total={r.totalSeats || 4} />
                             </div>
+
+                            {r.boardingOtp && (r.status === 'ASSIGNED' || r.status === 'IN_PROGRESS') && (
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, padding: '10px 14px', borderRadius: 14, background: r.otpVerified ? 'rgba(16,185,129,0.12)' : 'linear-gradient(135deg, rgba(16,185,129,0.12), rgba(59,130,246,0.10))', border: r.otpVerified ? '1px solid rgba(16,185,129,0.35)' : '1.5px dashed rgba(16,185,129,0.55)' }}>
+                                <div>
+                                  <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.7, textTransform: 'uppercase', color: '#059669' }}>
+                                    {r.otpVerified ? '✓ Boarding OTP Verified' : 'Boarding OTP — Show to Driver'}
+                                  </div>
+                                  <div style={{ fontSize: 12, color: 'var(--fp-muted, #475569)', marginTop: 2 }}>
+                                    {r.otpVerified ? 'Your driver verified this code and started the trip.' : 'Show this 4-digit OTP to your driver before starting the ride.'}
+                                  </div>
+                                </div>
+                                <div style={{ fontFamily: 'monospace', fontSize: 24, fontWeight: 900, letterSpacing: 5, color: '#0f172a', background: '#ffffff', padding: '6px 14px', borderRadius: 12, border: '1px solid #cbd5e1', boxShadow: '0 2px 8px rgba(15,23,42,0.06)' }}>
+                                  {r.boardingOtp}
+                                </div>
+                              </div>
+                            )}
 
                             {Array.isArray(r.carStops) && r.carStops.length > 0 && (
                               <div style={{ fontSize: 12 }}>

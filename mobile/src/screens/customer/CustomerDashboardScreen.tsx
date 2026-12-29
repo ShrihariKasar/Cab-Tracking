@@ -774,6 +774,21 @@ export const CustomerDashboardScreen: React.FC = () => {
                       </View>
                     ) : null}
                     {renderCarSeatLayout(r)}
+                    {r.boardingOtp && (r.status === 'ASSIGNED' || r.status === 'IN_PROGRESS') ? (
+                      <View style={styles.otpBanner}>
+                        <View style={styles.flex1}>
+                          <Text style={styles.otpLabel}>
+                            {r.otpVerified ? '✓ BOARDING OTP VERIFIED' : 'BOARDING OTP · SHOW TO DRIVER'}
+                          </Text>
+                          <Text style={styles.otpHint}>
+                            {r.otpVerified ? 'Trip verified by driver' : 'Share this 4-digit code to start your ride'}
+                          </Text>
+                        </View>
+                        <View style={styles.otpCodeBox}>
+                          <Text style={styles.otpCodeText}>{r.boardingOtp}</Text>
+                        </View>
+                      </View>
+                    ) : null}
                   </View>
                 )}
 
@@ -1096,6 +1111,21 @@ export const CustomerDashboardScreen: React.FC = () => {
                             </View>
                           ) : null}
                           {renderCarSeatLayout(r)}
+                          {r.boardingOtp && (r.status === 'ASSIGNED' || r.status === 'IN_PROGRESS') ? (
+                            <View style={styles.otpBanner}>
+                              <View style={styles.flex1}>
+                                <Text style={styles.otpLabel}>
+                                  {r.otpVerified ? '✓ BOARDING OTP VERIFIED' : 'BOARDING OTP · SHOW TO DRIVER'}
+                                </Text>
+                                <Text style={styles.otpHint}>
+                                  {r.otpVerified ? 'Trip verified by driver' : 'Share this 4-digit code to start your ride'}
+                                </Text>
+                              </View>
+                              <View style={styles.otpCodeBox}>
+                                <Text style={styles.otpCodeText}>{r.boardingOtp}</Text>
+                              </View>
+                            </View>
+                          ) : null}
                           <View style={styles.capBarBg}>
                             <View style={[styles.capBarFill, { width: `${pct}%` }]} />
                           </View>
@@ -1665,6 +1695,29 @@ const styles = StyleSheet.create({
   assignedDriver: { fontSize: 14.5, fontWeight: '800', color: Theme.colors.text },
   plateBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#F59E0B', alignSelf: 'flex-start' },
   plateText: { fontSize: 11, fontWeight: '900', color: '#78350F' },
+  otpBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: 'rgba(16,185,129,0.12)',
+    borderWidth: 1.2,
+    borderColor: 'rgba(16,185,129,0.45)',
+  },
+  otpLabel: { fontSize: 10.5, fontWeight: '900', color: '#047857', letterSpacing: 0.5 },
+  otpHint: { fontSize: 11, color: Theme.colors.textSecondary, marginTop: 2 },
+  otpCodeBox: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#10B981',
+  },
+  otpCodeText: { fontSize: 20, fontWeight: '900', letterSpacing: 4, color: '#0F172A' },
   cabinBox: {
     backgroundColor: '#F5F3FF',
     borderRadius: 14,

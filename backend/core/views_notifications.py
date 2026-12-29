@@ -1,8 +1,8 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from django.http import JsonResponse
 from .auth import json_body, require_auth
-from .db import execute, fetch_all
+from .db import execute, fetch_all, fetch_one
 
 _NOTIF_TABLE_READY = False
 
@@ -31,6 +31,19 @@ def ensure_notifications_table():
 def create_notification(recipient_role: str, recipient_id: str, title: str, message: str, kind: str = "info"):
     try:
         ensure_notifications_table()
+        now_dt = datetime.now(timezone.utc)
+        cutoff_iso = (now_dt - timedelta(minutes=5)).isoformat()
+        existing = fetch_one(
+            """
+            SELECT id FROM notifications
+            WHERE recipient_role = %s AND recipient_id = %s AND title = %s AND message = %s
+              AND (is_read = 0 OR created_at >= %s)
+            LIMIT 1
+            """,
+            [recipient_role, str(recipient_id), title, message, cutoff_iso],
+        )
+        if existing:
+            return
         execute(
             """
             INSERT INTO notifications (id, recipient_role, recipient_id, title, message, kind, is_read, created_at)
@@ -43,7 +56,7 @@ def create_notification(recipient_role: str, recipient_id: str, title: str, mess
                 title,
                 message,
                 kind,
-                datetime.now(timezone.utc).isoformat(),
+                now_dt.isoformat(),
             ],
         )
     except Exception:

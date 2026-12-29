@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -82,6 +83,7 @@ export const DriverDashboardScreen: React.FC = () => {
   const [totalSeats, setTotalSeats] = useState(user?.vehicle?.totalSeats || 4);
   const [refreshing, setRefreshing] = useState(false);
   const [busyReqId, setBusyReqId] = useState<string | null>(null);
+  const [otpInputs, setOtpInputs] = useState<Record<string, string>>({});
   const [gpsSnap, setGpsSnap] = useState<GpsStatusSnapshot>(() => gpsService.getSnapshot());
   const mountedRef = useRef(true);
 
@@ -154,10 +156,20 @@ export const DriverDashboardScreen: React.FC = () => {
     }
   };
 
-  const updateTripStatus = async (reqId: string, status: 'IN_PROGRESS' | 'COMPLETED') => {
+  const updateTripStatus = async (reqId: string, status: 'IN_PROGRESS' | 'COMPLETED', otp?: string) => {
     setBusyReqId(reqId);
     try {
-      await api.patch(`/dispatch/requests/${reqId}/status`, { status });
+      await api.patch(
+        `/dispatch/requests/${reqId}/status`,
+        otp ? { status, otp } : { status }
+      );
+      if (status === 'IN_PROGRESS') {
+        setOtpInputs((prev) => {
+          const next = { ...prev };
+          delete next[reqId];
+          return next;
+        });
+      }
       if (status === 'IN_PROGRESS' && user?.id && !gpsSnap.trackingActive) {
         try {
           const ok = await gpsService.checkAndRequestPermissions();
@@ -438,14 +450,34 @@ export const DriverDashboardScreen: React.FC = () => {
 
                   {/* Trip Actions — NO Cancel button allowed for drivers */}
                   {r.status === 'ASSIGNED' && (
-                    <TouchableOpacity
-                      disabled={busy}
-                      onPress={() => updateTripStatus(r.id, 'IN_PROGRESS')}
-                      style={[styles.primaryCta, busy && styles.btnDisabled]}
-                    >
-                      <AppIcon name="navigation" size={16} color="#FFFFFF" />
-                      <Text style={styles.primaryCtaText}>{busy ? 'Starting...' : 'Start Trip'}</Text>
-                    </TouchableOpacity>
+                    <View style={styles.otpActionWrap}>
+                      {r.otpRequired && !r.otpVerified ? (
+                        <TextInput
+                          value={otpInputs[r.id] || ''}
+                          onChangeText={(txt) =>
+                            setOtpInputs((prev) => ({
+                              ...prev,
+                              [r.id]: txt.replace(/\D/g, '').slice(0, 4),
+                            }))
+                          }
+                          placeholder="Enter 4-digit Passenger OTP"
+                          placeholderTextColor={Theme.colors.textMuted}
+                          keyboardType="number-pad"
+                          maxLength={4}
+                          style={styles.otpInput}
+                        />
+                      ) : null}
+                      <TouchableOpacity
+                        disabled={busy}
+                        onPress={() => updateTripStatus(r.id, 'IN_PROGRESS', otpInputs[r.id])}
+                        style={[styles.primaryCta, busy && styles.btnDisabled]}
+                      >
+                        <AppIcon name="navigation" size={16} color="#FFFFFF" />
+                        <Text style={styles.primaryCtaText}>
+                          {busy ? 'Starting...' : r.otpRequired && !r.otpVerified ? 'Verify OTP & Start Trip' : 'Start Trip'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                   )}
 
                   {r.status === 'IN_PROGRESS' && (
@@ -735,4 +767,18 @@ const styles = StyleSheet.create({
   },
   primaryCtaText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
   btnDisabled: { opacity: 0.55 },
+  otpActionWrap: { gap: 8 },
+  otpInput: {
+    minHeight: 46,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 14,
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: 4,
+    textAlign: 'center',
+    color: Theme.colors.text,
+  },
 });

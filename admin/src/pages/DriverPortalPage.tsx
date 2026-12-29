@@ -45,6 +45,7 @@ export const DriverPortalPage: React.FC = () => {
   const [histFilter, setHistFilter] = useState<'ALL' | 'COMPLETED' | 'ASSIGNED' | 'IN_PROGRESS' | 'PENDING' | 'CANCELLED' | 'NOT_COMING'>('ALL');
   const [gpsActive, setGpsActive] = useState(false);
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [otpInputs, setOtpInputs] = useState<Record<string, string>>({});
 
   const [editingProf, setEditingProf] = useState(false);
   const editingProfRef = useRef(false);
@@ -154,10 +155,19 @@ export const DriverPortalPage: React.FC = () => {
     );
   };
 
-  const updateReqStatus = async (id: string, status: 'IN_PROGRESS' | 'COMPLETED') => {
+  const updateReqStatus = async (id: string, status: 'IN_PROGRESS' | 'COMPLETED', otp?: string) => {
     try {
-      await api.patch(`/dispatch/requests/${id}/status`, { status }, { headers: { Authorization: `Bearer ${token}` } });
-      toast(status === 'IN_PROGRESS' ? 'Trip started!' : 'Trip completed & seat freed!');
+      await api.patch(
+        `/dispatch/requests/${id}/status`,
+        otp ? { status, otp } : { status },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast(status === 'IN_PROGRESS' ? 'OTP verified — Trip started!' : 'Trip completed & seat freed!');
+      setOtpInputs((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
       loadDriverData();
     } catch (err: any) {
       toast(err?.response?.data?.message || 'Unable to update status', 'error');
@@ -496,10 +506,28 @@ export const DriverPortalPage: React.FC = () => {
                             })()}
                             {r.notes && <div style={{ fontSize: 12, color: 'var(--fp-muted, #64748b)' }}>Note: {r.notes}</div>}
 
+                            {r.status === 'ASSIGNED' && r.otpRequired && !r.otpVerified && (
+                              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  maxLength={4}
+                                  placeholder="Enter 4-digit Passenger OTP"
+                                  value={otpInputs[r.id] || ''}
+                                  onChange={(e) => setOtpInputs((prev) => ({ ...prev, [r.id]: e.target.value.replace(/\D/g, '').slice(0, 4) }))}
+                                  style={{ ...st.inp, flex: 1, minWidth: 160, fontFamily: 'monospace', fontWeight: 800, letterSpacing: 3, textAlign: 'center' }}
+                                />
+                              </div>
+                            )}
+
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
                               {r.status === 'ASSIGNED' && (
-                                <button type="button" onClick={() => updateReqStatus(r.id, 'IN_PROGRESS')} style={{ ...st.btnPrimary, background: '#2563EB', flex: 1 }}>
-                                  Start Trip
+                                <button
+                                  type="button"
+                                  onClick={() => updateReqStatus(r.id, 'IN_PROGRESS', otpInputs[r.id])}
+                                  style={{ ...st.btnPrimary, background: '#2563EB', flex: 1 }}
+                                >
+                                  {r.otpRequired && !r.otpVerified ? 'Verify OTP & Start Trip' : 'Start Trip'}
                                 </button>
                               )}
                               <button type="button" onClick={() => updateReqStatus(r.id, 'COMPLETED')} style={{ ...st.btnEmerald, flex: 1 }}>

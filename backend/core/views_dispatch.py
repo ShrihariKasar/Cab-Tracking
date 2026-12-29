@@ -68,6 +68,8 @@ def ensure_dispatch_table():
         "ALTER TABLE ride_requests ADD COLUMN cancelled_by_role TEXT",
         "ALTER TABLE ride_requests ADD COLUMN cancel_reason TEXT",
         "ALTER TABLE ride_requests ADD COLUMN cancelled_at TEXT",
+        "ALTER TABLE ride_requests ADD COLUMN boarding_otp TEXT",
+        "ALTER TABLE ride_requests ADD COLUMN otp_verified INTEGER DEFAULT 0",
     ):
         try:
             execute(col_def)
@@ -141,6 +143,8 @@ def _car_stops_for_driver(driver_id: str):
                rr.drop_lat AS "dropLat", rr.drop_lng AS "dropLng", rr.request_type AS "requestType",
                rr.scheduled_at AS "scheduledAt", rr.seats_requested AS "seatsRequested",
                rr.assigned_seats AS "assignedSeats", rr.status, rr.notes,
+               CASE WHEN rr.boarding_otp IS NOT NULL AND rr.boarding_otp != '' THEN 1 ELSE 0 END AS "otpRequired",
+               COALESCE(rr.otp_verified, 0) AS "otpVerified",
                c.full_name AS "customerName", c.gender AS "customerGender"
         FROM ride_requests rr
         JOIN customers c ON c.id::text = rr.customer_id
@@ -197,6 +201,7 @@ def dispatch_requests(request):
                        rr.seats_requested AS "seatsRequested", rr.notes, rr.status,
                        COALESCE(rr.attendance_status, 'COMING') AS "attendanceStatus",
                        rr.driver_id AS "driverId", rr.assigned_seats AS "assignedSeats",
+                       rr.boarding_otp AS "boardingOtp", COALESCE(rr.otp_verified, 0) AS "otpVerified",
                        rr.created_at AS "createdAt",
                        c.gender AS "customerGender",
                        d.full_name AS "driverName",
@@ -506,21 +511,24 @@ def assign_car_to_request(request, req_id: str):
         )
 
     allocated = free_seats[:needed]
+    boarding_otp = f"{1000 + secrets.randbelow(9000)}"
     now_iso = datetime.now(timezone.utc).isoformat()
     execute(
         """
         UPDATE ride_requests
-        SET driver_id = %s, vehicle_id = %s, assigned_seats = %s, status = 'ASSIGNED', updated_at = %s
+        SET driver_id = %s, vehicle_id = %s, assigned_seats = %s,
+            boarding_otp = %s, otp_verified = 0,
+            status = 'ASSIGNED', updated_at = %s
         WHERE id = %s
         """,
-        [driver_id, drv["vehicle_id"], json.dumps(allocated), now_iso, req_id],
+        [driver_id, drv["vehicle_id"], json.dumps(allocated), boarding_otp, now_iso, req_id],
     )
     from .views_notifications import create_notification
     seats_txt = ", ".join(allocated)
-    create_notification("CUSTOMER", rr["customer_id"], "Cab Assigned", f"{drv['full_name']} assigned • Seat(s): {seats_txt}", "success")
+    create_notification("CUSTOMER", rr["customer_id"], "Cab Assigned", f"{drv['full_name']} assigned • Seat(s): {seats_txt} • Boarding OTP: {boarding_otp}", "success")
     create_notification("DRIVER", driver_id, "New Passenger Assigned", f"Seat(s) {seats_txt}: {rr['pickup_address']} → {rr['drop_address']}", "success")
     _emit_dispatch_update("ASSIGNED", {"requestId": req_id, "driverId": driver_id, "customerId": rr["customer_id"]})
-    return JsonResponse({"success": True, "data": {"driverId": driver_id, "assignedSeats": allocated, "status": "ASSIGNED"}})
+    return JsonResponse({"success": True, "data": {"driverId": driver_id, "assignedSeats": allocated, "boardingOtp": boarding_otp, "status": "ASSIGNED"}})
 
 
 @require_auth
@@ -542,9 +550,18 @@ def update_dispatch_status(request, req_id: str):
         if rr["customer_id"] != sub:
             return JsonResponse({"success": False, "message": "Unauthorized"}, status=403)
         if action == "RESCHEDULE":
+            if rr.get("status") in ("COMPLETED", "CANCELLED"):
+                return JsonResponse({"success": False, "message": "Completed or cancelled rides cannot be rescheduled"}, status=400)
             sched_at = (body.get("scheduledAt") or "").strip()
             if not sched_at:
                 return JsonResponse({"success": False, "message": "New date & time is required"}, status=400)
+            cur_sched_norm = str(rr.get("scheduled_at") or "").strip().replace(" ", "T")[:16]
+            new_sched_norm = sched_at.replace(" ", "T")[:16]
+            if cur_sched_norm and new_sched_norm and cur_sched_norm == new_sched_norm:
+                return JsonResponse(
+                    {"success": False, "message": "This ride is already scheduled for that date & time."},
+                    status=400,
+                )
             notes = (body.get("notes") or rr.get("notes") or "").strip() or None
             prev_driver_id = rr.get("driver_id")
             execute(
@@ -567,6 +584,8 @@ def update_dispatch_status(request, req_id: str):
             if att not in ("COMING", "NOT_COMING"):
                 return JsonResponse({"success": False, "message": "Invalid attendance value"}, status=400)
             if att == "COMING":
+                if (rr.get("attendance_status") or "").upper() == "COMING" and rr.get("status") in ("PENDING", "ASSIGNED", "IN_PROGRESS"):
+                    return JsonResponse({"success": True, "data": {"attendanceStatus": "COMING", "hiddenFromAdmin": False}})
                 execute(
                     "UPDATE ride_requests SET attendance_status = 'COMING', updated_at = %s WHERE id = %s",
                     [now_iso, req_id],
@@ -635,6 +654,16 @@ def update_dispatch_status(request, req_id: str):
     elif role == "DRIVER":
         if rr.get("driver_id") != sub or status not in ("IN_PROGRESS", "COMPLETED"):
             return JsonResponse({"success": False, "message": "Invalid driver status update"}, status=403)
+        if status == "IN_PROGRESS":
+            expected_otp = str(rr.get("boarding_otp") or "").strip()
+            already_verified = int(rr.get("otp_verified") or 0) == 1
+            if expected_otp and not already_verified:
+                supplied_otp = str(body.get("otp") or "").strip()
+                if supplied_otp != expected_otp:
+                    return JsonResponse(
+                        {"success": False, "message": "Enter the valid 4-digit boarding OTP from the passenger to start the trip."},
+                        status=400,
+                    )
     elif role == "ADMIN":
         if status not in ("PENDING", "IN_PROGRESS", "COMPLETED", "CANCELLED"):
             return JsonResponse({"success": False, "message": "Invalid status"}, status=400)
@@ -663,7 +692,10 @@ def update_dispatch_status(request, req_id: str):
         if rr.get("driver_id"):
             create_notification("DRIVER", rr["driver_id"], "Passenger Cancelled", f"Passenger cancelled ride ({rr['pickup_address']}). Seat freed.", "warning")
     else:
-        execute("UPDATE ride_requests SET status = %s, updated_at = %s WHERE id = %s", [status, now_iso, req_id])
+        if status == "IN_PROGRESS":
+            execute("UPDATE ride_requests SET status = %s, otp_verified = 1, updated_at = %s WHERE id = %s", [status, now_iso, req_id])
+        else:
+            execute("UPDATE ride_requests SET status = %s, updated_at = %s WHERE id = %s", [status, now_iso, req_id])
         from .views_notifications import create_notification
         drv_id = rr.get("driver_id")
         if status == "IN_PROGRESS":
@@ -764,13 +796,16 @@ def assign_club_to_car(request):
             continue
         allocated = free_seats[:needed]
         free_seats = free_seats[needed:]
+        boarding_otp = f"{1000 + secrets.randbelow(9000)}"
         execute(
             """
             UPDATE ride_requests
-            SET driver_id = %s, vehicle_id = %s, assigned_seats = %s, status = 'ASSIGNED', updated_at = %s
+            SET driver_id = %s, vehicle_id = %s, assigned_seats = %s,
+                boarding_otp = %s, otp_verified = 0,
+                status = 'ASSIGNED', updated_at = %s
             WHERE id = %s
             """,
-            [driver_id, drv["vehicle_id"], json.dumps(allocated), now_iso, rid],
+            [driver_id, drv["vehicle_id"], json.dumps(allocated), boarding_otp, now_iso, rid],
         )
         from .views_notifications import create_notification
         seats_txt = ", ".join(allocated)
