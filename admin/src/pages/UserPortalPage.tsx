@@ -3,7 +3,6 @@ import axios from 'axios';
 import { motion } from 'framer-motion';
 import { AlertTriangle, CalendarClock, ChevronLeft, ChevronRight, Clock, Eye, EyeOff, History, MapPin, Menu, Navigation, User, X } from 'lucide-react';
 import { io } from 'socket.io-client';
-import { PlaceAutocompleteInput } from '../components/PlaceAutocompleteInput';
 import { DateInputDMY } from '../components/DateInputDMY';
 import { RouteStopsMap, RouteMapStop } from '../components/RouteStopsMap';
 import { VRCallButton } from '../components/VRCallButton';
@@ -295,8 +294,6 @@ export const UserPortalPage: React.FC = () => {
           fullName: profForm.fullName.trim(),
           email: profForm.email.trim() || null,
           gender: profForm.gender || null,
-          homeAddress: profForm.homeAddress.trim() || null,
-          officeAddress: profForm.officeAddress.trim() || null,
           sosNumber: profForm.sosNumber.trim() || null,
           sosMessage: profForm.sosMessage.trim() || null,
         },
@@ -885,8 +882,14 @@ export const UserPortalPage: React.FC = () => {
                             <option value="Other">Other</option>
                           </select>
                         </div>
-                        <div><label style={st.lbl}>Home Address</label><PlaceAutocompleteInput tokenKey="fp_cust_token" style={st.inp} value={profForm.homeAddress} onChange={(v) => setProfForm({ ...profForm, homeAddress: v })} placeholder="Home address" /></div>
-                        <div><label style={st.lbl}>Office Address</label><PlaceAutocompleteInput tokenKey="fp_cust_token" style={st.inp} value={profForm.officeAddress} onChange={(v) => setProfForm({ ...profForm, officeAddress: v })} placeholder="Office address" /></div>
+                        <div>
+                          <label style={st.lbl}>Pickup / Home Location (Assigned by Admin)</label>
+                          <input style={{ ...st.inp, opacity: 0.72, cursor: 'not-allowed' }} value={user?.preferredPickup || user?.homeAddress || ''} placeholder="Assigned by Admin" disabled readOnly />
+                        </div>
+                        <div>
+                          <label style={st.lbl}>Drop / Office Location (Assigned by Admin)</label>
+                          <input style={{ ...st.inp, opacity: 0.72, cursor: 'not-allowed' }} value={user?.preferredDrop || user?.officeAddress || ''} placeholder="Assigned by Admin" disabled readOnly />
+                        </div>
                         <div><label style={st.lbl}>SOS Emergency Contact</label><input style={st.inp} placeholder="+919876543210" value={profForm.sosNumber} onChange={(e) => setProfForm({ ...profForm, sosNumber: e.target.value })} /></div>
                         <div><label style={st.lbl}>Default SOS Message</label><input style={st.inp} placeholder="SOS! I need immediate help." value={profForm.sosMessage} onChange={(e) => setProfForm({ ...profForm, sosMessage: e.target.value })} /></div>
                       </div>
@@ -901,12 +904,12 @@ export const UserPortalPage: React.FC = () => {
                     <h4 style={{ margin: '0 0 12px', fontSize: 15 }}>Saved Addresses</h4>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
                       <div style={{ padding: 12, borderRadius: 12, background: 'var(--fp-surface-2, #f1f5f9)' }}>
-                        <div style={st.lbl}>Home Address</div>
-                        <strong style={{ fontSize: 13.5 }}>{user?.homeAddress || 'Not set'}</strong>
+                        <div style={st.lbl}>Pickup / Home Location (Admin)</div>
+                        <strong style={{ fontSize: 13.5 }}>{user?.preferredPickup || user?.homeAddress || 'Not assigned'}</strong>
                       </div>
                       <div style={{ padding: 12, borderRadius: 12, background: 'var(--fp-surface-2, #f1f5f9)' }}>
-                        <div style={st.lbl}>Office Address</div>
-                        <strong style={{ fontSize: 13.5 }}>{user?.officeAddress || 'Not set'}</strong>
+                        <div style={st.lbl}>Drop / Office Location (Admin)</div>
+                        <strong style={{ fontSize: 13.5 }}>{user?.preferredDrop || user?.officeAddress || 'Not assigned'}</strong>
                       </div>
                       <div style={{ padding: 12, borderRadius: 12, background: 'var(--fp-surface-2, #f1f5f9)' }}>
                         <div style={st.lbl}>SOS Emergency Contact</div>

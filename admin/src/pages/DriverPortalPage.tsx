@@ -3,7 +3,6 @@ import axios from 'axios';
 import { motion } from 'framer-motion';
 import { Eye, EyeOff, History, MapPin, Menu, Navigation, User, X } from 'lucide-react';
 import { io, Socket } from 'socket.io-client';
-import { PlaceAutocompleteInput } from '../components/PlaceAutocompleteInput';
 import { RouteStopsMap, RouteMapStop } from '../components/RouteStopsMap';
 import { VRCallButton } from '../components/VRCallButton';
 import { VehicleSvg } from '../components/VehicleSvg';
@@ -201,8 +200,6 @@ export const DriverPortalPage: React.FC = () => {
         {
           fullName: profForm.fullName.trim(),
           email: profForm.email.trim() || null,
-          homeAddress: profForm.homeAddress.trim() || null,
-          officeAddress: profForm.officeAddress.trim() || null,
         },
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -361,8 +358,14 @@ export const DriverPortalPage: React.FC = () => {
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
                       <div><label style={st.lbl}>Full Name</label><input style={st.inp} value={profForm.fullName} onChange={(e) => setProfForm({ ...profForm, fullName: e.target.value })} required /></div>
                       <div><label style={st.lbl}>Email</label><input style={st.inp} type="email" value={profForm.email} onChange={(e) => setProfForm({ ...profForm, email: e.target.value })} /></div>
-                      <div><label style={st.lbl}>Home Address</label><PlaceAutocompleteInput tokenKey="fp_driver_token" style={st.inp} value={profForm.homeAddress} onChange={(v) => setProfForm({ ...profForm, homeAddress: v })} /></div>
-                      <div><label style={st.lbl}>Office Address</label><PlaceAutocompleteInput tokenKey="fp_driver_token" style={st.inp} value={profForm.officeAddress} onChange={(v) => setProfForm({ ...profForm, officeAddress: v })} /></div>
+                      <div>
+                        <label style={st.lbl}>Home Address (Assigned by Admin)</label>
+                        <input style={{ ...st.inp, opacity: 0.72, cursor: 'not-allowed' }} value={profForm.homeAddress} placeholder="Assigned by Admin" disabled readOnly />
+                      </div>
+                      <div>
+                        <label style={st.lbl}>Office Address (Assigned by Admin)</label>
+                        <input style={{ ...st.inp, opacity: 0.72, cursor: 'not-allowed' }} value={profForm.officeAddress} placeholder="Assigned by Admin" disabled readOnly />
+                      </div>
                     </div>
                     <div style={{ display: 'flex', gap: 10 }}>
                       <button type="submit" style={st.btnPrimary}>Save Changes</button>

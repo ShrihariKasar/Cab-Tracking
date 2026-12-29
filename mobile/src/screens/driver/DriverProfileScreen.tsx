@@ -197,8 +197,6 @@ export const DriverProfileScreen: React.FC = () => {
       await api.patch(`/drivers/${user.id}`, {
         fullName: fullName.trim(),
         email: email.trim() || null,
-        homeAddress: homeAddress.trim() || null,
-        officeAddress: officeAddress.trim() || null,
         ...(hasVehicle
           ? {
               vehicle: {
@@ -375,8 +373,8 @@ export const DriverProfileScreen: React.FC = () => {
           <>
             <TextInput value={fullName} onChangeText={setFullName} placeholder="Full Name" style={styles.input} />
             <TextInput value={email} onChangeText={setEmail} placeholder="Email (optional)" keyboardType="email-address" autoCapitalize="none" style={styles.input} />
-            <TextInput value={homeAddress} onChangeText={setHomeAddress} placeholder="Home Address" style={styles.input} />
-            <TextInput value={officeAddress} onChangeText={setOfficeAddress} placeholder="Office Address" style={styles.input} />
+            <TextInput value={homeAddress} editable={false} placeholder="Home Address (Assigned by Admin)" style={[styles.input, { opacity: 0.65 }]} />
+            <TextInput value={officeAddress} editable={false} placeholder="Office Address (Assigned by Admin)" style={[styles.input, { opacity: 0.65 }]} />
             <View style={styles.carTypeRow}>
               {CAR_TYPES.map((typeOption) => {
                 const selected = carType === typeOption;
