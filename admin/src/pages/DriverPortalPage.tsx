@@ -52,6 +52,9 @@ export const DriverPortalPage: React.FC = () => {
     editingProfRef.current = editingProf;
   }, [editingProf]);
   const [profForm, setProfForm] = useState({ fullName: '', email: '', homeAddress: '', officeAddress: '' });
+  const [kycDocs, setKycDocs] = useState<Record<string, { url?: string; status?: string }>>({});
+  const [kycStatus, setKycStatus] = useState<string>('PENDING');
+  const [uploadingDoc, setUploadingDoc] = useState<string | null>(null);
 
   const watchRef = useRef<number | null>(null);
   const sockRef = useRef<Socket | null>(null);
@@ -75,6 +78,10 @@ export const DriverPortalPage: React.FC = () => {
         setGpsCoords({ lat: Number(dd.driver.latitude), lng: Number(dd.driver.longitude) });
       }
       const d = drvRes.data?.data;
+      if (d) {
+        setKycDocs(d.kycDocs && typeof d.kycDocs === 'object' ? d.kycDocs : {});
+        setKycStatus(d.kycStatus || 'PENDING');
+      }
       if (d && !editingProfRef.current) {
         setProfForm({
           fullName: d.fullName || '',
@@ -387,6 +394,79 @@ export const DriverPortalPage: React.FC = () => {
                     <div style={{ padding: 12, borderRadius: 12, background: 'var(--fp-surface-2, #f1f5f9)' }}><div style={st.lbl}>Office Address</div><strong>{profForm.officeAddress || 'Not set'}</strong></div>
                   </div>
                 )}
+
+                <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--fp-border, #e2e8f0)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+                    <div>
+                      <h4 style={{ margin: 0, fontSize: 15 }}>KYC Documents</h4>
+                      <div style={{ fontSize: 12, color: 'var(--fp-muted, #64748b)', marginTop: 2 }}>
+                        Upload your documents (JPG, PNG, WebP, or PDF) for Admin verification.
+                      </div>
+                    </div>
+                    <StatusBadge status={kycStatus} label={`KYC: ${kycStatus}`} />
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {([
+                      { key: 'drivingLicense', label: 'Driving Licence' },
+                      { key: 'medicalCertificate', label: 'Medical Certificate' },
+                      { key: 'panCard', label: 'PAN Card' },
+                      { key: 'aadharCard', label: 'Aadhaar Card' },
+                      { key: 'vehicleRc', label: 'Vehicle RC' },
+                      { key: 'insurance', label: 'Insurance' },
+                      { key: 'profilePhoto', label: 'Profile Photo' },
+                    ]).map((doc) => {
+                      const info = kycDocs[doc.key] || {};
+                      const dst = info.status || 'PENDING';
+                      const busy = uploadingDoc === doc.key;
+                      return (
+                        <div key={doc.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: '10px 12px', borderRadius: 12, border: '1px solid var(--fp-border, #e2e8f0)', background: 'var(--fp-surface-2, #f8fafc)' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: 13 }}>{doc.label}</strong>
+                            {info.url ? (
+                              <a href={info.url} target="_blank" rel="noreferrer" style={{ fontSize: 12, fontWeight: 700, color: '#0369a1' }}>
+                                View
+                              </a>
+                            ) : (
+                              <span style={{ fontSize: 11.5, color: '#94a3b8' }}>Not uploaded</span>
+                            )}
+                            <span style={{ padding: '2px 8px', borderRadius: 999, fontSize: 10.5, fontWeight: 800, background: dst === 'VERIFIED' ? '#dcfce7' : dst === 'REJECTED' ? '#fee2e2' : '#fef3c7', color: dst === 'VERIFIED' ? '#15803d' : dst === 'REJECTED' ? '#b91c1c' : '#92400e' }}>
+                              {dst}
+                            </span>
+                          </div>
+                          <label style={{ ...st.btnLight, minHeight: 34, padding: '0 12px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6, cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.6 : 1 }}>
+                            <span>{busy ? 'Uploading...' : info.url ? 'Re-upload' : 'Upload Doc'}</span>
+                            <input
+                              type="file"
+                              accept=".png,.jpg,.jpeg,.webp,.pdf"
+                              disabled={busy}
+                              style={{ display: 'none' }}
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                if (!file || !user?.id) return;
+                                setUploadingDoc(doc.key);
+                                try {
+                                  const fd = new FormData();
+                                  fd.append('docKey', doc.key);
+                                  fd.append('file', file);
+                                  await api.post(`/drivers/${user.id}/kyc-upload`, fd, {
+                                    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'multipart/form-data' },
+                                  });
+                                  toast(`${doc.label} uploaded for verification!`);
+                                  loadDriverData();
+                                } catch (err: any) {
+                                  toast(err?.response?.data?.message || `Failed to upload ${doc.label}`, 'error');
+                                } finally {
+                                  setUploadingDoc(null);
+                                }
+                              }}
+                            />
+                          </label>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             ) : driverTab === 'HISTORY' ? (() => {
               const allDriverRides = [...requests, ...history];

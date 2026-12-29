@@ -128,6 +128,7 @@ export const MonitorConsolePage: React.FC = () => {
   });
   const [masterScope, setMasterScope] = useState<string>('ALL');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [socketLive, setSocketLive] = useState(false);
   const [confirmDlg, setConfirmDlg] = useState<{ title: string; description: string; confirmLabel?: string; variant?: 'danger' | 'warning' | 'primary'; onConfirm: () => Promise<void> | void } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -755,7 +756,7 @@ export const MonitorConsolePage: React.FC = () => {
       toast(m, 'error');
       return;
     }
-    if (!regForm.email.trim() || !regForm.dateOfBirth || !regForm.homeAddress.trim() || !regForm.officeAddress.trim()) {
+    if (!regForm.dateOfBirth || !regForm.homeAddress.trim() || !regForm.officeAddress.trim()) {
       const m = 'Please fill all required (*) fields.';
       setRegErr(m);
       toast(m, 'error');
@@ -839,7 +840,19 @@ export const MonitorConsolePage: React.FC = () => {
     <div style={s.shell}>
       <header className="fp-admin-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <button type="button" onClick={() => setSidebarOpen((v) => !v)} style={s.menuBtn} aria-label="Toggle sidebar">
+          <button
+            type="button"
+            onClick={() => {
+              if (window.innerWidth > 900) {
+                setSidebarCollapsed((v) => !v);
+              } else {
+                setSidebarOpen((v) => !v);
+              }
+            }}
+            style={s.menuBtn}
+            aria-label="Toggle sidebar"
+            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar to icons'}
+          >
             {sidebarOpen ? <X size={16} /> : <Menu size={16} />}
           </button>
           <span style={{ fontWeight: 800, fontSize: 17 }}>FleetPulse</span>
@@ -936,17 +949,26 @@ export const MonitorConsolePage: React.FC = () => {
         {!(isMaster && activeNav === 'admins') && (
           <>
             <div className={`fp-admin-backdrop ${sidebarOpen ? 'open' : ''}`} onClick={() => setSidebarOpen(false)} />
-            <aside className={`fp-admin-sidebar ${sidebarOpen ? 'open' : ''}`}>
+            <aside className={`fp-admin-sidebar ${sidebarOpen ? 'open' : ''} ${sidebarCollapsed ? 'collapsed' : ''}`}>
               <nav style={s.sbNav}>
                 {(isMaster
                   ? [NAV_ITEMS.find((n) => n.key === 'admins')!, ...NAV_ITEMS.filter((n) => n.key !== 'admins')]
                   : NAV_ITEMS.filter((n) => n.key !== 'admins')
                 ).map(({ key, label, icon: Icon }) => {
                   const active = activeNav === key;
+                  const displayLabel = key === 'admins' && isMaster ? 'All Companies' : label;
                   return (
-                    <button key={key} type="button" onClick={() => { switchNav(key); setSidebarOpen(false); }} style={{ ...s.sbItem, ...(active ? s.sbItemActive : {}) }}>
-                      <Icon size={17} />
-                      <span>{key === 'admins' && isMaster ? 'All Companies' : label}</span>
+                    <button
+                      key={key}
+                      type="button"
+                      className="fp-sb-item"
+                      title={displayLabel}
+                      aria-label={displayLabel}
+                      onClick={() => { switchNav(key); setSidebarOpen(false); }}
+                      style={{ ...s.sbItem, ...(active ? s.sbItemActive : {}) }}
+                    >
+                      <Icon size={18} style={{ flexShrink: 0 }} />
+                      <span className="fp-sb-label">{displayLabel}</span>
                     </button>
                   );
                 })}
@@ -4244,29 +4266,64 @@ export const MonitorConsolePage: React.FC = () => {
                           {docStatus}
                         </span>
                       </div>
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button
-                          type="button"
-                          style={{ ...s.btnLightSm, background: '#16a34a', color: '#fff', border: 'none' }}
-                          onClick={async () => {
-                            await adminApi.patch(`/admin/drivers/${vd.id}/kyc`, { docKey: doc.key, docStatus: 'VERIFIED' });
-                            toast(`${doc.label} verified!`);
-                            loadAll();
-                          }}
-                        >
-                          Verify
-                        </button>
-                        <button
-                          type="button"
-                          style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }}
-                          onClick={async () => {
-                            await adminApi.patch(`/admin/drivers/${vd.id}/kyc`, { docKey: doc.key, docStatus: 'REJECTED' });
-                            toast(`${doc.label} rejected`, 'error');
-                            loadAll();
-                          }}
-                        >
-                          Reject
-                        </button>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                        {!isMaster && (
+                          <label
+                            style={{ ...s.btnLightSm, display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', margin: 0 }}
+                            title={`Upload ${doc.label}`}
+                          >
+                            <Upload size={12} />
+                            <span>Upload</span>
+                            <input
+                              type="file"
+                              accept=".png,.jpg,.jpeg,.webp,.pdf"
+                              style={{ display: 'none' }}
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                if (!file) return;
+                                try {
+                                  const fd = new FormData();
+                                  fd.append('docKey', doc.key);
+                                  fd.append('file', file);
+                                  await adminApi.post(`/drivers/${vd.id}/kyc-upload`, fd, {
+                                    headers: { 'Content-Type': 'multipart/form-data' },
+                                  });
+                                  toast(`${doc.label} uploaded!`);
+                                  loadAll();
+                                } catch (err: any) {
+                                  toast(err?.response?.data?.message || `Failed to upload ${doc.label}`, 'error');
+                                }
+                              }}
+                            />
+                          </label>
+                        )}
+                        {!isMaster && (
+                          <>
+                            <button
+                              type="button"
+                              style={{ ...s.btnLightSm, background: '#16a34a', color: '#fff', border: 'none' }}
+                              onClick={async () => {
+                                await adminApi.patch(`/admin/drivers/${vd.id}/kyc`, { docKey: doc.key, docStatus: 'VERIFIED' });
+                                toast(`${doc.label} verified!`);
+                                loadAll();
+                              }}
+                            >
+                              Verify
+                            </button>
+                            <button
+                              type="button"
+                              style={{ ...s.btnLightSm, background: '#dc2626', color: '#fff', border: 'none' }}
+                              onClick={async () => {
+                                await adminApi.patch(`/admin/drivers/${vd.id}/kyc`, { docKey: doc.key, docStatus: 'REJECTED' });
+                                toast(`${doc.label} rejected`, 'error');
+                                loadAll();
+                              }}
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   );
@@ -4354,7 +4411,7 @@ export const MonitorConsolePage: React.FC = () => {
                 setUsrErr('Password and Confirm Password do not match.');
                 return;
               }
-              if (!usrForm.email.trim() || !usrForm.gender || !usrForm.dateOfBirth || !usrForm.preferredPickup.trim() || !usrForm.preferredDrop.trim() || !usrForm.preferredTime.trim() || !usrForm.preferredDropTime.trim()) {
+              if (!usrForm.gender || !usrForm.dateOfBirth || !usrForm.preferredPickup.trim() || !usrForm.preferredDrop.trim() || !usrForm.preferredTime.trim() || !usrForm.preferredDropTime.trim()) {
                 setUsrErr('Please fill all required (*) fields.');
                 return;
               }
@@ -4409,7 +4466,7 @@ export const MonitorConsolePage: React.FC = () => {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
               <div><label style={s.lbl}>Full Name <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} placeholder="Full Name" value={usrForm.fullName} onChange={(e) => setUsrForm({ ...usrForm, fullName: e.target.value })} required /></div>
               <div><label style={s.lbl}>Mobile Number <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} placeholder="+91..." value={usrForm.mobileNumber} onChange={(e) => setUsrForm({ ...usrForm, mobileNumber: e.target.value })} required /></div>
-              <div><label style={s.lbl}>Email <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} type="email" placeholder="user@example.com" value={usrForm.email} onChange={(e) => setUsrForm({ ...usrForm, email: e.target.value })} required /></div>
+              <div><label style={s.lbl}>Email (Optional)</label><input style={s.inp} type="email" placeholder="user@example.com" value={usrForm.email} onChange={(e) => setUsrForm({ ...usrForm, email: e.target.value })} /></div>
               <div>
                 <label style={s.lbl}>Gender <span style={{ color: '#dc2626' }}>*</span></label>
                 <select style={s.inp} value={usrForm.gender} onChange={(e) => setUsrForm({ ...usrForm, gender: e.target.value })} required>
@@ -4550,7 +4607,7 @@ export const MonitorConsolePage: React.FC = () => {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
               <div><label style={s.lbl}>Full Name <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} placeholder="Full Name" value={regForm.fullName} onChange={(e) => setRegForm({ ...regForm, fullName: e.target.value })} required /></div>
               <div><label style={s.lbl}>Mobile Number <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} placeholder="Mobile (+91...)" value={regForm.mobileNumber} onChange={(e) => setRegForm({ ...regForm, mobileNumber: e.target.value })} required /></div>
-              <div><label style={s.lbl}>Email <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} type="email" placeholder="driver@example.com" value={regForm.email} onChange={(e) => setRegForm({ ...regForm, email: e.target.value })} required /></div>
+              <div><label style={s.lbl}>Email (Optional)</label><input style={s.inp} type="email" placeholder="driver@example.com" value={regForm.email} onChange={(e) => setRegForm({ ...regForm, email: e.target.value })} /></div>
               <div><label style={s.lbl}>Password (min 6 chars) <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} type="password" placeholder="Password (6+ chars)" value={regForm.password} onChange={(e) => setRegForm({ ...regForm, password: e.target.value })} required /></div>
               <div><label style={s.lbl}>Confirm Password <span style={{ color: '#dc2626' }}>*</span></label><input style={s.inp} type="password" placeholder="Re-enter password" value={regForm.confirmPassword} onChange={(e) => setRegForm({ ...regForm, confirmPassword: e.target.value })} required /></div>
               <div><label style={s.lbl}>Date of Birth (18+) <span style={{ color: '#dc2626' }}>*</span></label><DateInputDMY style={s.inp} value={regForm.dateOfBirth} onChange={(v) => setRegForm({ ...regForm, dateOfBirth: v })} /></div>

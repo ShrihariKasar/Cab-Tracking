@@ -984,10 +984,63 @@ def initiate_vr_call(request):
     if target_role not in ("DRIVER", "CUSTOMER") or not target_id:
         return JsonResponse({"success": False, "message": "Valid targetRole and targetId are required"}, status=400)
 
+    caller_role = (request.auth_user.get("role") or "").upper()
+    caller_id = str(request.auth_user.get("sub") or "")
+    if caller_role == "CUSTOMER":
+        if target_role != "DRIVER":
+            return JsonResponse({"success": False, "message": "Customers can only call their assigned driver"}, status=403)
+        assigned = fetch_one(
+            "SELECT id FROM ride_requests WHERE customer_id = %s AND driver_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS') LIMIT 1",
+            [caller_id, target_id],
+        )
+        if not assigned:
+            assigned = fetch_one(
+                """
+                SELECT rb.id FROM ride_bookings rb
+                JOIN rides r ON r.id::text = rb.ride_id::text
+                WHERE rb.customer_id = %s AND r.driver_id = %s
+                  AND r.status IN ('RIDE_STARTED', 'ASSIGNED')
+                  AND rb.status NOT IN ('NOT_COMING', 'CANCELLED', 'RESCHEDULED_RELEASED')
+                LIMIT 1
+                """,
+                [caller_id, target_id],
+            )
+        if not assigned:
+            return JsonResponse({"success": False, "message": "Driver is not assigned to your active ride"}, status=403)
+    elif caller_role == "DRIVER":
+        if target_role != "CUSTOMER":
+            return JsonResponse({"success": False, "message": "Drivers can only call their assigned passengers"}, status=403)
+        assigned = fetch_one(
+            "SELECT id FROM ride_requests WHERE driver_id = %s AND customer_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS') LIMIT 1",
+            [caller_id, target_id],
+        )
+        if not assigned:
+            assigned = fetch_one(
+                """
+                SELECT rb.id FROM ride_bookings rb
+                JOIN rides r ON r.id::text = rb.ride_id::text
+                WHERE r.driver_id = %s AND rb.customer_id = %s
+                  AND r.status IN ('RIDE_STARTED', 'ASSIGNED')
+                  AND rb.status NOT IN ('NOT_COMING', 'CANCELLED', 'RESCHEDULED_RELEASED')
+                LIMIT 1
+                """,
+                [caller_id, target_id],
+            )
+        if not assigned:
+            return JsonResponse({"success": False, "message": "Passenger is not assigned to your active ride"}, status=403)
+    elif caller_role not in ("ADMIN", "MASTER_ADMIN"):
+        return JsonResponse({"success": False, "message": "Access denied"}, status=403)
+
     tbl = "drivers" if target_role == "DRIVER" else "customers"
-    row = fetch_one(f"SELECT id::text, full_name FROM {tbl} WHERE id = %s", [target_id])
+    row = fetch_one(f"SELECT id::text, full_name, mobile_number FROM {tbl} WHERE id = %s", [target_id])
     if not row:
         return JsonResponse({"success": False, "message": "Recipient not found"}, status=404)
+
+    bridge_override = (os.getenv("VR_BRIDGE_NUMBER") or "").strip()
+    raw_phone = bridge_override or str(row.get("mobile_number") or "").strip()
+    dial_number = "".join(ch for ch in raw_phone if ch.isdigit() or ch == "+")
+    if not dial_number:
+        return JsonResponse({"success": False, "message": "Recipient has no phone number configured"}, status=400)
 
     bridge_id = f"VR-{secrets.token_hex(4).upper()}"
     return JsonResponse({
@@ -996,7 +1049,8 @@ def initiate_vr_call(request):
             "bridgeId": bridge_id,
             "targetName": row.get("full_name") or target_name,
             "targetRole": target_role,
-            "maskedLine": "FleetPulse Virtual Bridge (Number Hidden)",
+            "dialNumber": dial_number,
+            "maskedLine": "FleetPulse Virtual Bridge" if bridge_override else "Direct Call Connected",
             "status": "CONNECTED",
         },
     })

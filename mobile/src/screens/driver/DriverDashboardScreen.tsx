@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
+  Linking,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -228,12 +229,14 @@ export const DriverDashboardScreen: React.FC = () => {
         targetName: req.customerName || 'Passenger',
       });
       const d = res.data?.data || {};
-      Alert.alert(
-        'VR Call Connected',
-        `Bridging call with ${d.targetName || req.customerName || 'Passenger'}\nRef: ${d.bridgeId || 'VR-LIVE'}\n(${d.maskedLine || 'Number Hidden'})`
-      );
+      const dialNumber = String(d.dialNumber || '').trim();
+      if (!dialNumber) {
+        Alert.alert('Call Unavailable', 'Passenger phone number is not available.');
+        return;
+      }
+      await Linking.openURL(`tel:${dialNumber}`);
     } catch (err: any) {
-      Alert.alert('VR Call Failed', err?.response?.data?.message || 'Unable to connect virtual call.');
+      Alert.alert('Call Failed', err?.response?.data?.message || 'Unable to connect call.');
     }
   };
 

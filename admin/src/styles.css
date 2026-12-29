@@ -199,6 +199,18 @@ th { font-size: 12px; text-transform: uppercase; color: var(--muted); }
   flex-direction: column;
   flex-shrink: 0;
   overflow-y: auto;
+  transition: width 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.fp-admin-sidebar.collapsed {
+  width: 68px;
+}
+.fp-admin-sidebar.collapsed .fp-sb-label {
+  display: none;
+}
+.fp-admin-sidebar.collapsed .fp-sb-item {
+  justify-content: center !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
 }
 .fp-admin-backdrop { display: none; }
 
