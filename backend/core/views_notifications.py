@@ -71,6 +71,10 @@ def notifications_list(request):
     role = request.auth_user.get("role")
     sub = str(request.auth_user.get("sub") or "")
     target_role = "ADMIN" if role == "MASTER_ADMIN" else role
+    try:
+        limit = min(300, max(1, int(request.GET.get("limit") or 40)))
+    except Exception:
+        limit = 40
     rows = fetch_all(
         """
         SELECT id, recipient_role AS "recipientRole", recipient_id AS "recipientId",
@@ -78,9 +82,9 @@ def notifications_list(request):
         FROM notifications
         WHERE recipient_role = %s AND (recipient_id = %s OR recipient_id = 'ALL')
         ORDER BY created_at DESC
-        LIMIT 40
+        LIMIT %s
         """,
-        [target_role, sub],
+        [target_role, sub, limit],
     )
     unread = sum(1 for r in rows if not r.get("isRead"))
     return JsonResponse({"success": True, "data": {"items": rows, "unreadCount": unread}})

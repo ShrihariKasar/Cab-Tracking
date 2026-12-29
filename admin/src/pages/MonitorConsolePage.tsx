@@ -18,6 +18,7 @@ import {
   Navigation,
   Plus,
   RotateCcw,
+  ScrollText,
   Settings,
   ShieldCheck,
   Ticket,
@@ -56,6 +57,7 @@ type NavKey =
   | 'payments'
   | 'earnings'
   | 'reports'
+  | 'logs'
   | 'complaints'
   | 'settings';
 
@@ -76,6 +78,7 @@ const NAV_ITEMS: Array<{ key: NavKey; label: string; icon: React.ComponentType<a
   { key: 'payments', label: 'Payments', icon: CreditCard },
   { key: 'earnings', label: 'Earnings', icon: Wallet },
   { key: 'reports', label: 'Reports', icon: BarChart3 },
+  { key: 'logs', label: 'Logs', icon: ScrollText },
   { key: 'complaints', label: 'Complaints', icon: MessageSquareWarning },
   { key: 'settings', label: 'Settings', icon: Settings },
 ];
@@ -155,6 +158,9 @@ export const MonitorConsolePage: React.FC = () => {
   const [vehTypeFilter, setVehTypeFilter] = useState<string>('');
   const [reportStartDate, setReportStartDate] = useState<string>('');
   const [reportEndDate, setReportEndDate] = useState<string>('');
+  const [notifLogs, setNotifLogs] = useState<any[]>([]);
+  const [logSearch, setLogSearch] = useState<string>('');
+  const [logKindFilter, setLogKindFilter] = useState<string>('');
   const userImportRef = useRef<HTMLInputElement>(null);
   const driverImportRef = useRef<HTMLInputElement>(null);
   const [importingCsv, setImportingCsv] = useState(false);
@@ -434,7 +440,7 @@ export const MonitorConsolePage: React.FC = () => {
           if (st === 401 || st === 403) throw err;
           return { data: { data: fallback } };
         });
-      const [dRes, rRes, oRes, frRes, srRes, vRes, rrRes, dispRes] = await Promise.all([
+      const [dRes, rRes, oRes, frRes, srRes, vRes, rrRes, dispRes, logRes] = await Promise.all([
         safeGet('/drivers', []),
         safeGet(`/rides/history${qs.toString() ? `?${qs.toString()}` : ''}`, []),
         safeGet('/admin/overview', { customers: [], bookings: [], switchRequests: [], complaints: [], admins: [] }),
@@ -443,6 +449,7 @@ export const MonitorConsolePage: React.FC = () => {
         safeGet('/admin/vehicles', []),
         safeGet('/customer/reschedule-requests', []),
         safeGet('/dispatch/requests', { requests: [], cancelledRequests: [], cars: [] }),
+        safeGet('/notifications?limit=200', { items: [] }),
       ]);
       const dList = [...(dRes.data?.data || [])];
       const rList = rRes.data?.data || [];
@@ -475,6 +482,7 @@ export const MonitorConsolePage: React.FC = () => {
       setDispatchRequests(dispRes.data?.data?.requests || []);
       setCancelledDispatchReqs(dispRes.data?.data?.cancelledRequests || []);
       setDispatchCars(dispRes.data?.data?.cars || []);
+      setNotifLogs(Array.isArray(logRes.data?.data?.items) ? logRes.data.data.items : []);
       setSelectedDriverId((prev) => {
         if (prev && dList.some((d: any) => d.id === prev)) return prev;
         const activeDrv = dList.find((d: any) => d.rideStatus === 'RIDE_STARTED');
@@ -1048,38 +1056,56 @@ export const MonitorConsolePage: React.FC = () => {
                 <div style={{ flex: 1, minWidth: 'min(100%, 140px)' }}><label style={s.lbl}>Vehicle</label><select style={s.inp} value={vehicleFilter} onChange={(e) => setVehicleFilter(e.target.value)}><option value="">All vehicles</option>{Array.from(new Set(combinedRides.map((r) => r.vehicleRegistration).filter(Boolean))).map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
               </div>
 
-              <div className="fp-desktop-table" style={{ ...s.tableWrap, flex: 'none', overflowX: 'auto', overflowY: 'visible' }}>
-                <table style={{ ...s.table, minWidth: 960 }}>
-                  <thead>
-                    <tr>
-                      <th style={s.th}>Driver</th>
-                      <th style={s.th}>Passenger</th>
-                      <th style={s.th}>Date &amp; Time</th>
-                      <th style={s.th}>Vehicle &amp; Seats</th>
-                      <th style={s.th}>Route (From → To)</th>
-                      <th style={s.th}>Ride ID</th>
-                      <th style={s.th}>State</th>
-                      <th style={s.th}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredRides.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} style={{ ...s.td, textAlign: 'center', padding: '28px 16px', color: '#64748b' }}>
-                          No rides match the current filters.
-                        </td>
-                      </tr>
-                    ) : filteredRides.map((r) => {
+              {(() => {
+                // Group passengers sharing the same active/completed vehicle ride into ONE card per ride
+                type RideGroup = {
+                  key: string;
+                  primary: any;
+                  items: any[];
+                };
+                const groupsMap = new Map<string, RideGroup>();
+                filteredRides.forEach((r) => {
+                  const canGroup = r.status !== 'CANCELLED' && Boolean(r.driverId);
+                  const datePart = r.startTime ? String(r.startTime).slice(0, 10) : '';
+                  const gKey = canGroup ? `${r.driverId}__${r.vehicleRegistration || ''}__${r.status}__${datePart}` : `single__${r.id}`;
+                  const existing = groupsMap.get(gKey);
+                  if (existing) {
+                    existing.items.push(r);
+                  } else {
+                    groupsMap.set(gKey, { key: gKey, primary: r, items: [r] });
+                  }
+                });
+                const rideGroups = Array.from(groupsMap.values());
+
+                if (rideGroups.length === 0) {
+                  return (
+                    <div style={{ ...s.panelBox, textAlign: 'center', padding: '36px 20px', color: '#64748b' }}>
+                      No rides match the current filters.
+                    </div>
+                  );
+                }
+
+                return (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 460px), 1fr))', gap: 14 }}>
+                    {rideGroups.map(({ key, primary: r, items }) => {
                       const seats = getVehicleSeats(r.carType, r.totalSeats);
                       const totalS = seats.length;
-                      const occ = Array.isArray(r.occupiedSeats) ? r.occupiedSeats : [];
                       const seatOwner: Record<string, string> = {};
-                      bookings
-                        .filter((b) => b.rideId === r.id && b.status !== 'NOT_COMING' && b.status !== 'RESCHEDULED_RELEASED')
-                        .forEach((b) => {
-                          if (b.seatNumber) seatOwner[b.seatNumber] = b.customerName;
+                      const occAll: string[] = [];
+
+                      items.forEach((it) => {
+                        const itOcc = Array.isArray(it.occupiedSeats) ? it.occupiedSeats : [];
+                        itOcc.forEach((sn: string) => {
+                          if (!occAll.includes(sn)) occAll.push(sn);
+                          if (it.customerName && !seatOwner[sn]) seatOwner[sn] = it.customerName;
                         });
-                      if (r.status === 'RIDE_STARTED') {
+                        bookings
+                          .filter((b) => b.rideId === it.id && b.status !== 'NOT_COMING' && b.status !== 'RESCHEDULED_RELEASED')
+                          .forEach((b) => {
+                            if (b.seatNumber) seatOwner[b.seatNumber] = b.customerName;
+                          });
+                      });
+                      if (r.status === 'RIDE_STARTED' && r.driverId) {
                         dispatchRequests
                           .filter((dr) => dr.driverId === r.driverId && (dr.status === 'ASSIGNED' || dr.status === 'IN_PROGRESS'))
                           .forEach((dr) => {
@@ -1088,18 +1114,18 @@ export const MonitorConsolePage: React.FC = () => {
                             });
                           });
                       }
-                      const takenList = Array.from(new Set([...occ, ...Object.keys(seatOwner)]));
+                      const takenList = Array.from(new Set([...occAll, ...Object.keys(seatOwner)]));
                       const renderMiniSeat = (sid: string) => {
                         const owner = seatOwner[sid];
-                        const taken = Boolean(owner) || occ.includes(sid);
+                        const taken = Boolean(owner) || occAll.includes(sid);
                         return (
                           <div
                             key={sid}
                             title={owner ? `${sid}: ${owner}` : taken ? `${sid}: Taken` : `${sid}: Open`}
                             style={{
-                              minWidth: 44,
-                              padding: '3px 5px',
-                              borderRadius: 6,
+                              minWidth: 46,
+                              padding: '4px 6px',
+                              borderRadius: 7,
                               border: '1px solid ' + (taken ? '#5b21b6' : '#bbf7d0'),
                               background: taken ? '#ede9fe' : '#ecfdf5',
                               color: taken ? '#5b21b6' : '#15803d',
@@ -1110,179 +1136,155 @@ export const MonitorConsolePage: React.FC = () => {
                             }}
                           >
                             <div>{sid}</div>
-                            <div style={{ fontSize: 9, fontWeight: 600, maxWidth: 56, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <div style={{ fontSize: 9, fontWeight: 600, maxWidth: 58, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {owner ? owner.split(' ')[0] : taken ? 'Taken' : 'Open'}
                             </div>
                           </div>
                         );
                       };
-                      const passengerList = r.customerName
-                        ? [r.customerName]
-                        : Array.from(new Set(Object.values(seatOwner)));
-                      const tdTop: React.CSSProperties = { ...s.td, verticalAlign: 'top', padding: '14px 12px' };
+
+                      const statusBg = r.status === 'RIDE_STARTED' ? '#dcfce7' : r.status === 'CANCELLED' ? '#fee2e2' : '#e0f2fe';
+                      const statusFg = r.status === 'RIDE_STARTED' ? '#15803d' : r.status === 'CANCELLED' ? '#b91c1c' : '#0369a1';
+                      const statusLabel = r.status === 'RIDE_STARTED' ? 'Active' : r.status === 'CANCELLED' ? (r.rawStatus === 'NOT_COMING' ? 'Not Coming' : 'Cancelled') : 'Completed';
+
                       return (
-                        <tr key={r.id}>
-                          <td style={tdTop}>
-                            <strong style={{ whiteSpace: 'nowrap', color: r.driverName === 'Unassigned' ? '#64748b' : undefined }}>{r.driverName}</strong>
-                            {r.mobileNumber && <div style={{ ...s.muted, marginTop: 2 }}>{r.mobileNumber}</div>}
-                          </td>
-                          <td style={tdTop}>
-                            <strong style={{ whiteSpace: 'nowrap' }}>{passengerList.length > 0 ? passengerList.join(', ') : '—'}</strong>
-                            {r.customerMobile && <div style={{ ...s.muted, marginTop: 2 }}>{r.customerMobile}</div>}
-                          </td>
-                          <td style={tdTop}>
-                            <strong style={{ whiteSpace: 'nowrap' }}>{fmtDate(r.startTime)}</strong>
-                            <div style={{ ...s.muted, marginTop: 2, whiteSpace: 'nowrap' }}>{fmtTime(r.startTime)} – {r.endTime ? fmtTime(r.endTime) : 'Live'}</div>
-                          </td>
-                          <td style={tdTop}>
-                            {!r.vehicleRegistration ? (
-                              <span style={s.muted}>No vehicle assigned</span>
-                            ) : (
-                              <>
-                                <strong style={{ whiteSpace: 'nowrap' }}>{r.vehicleRegistration}</strong>
-                                <div style={{ ...s.muted, marginTop: 2, whiteSpace: 'nowrap' }}>
-                                  {[r.vehicleModel, r.carType || 'Sedan'].filter(Boolean).join(' • ')} ({Math.max(0, totalS - takenList.length)}/{totalS} free)
+                        <div key={key} style={{ ...s.panelBox, display: 'flex', flexDirection: 'column', gap: 12, padding: 16 }}>
+                          {/* Card Header: Driver, Vehicle, Status & Live Map */}
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                            <div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                <strong style={{ fontSize: 15.5, color: r.driverName === 'Unassigned' ? '#64748b' : undefined }}>
+                                  {r.driverName}
+                                </strong>
+                                <span style={{ ...s.badge, background: statusBg, color: statusFg }}>{statusLabel}</span>
+                              </div>
+                              <div style={{ ...s.muted, marginTop: 3 }}>
+                                {[r.mobileNumber, fmtDate(r.startTime), `${fmtTime(r.startTime)} – ${r.endTime ? fmtTime(r.endTime) : 'Live'}`].filter(Boolean).join(' • ')}
+                              </div>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              {r.vehicleRegistration && (
+                                <span style={{ padding: '4px 9px', borderRadius: 8, background: '#fef3c7', color: '#78350f', fontWeight: 800, fontSize: 11.5, fontFamily: 'monospace' }}>
+                                  {r.vehicleRegistration}
+                                </span>
+                              )}
+                              {r.driverId && (
+                                <button type="button" style={s.btnLightSm} onClick={() => { setSelectedDriverId(r.driverId); switchNav('map'); }}>
+                                  Live Map
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Vehicle & Single 2D Seat Layout (shown once per ride card) */}
+                          {r.vehicleRegistration && r.status !== 'CANCELLED' && (
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, padding: '10px 12px', borderRadius: 12, background: '#f5f3ff', border: '1px solid #e9d5ff' }}>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                <div style={{ fontSize: 12, fontWeight: 800, color: '#4c1d95' }}>
+                                  {[r.vehicleModel, r.carType || 'Sedan'].filter(Boolean).join(' • ')}
                                 </div>
-                                <div style={{ marginTop: 6, padding: 6, borderRadius: 8, background: '#f5f3ff', border: '1px solid #e9d5ff', display: 'inline-flex', flexDirection: 'column', gap: 4, alignItems: 'center' }}>
-                                  {r.carType === 'Bus' ? (
-                                    <>
-                                      <div style={{ width: '100%', display: 'flex', justifyContent: 'flex-end' }}>
-                                        <div style={{ minWidth: 44, padding: '3px 6px', borderRadius: 6, background: '#e2e8f0', color: '#334155', fontWeight: 700, fontSize: 9, textAlign: 'center' }}>Driver</div>
-                                      </div>
-                                      {Array.from({ length: Math.ceil(seats.length / 4) }).map((_, rowIdx) => {
-                                        const rowSeats = seats.slice(rowIdx * 4, rowIdx * 4 + 4);
-                                        return (
-                                          <div key={rowIdx} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                                            {rowSeats.slice(0, 2).map(renderMiniSeat)}
-                                            <div style={{ width: 8 }} />
-                                            {rowSeats.slice(2, 4).map(renderMiniSeat)}
-                                          </div>
-                                        );
-                                      })}
-                                    </>
-                                  ) : (
-                                    <>
-                                      <div style={{ display: 'flex', gap: 4 }}>
-                                        {renderMiniSeat('1A')}
-                                        <div style={{ minWidth: 44, padding: '3px 5px', borderRadius: 6, background: '#e2e8f0', color: '#334155', fontWeight: 700, fontSize: 9, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Driver</div>
-                                      </div>
-                                      <div style={{ display: 'flex', gap: 4 }}>
-                                        {['2A', '2B', '2C'].map(renderMiniSeat)}
-                                      </div>
-                                      {seats.includes('3A') && (
-                                        <div style={{ display: 'flex', gap: 4 }}>
-                                          {['3A', '3B'].map(renderMiniSeat)}
-                                        </div>
-                                      )}
-                                    </>
-                                  )}
+                                <div style={{ fontSize: 11.5, color: '#5b21b6', fontWeight: 600 }}>
+                                  {takenList.length}/{totalS} occupied · {Math.max(0, totalS - takenList.length)} free
                                 </div>
                                 {Object.keys(seatOwner).length > 0 && (
-                                  <div style={{ marginTop: 4, fontSize: 11, color: '#5b21b6' }}>
+                                  <div style={{ fontSize: 11, color: '#6d28d9', marginTop: 2 }}>
                                     {Object.entries(seatOwner).map(([sn, nm]) => `${sn}: ${nm}`).join(' • ')}
                                   </div>
                                 )}
-                              </>
-                            )}
-                          </td>
-                          <td style={{ ...tdTop, minWidth: 220, maxWidth: 320, lineHeight: 1.4 }}>
-                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }} title={r.pickupAddress || 'Current GPS'}>
-                              <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#10b981', marginTop: 5, flexShrink: 0 }} />
-                              <span style={{ fontSize: 12.5 }}>{r.pickupAddress || 'Current GPS'}</span>
-                            </div>
-                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, marginTop: 6 }} title={r.destinationAddress || '—'}>
-                              <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#ef4444', marginTop: 5, flexShrink: 0 }} />
-                              <span style={{ fontSize: 12.5, color: '#475569' }}>{r.destinationAddress || '—'}</span>
-                            </div>
-                          </td>
-                          <td style={tdTop}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
-                              <span style={{ fontFamily: 'monospace', fontSize: 12 }}>{String(r.id).slice(0, 8)}…</span>
-                              <button type="button" style={s.copyBtn} onClick={() => { navigator.clipboard?.writeText(r.id); setCopiedId(r.id); setTimeout(() => setCopiedId(null), 1200); }}>
-                                {copiedId === r.id ? 'Copied' : 'Copy'}
-                              </button>
-                            </div>
-                          </td>
-                          <td style={{ ...tdTop, minWidth: 165 }}>
-                            <span style={{ ...s.badge, background: r.status === 'RIDE_STARTED' ? '#dcfce7' : r.status === 'CANCELLED' ? '#fee2e2' : '#e0f2fe', color: r.status === 'RIDE_STARTED' ? '#15803d' : r.status === 'CANCELLED' ? '#b91c1c' : '#0369a1' }}>
-                              {r.status === 'RIDE_STARTED' ? 'Active' : r.status === 'CANCELLED' ? (r.rawStatus === 'NOT_COMING' ? 'Not Coming' : 'Cancelled') : 'Completed'}
-                            </span>
-                            {r.status === 'CANCELLED' && (
-                              <div style={{ marginTop: 6, fontSize: 11.5, lineHeight: 1.4 }}>
-                                {r.cancelledAt && (
-                                  <div style={{ color: '#475569', fontWeight: 600 }}>
-                                    {fmtDate(r.cancelledAt)} · {fmtTime(r.cancelledAt)}
-                                  </div>
-                                )}
-                                {r.cancelReason && (
-                                  <div style={{ color: '#b91c1c', marginTop: 2 }}>
-                                    Reason: {r.cancelReason}
-                                  </div>
+                              </div>
+                              <div style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, alignItems: 'center' }}>
+                                {r.carType === 'Bus' ? (
+                                  <>
+                                    <div style={{ width: '100%', display: 'flex', justifyContent: 'flex-end' }}>
+                                      <div style={{ minWidth: 46, padding: '3px 6px', borderRadius: 6, background: '#e2e8f0', color: '#334155', fontWeight: 700, fontSize: 9, textAlign: 'center' }}>Driver</div>
+                                    </div>
+                                    {Array.from({ length: Math.ceil(seats.length / 4) }).map((_, rowIdx) => {
+                                      const rowSeats = seats.slice(rowIdx * 4, rowIdx * 4 + 4);
+                                      return (
+                                        <div key={rowIdx} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                                          {rowSeats.slice(0, 2).map(renderMiniSeat)}
+                                          <div style={{ width: 8 }} />
+                                          {rowSeats.slice(2, 4).map(renderMiniSeat)}
+                                        </div>
+                                      );
+                                    })}
+                                  </>
+                                ) : (
+                                  <>
+                                    <div style={{ display: 'flex', gap: 4 }}>
+                                      {renderMiniSeat('1A')}
+                                      <div style={{ minWidth: 46, padding: '4px 6px', borderRadius: 7, background: '#e2e8f0', color: '#334155', fontWeight: 700, fontSize: 9.5, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Driver</div>
+                                    </div>
+                                    <div style={{ display: 'flex', gap: 4 }}>
+                                      {['2A', '2B', '2C'].map(renderMiniSeat)}
+                                    </div>
+                                    {seats.includes('3A') && (
+                                      <div style={{ display: 'flex', gap: 4 }}>
+                                        {['3A', '3B'].map(renderMiniSeat)}
+                                      </div>
+                                    )}
+                                  </>
                                 )}
                               </div>
-                            )}
-                          </td>
-                          <td style={{ ...tdTop, whiteSpace: 'nowrap' }}>
-                            {r.driverId ? (
-                              <button type="button" style={s.btnLightSm} onClick={() => { setSelectedDriverId(r.driverId); switchNav('map'); }}>Live Map</button>
-                            ) : (
-                              <span style={s.muted}>—</span>
-                            )}
-                          </td>
-                        </tr>
+                            </div>
+                          )}
+
+                          {/* Passengers & Routes inside this ride card */}
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            <div style={s.lbl}>Passengers ({items.length})</div>
+                            {items.map((p) => {
+                              const pSeats = Array.isArray(p.occupiedSeats) ? p.occupiedSeats : [];
+                              return (
+                                <div key={p.id} style={{ padding: '10px 12px', borderRadius: 12, border: '1px solid var(--fp-border, #e2e8f0)', background: 'var(--fp-surface-2, #f8fafc)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                                      <strong style={{ fontSize: 13.5 }}>{p.customerName || 'Passenger'}</strong>
+                                      {p.customerMobile && <span style={s.muted}>{p.customerMobile}</span>}
+                                      {pSeats.length > 0 && (
+                                        <span style={{ padding: '2px 7px', borderRadius: 999, background: '#ede9fe', color: '#5b21b6', fontSize: 10.5, fontWeight: 800 }}>
+                                          Seat {pSeats.join(', ')}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                      <span style={{ fontFamily: 'monospace', fontSize: 11, color: '#64748b' }}>{String(p.id).slice(0, 8)}…</span>
+                                      <button type="button" style={s.copyBtn} onClick={() => { navigator.clipboard?.writeText(p.id); setCopiedId(p.id); setTimeout(() => setCopiedId(null), 1200); }}>
+                                        {copiedId === p.id ? 'Copied' : 'Copy'}
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <div style={{ fontSize: 12, lineHeight: 1.4, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                                      <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#10b981', marginTop: 4, flexShrink: 0 }} />
+                                      <span>{p.pickupAddress || 'Current GPS'}</span>
+                                    </div>
+                                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                                      <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#ef4444', marginTop: 4, flexShrink: 0 }} />
+                                      <span style={{ color: '#475569' }}>{p.destinationAddress || '—'}</span>
+                                    </div>
+                                  </div>
+                                  {p.status === 'CANCELLED' && (
+                                    <div style={{ marginTop: 2, paddingTop: 6, borderTop: '1px dashed #fecaca', fontSize: 11.5, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                                      <span style={{ color: '#b91c1c', fontWeight: 700 }}>
+                                        Reason: {p.cancelReason || 'Cancelled'}
+                                      </span>
+                                      {p.cancelledAt && (
+                                        <span style={{ color: '#64748b', fontWeight: 600 }}>
+                                          {fmtDate(p.cancelledAt)} · {fmtTime(p.cancelledAt)}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
                       );
                     })}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="fp-mobile-cards">
-                {filteredRides.map((r) => {
-                  const totalS = Number(r.totalSeats || 4);
-                  const occ = Array.isArray(r.occupiedSeats) ? r.occupiedSeats : [];
-                  return (
-                    <div key={r.id} style={s.panelBox}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 8 }}>
-                        <div>
-                          <strong style={{ fontSize: 15 }}>{r.driverName}</strong>
-                          <div style={s.muted}>{r.mobileNumber}</div>
-                        </div>
-                        <span style={{ ...s.badge, background: r.status === 'RIDE_STARTED' ? '#dcfce7' : r.status === 'CANCELLED' ? '#fee2e2' : '#e0f2fe', color: r.status === 'RIDE_STARTED' ? '#15803d' : r.status === 'CANCELLED' ? '#b91c1c' : '#0369a1' }}>
-                          {r.status === 'RIDE_STARTED' ? 'Active' : r.status === 'CANCELLED' ? (r.rawStatus === 'NOT_COMING' ? 'Not Coming' : 'Cancelled') : 'Completed'}
-                        </span>
-                      </div>
-
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 12, marginBottom: 8, padding: '8px 10px', background: '#f8fafc', borderRadius: 8 }}>
-                        <div>
-                          <div style={s.lbl}>Date &amp; Time</div>
-                          <strong>{fmtDate(r.startTime)}</strong>
-                          <div style={s.muted}>{fmtTime(r.startTime)} – {r.endTime ? fmtTime(r.endTime) : 'Live'}</div>
-                        </div>
-                        <div>
-                          <div style={s.lbl}>Vehicle &amp; Seats</div>
-                          <strong>{r.vehicleRegistration || '—'}</strong>
-                          <div style={s.muted}>{r.vehicleModel} • {r.carType || 'Sedan'} ({Math.max(0, totalS - occ.length)}/{totalS} free)</div>
-                        </div>
-                      </div>
-
-                      <div style={{ fontSize: 12, marginBottom: 8 }}>
-                        <div><strong>From:</strong> {r.pickupAddress || 'Current GPS'}</div>
-                        <div style={{ marginTop: 2 }}><strong>To:</strong> {r.destinationAddress || '—'}</div>
-                      </div>
-
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 8, borderTop: '1px solid #f1f5f9' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span style={{ fontFamily: 'monospace', fontSize: 12, color: '#52525b' }}>{String(r.id).slice(0, 8)}…</span>
-                          <button type="button" style={s.copyBtn} onClick={() => { navigator.clipboard?.writeText(r.id); setCopiedId(r.id); setTimeout(() => setCopiedId(null), 1200); }}>
-                            {copiedId === r.id ? 'Copied' : 'Copy'}
-                          </button>
-                        </div>
-                        <button type="button" style={s.btnLightSm} onClick={() => { setSelectedDriverId(r.driverId); switchNav('map'); }}>Live Map</button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
 
@@ -3800,6 +3802,141 @@ export const MonitorConsolePage: React.FC = () => {
                 </table>
               </div>
             </div>
+            );
+          })()}
+
+          {activeNav === 'logs' && (() => {
+            const q = logSearch.trim().toLowerCase();
+            const filteredLogs = notifLogs.filter((n) => {
+              if (logKindFilter && (n.kind || 'info') !== logKindFilter) return false;
+              if (!q) return true;
+              return `${n.title || ''} ${n.message || ''} ${n.kind || ''}`.toLowerCase().includes(q);
+            });
+            const exportLogsCsv = () => {
+              const rows = [
+                ['Timestamp', 'Type', 'Title', 'Message', 'Read'],
+                ...filteredLogs.map((n) => [n.createdAt || '', n.kind || 'info', n.title || '', n.message || '', n.isRead ? 'Read' : 'Unread']),
+              ];
+              const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+              const a = document.createElement('a');
+              a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+              a.download = 'fleetpulse-notification-logs.csv';
+              a.click();
+              toast(`Exported ${filteredLogs.length} notification log(s)`);
+            };
+            return (
+              <div className="fp-admin-page" style={{ ...s.page, overflowY: 'auto' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>Notification &amp; Activity Logs</h2>
+                    <div style={{ ...s.muted, marginTop: 3 }}>Complete history of ride requests, boarding OTP verifications, reschedules, cancellations, and alerts.</div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button type="button" onClick={loadAll} style={{ ...s.btnLight, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 13px', fontSize: 13 }}>
+                      <RotateCcw size={14} /> Refresh
+                    </button>
+                    <button type="button" onClick={exportLogsCsv} style={{ ...s.btnDark, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', fontSize: 13 }}>
+                      <Download size={14} /> Download Logs CSV ({filteredLogs.length})
+                    </button>
+                  </div>
+                </div>
+
+                <div className="fp-kpi-grid" style={s.kpiGrid}>
+                  <div style={s.kpiCard}><div style={s.lbl}>Total Logs</div><div style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>{notifLogs.length}</div></div>
+                  <div style={s.kpiCard}><div style={s.lbl}>Unread</div><div style={{ fontSize: 22, fontWeight: 800, marginTop: 4, color: '#0284c7' }}>{notifLogs.filter((n) => !n.isRead).length}</div></div>
+                  <div style={s.kpiCard}><div style={s.lbl}>Boarded / Success</div><div style={{ fontSize: 22, fontWeight: 800, marginTop: 4, color: '#16a34a' }}>{notifLogs.filter((n) => n.kind === 'success').length}</div></div>
+                  <div style={s.kpiCard}><div style={s.lbl}>Warnings / Cancellations</div><div style={{ fontSize: 22, fontWeight: 800, marginTop: 4, color: '#d97706' }}>{notifLogs.filter((n) => n.kind === 'warning' || n.kind === 'error').length}</div></div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                  <input
+                    style={{ ...s.inp, maxWidth: 360, flex: 1 }}
+                    value={logSearch}
+                    onChange={(e) => setLogSearch(e.target.value)}
+                    placeholder="Search notification title, passenger, driver, ride ID..."
+                  />
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {([
+                      { k: '', lbl: 'All' },
+                      { k: 'success', lbl: 'Success / Boarded' },
+                      { k: 'warning', lbl: 'Warnings / Cancelled' },
+                      { k: 'error', lbl: 'Critical / SOS' },
+                      { k: 'info', lbl: 'Info' },
+                    ]).map((f) => (
+                      <button
+                        key={f.k || 'all'}
+                        type="button"
+                        onClick={() => setLogKindFilter(f.k)}
+                        style={{
+                          padding: '7px 12px',
+                          borderRadius: 999,
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          border: '1px solid ' + (logKindFilter === f.k ? '#0f172a' : '#cbd5e1'),
+                          background: logKindFilter === f.k ? '#0f172a' : '#ffffff',
+                          color: logKindFilter === f.k ? '#ffffff' : '#334155',
+                        }}
+                      >
+                        {f.lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="fp-desktop-table" style={{ ...s.tableWrap, flex: 'none', overflowX: 'auto', overflowY: 'visible' }}>
+                  <table style={s.table}>
+                    <thead>
+                      <tr>
+                        <th style={s.th}>Date &amp; Time</th>
+                        <th style={s.th}>Type</th>
+                        <th style={s.th}>Event Title</th>
+                        <th style={s.th}>Details</th>
+                        <th style={s.th}>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredLogs.length === 0 ? (
+                        <tr><td colSpan={5} style={{ ...s.td, ...s.muted, textAlign: 'center', padding: 28 }}>No notification logs found.</td></tr>
+                      ) : filteredLogs.map((n) => {
+                        const k = n.kind || 'info';
+                        const bg = k === 'error' ? '#fee2e2' : k === 'warning' ? '#fef3c7' : k === 'success' ? '#dcfce7' : '#dbeafe';
+                        const fg = k === 'error' ? '#b91c1c' : k === 'warning' ? '#b45309' : k === 'success' ? '#15803d' : '#1d4ed8';
+                        return (
+                          <tr key={n.id}>
+                            <td style={{ ...s.td, whiteSpace: 'nowrap' }}>
+                              <strong>{fmtDate(n.createdAt)}</strong>
+                              <div style={s.muted}>{fmtTime(n.createdAt)}</div>
+                            </td>
+                            <td style={{ ...s.td, whiteSpace: 'nowrap' }}>
+                              <span style={{ ...s.badge, background: bg, color: fg }}>{k.toUpperCase()}</span>
+                            </td>
+                            <td style={{ ...s.td, whiteSpace: 'nowrap' }}><strong>{n.title}</strong></td>
+                            <td style={{ ...s.td, maxWidth: 460, lineHeight: 1.4 }}>{n.message}</td>
+                            <td style={{ ...s.td, whiteSpace: 'nowrap' }}>
+                              <span style={{ ...s.badge, background: n.isRead ? '#f1f5f9' : '#dcfce7', color: n.isRead ? '#64748b' : '#15803d' }}>
+                                {n.isRead ? 'Read' : 'New'}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="fp-mobile-cards">
+                  {filteredLogs.map((n) => (
+                    <div key={n.id} style={s.panelBox}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                        <strong style={{ fontSize: 14 }}>{n.title}</strong>
+                        <span style={s.muted}>{fmtDate(n.createdAt)} · {fmtTime(n.createdAt)}</span>
+                      </div>
+                      <div style={{ fontSize: 12.5, color: '#475569', lineHeight: 1.4 }}>{n.message}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             );
           })()}
 
