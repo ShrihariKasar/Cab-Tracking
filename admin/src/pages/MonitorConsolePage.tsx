@@ -2047,30 +2047,28 @@ export const MonitorConsolePage: React.FC = () => {
                           )
                         : [];
                       const selStops = [
-                        ...selDispatch
-                          .filter((dr) => dr.pickupLat != null && dr.pickupLng != null)
-                          .map((dr) => ({
-                            id: `${dr.id}-p`,
-                            kind: 'PICKUP' as const,
-                            customerName: dr.customerName || 'Passenger',
-                            seats: Array.isArray(dr.assignedSeats) ? dr.assignedSeats : [],
-                            label: dr.pickupAddress || 'Pickup',
-                            lat: dr.pickupLat,
-                            lng: dr.pickupLng,
-                            status: dr.status,
-                          })),
-                        ...selDispatch
-                          .filter((dr) => dr.dropLat != null && dr.dropLng != null)
-                          .map((dr) => ({
-                            id: `${dr.id}-d`,
-                            kind: 'DROP' as const,
-                            customerName: dr.customerName || 'Passenger',
-                            seats: Array.isArray(dr.assignedSeats) ? dr.assignedSeats : [],
-                            label: dr.dropAddress || 'Drop',
-                            lat: dr.dropLat,
-                            lng: dr.dropLng,
-                            status: dr.status,
-                          })),
+                        ...selDispatch.map((dr, idx) => ({
+                          id: `${dr.id}-p`,
+                          kind: 'PICKUP' as const,
+                          badgeText: `P${idx + 1}`,
+                          customerName: dr.customerName || 'Passenger',
+                          seats: Array.isArray(dr.assignedSeats) ? dr.assignedSeats : [],
+                          label: dr.pickupAddress || 'Pickup',
+                          lat: dr.pickupLat,
+                          lng: dr.pickupLng,
+                          status: dr.status,
+                        })),
+                        ...selDispatch.map((dr, idx) => ({
+                          id: `${dr.id}-d`,
+                          kind: 'DROP' as const,
+                          badgeText: `D${idx + 1}`,
+                          customerName: dr.customerName || 'Passenger',
+                          seats: Array.isArray(dr.assignedSeats) ? dr.assignedSeats : [],
+                          label: dr.dropAddress || 'Drop',
+                          lat: dr.dropLat,
+                          lng: dr.dropLng,
+                          status: dr.status,
+                        })),
                       ];
                       return <LiveFleetMap drivers={visibleDrivers} selectedDriverId={selectedDriverId} stops={selStops} />;
                     })()}
@@ -2133,6 +2131,8 @@ export const MonitorConsolePage: React.FC = () => {
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                                           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                                             <span style={{ padding: '2px 7px', borderRadius: 999, background: '#10b981', color: '#fff', fontSize: 10.5, fontWeight: 800 }}>P{idx + 1}</span>
+                                            <span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 800 }}>→</span>
+                                            <span style={{ padding: '2px 7px', borderRadius: 999, background: '#ef4444', color: '#fff', fontSize: 10.5, fontWeight: 800 }}>D{idx + 1}</span>
                                             <strong>{dr.customerName || 'Passenger'}</strong>
                                             {Array.isArray(dr.assignedSeats) && dr.assignedSeats.length > 0 && (
                                               <span style={{ padding: '2px 8px', borderRadius: 999, background: '#ede9fe', color: '#5b21b6', fontSize: 11, fontWeight: 700 }}>
