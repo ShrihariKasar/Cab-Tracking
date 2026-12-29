@@ -52,6 +52,77 @@ button, .fp-kpi-grid button, .fp-kpi-grid > div { user-select: none; -webkit-use
 .fp-notif-item-card:hover {
   transform: translateX(2px);
 }
+
+.fp-quick-add-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+}
+.fp-quick-add-tray {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  max-width: 0;
+  opacity: 0;
+  transform: translateX(14px);
+  pointer-events: none;
+  margin-right: 0;
+  transition: max-width 0.32s cubic-bezier(0.16, 1, 0.3, 1),
+              opacity 0.22s ease,
+              transform 0.32s cubic-bezier(0.16, 1, 0.3, 1),
+              margin-right 0.26s ease;
+}
+.fp-quick-add-wrap:hover .fp-quick-add-tray,
+.fp-quick-add-wrap:focus-within .fp-quick-add-tray,
+.fp-quick-add-wrap.open .fp-quick-add-tray {
+  max-width: 240px;
+  opacity: 1;
+  transform: translateX(0);
+  pointer-events: auto;
+  margin-right: 8px;
+}
+.fp-quick-add-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(16, 185, 129, 0.38);
+  background: rgba(16, 185, 129, 0.14);
+  color: #ecfdf5;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.16s ease, border-color 0.16s ease;
+}
+.fp-quick-add-card:hover {
+  background: #10b981;
+  color: #052e16;
+  border-color: #10b981;
+  transform: translateY(-1px);
+}
+.fp-quick-add-trigger {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(16, 185, 129, 0.55);
+  background: #10b981;
+  color: #052e16;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.26s cubic-bezier(0.16, 1, 0.3, 1), background 0.16s ease;
+}
+.fp-quick-add-wrap:hover .fp-quick-add-trigger,
+.fp-quick-add-wrap.open .fp-quick-add-trigger {
+  transform: rotate(45deg);
+  background: #34d399;
+}
 .layout { display: flex; min-height: 100vh; }
 .sidebar { width: 240px; background: #0a2540; color: #fff; padding: 20px 14px; display: flex; flex-direction: column; gap: 6px; }
 .sidebar h2 { font-size: 18px; margin: 0 0 18px 8px; }

@@ -161,6 +161,7 @@ export const MonitorConsolePage: React.FC = () => {
   const [notifLogs, setNotifLogs] = useState<any[]>([]);
   const [logSearch, setLogSearch] = useState<string>('');
   const [logKindFilter, setLogKindFilter] = useState<string>('');
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
   const userImportRef = useRef<HTMLInputElement>(null);
   const driverImportRef = useRef<HTMLInputElement>(null);
   const [importingCsv, setImportingCsv] = useState(false);
@@ -845,6 +846,52 @@ export const MonitorConsolePage: React.FC = () => {
           <span className="fp-admin-title-sep" style={{ color: '#a1a1aa', fontSize: 13, borderLeft: '1px solid #3f3f46', paddingLeft: 12 }}>{activeTitle}</span>
         </div>
         <div className="fp-admin-header-actions">
+          {!isMaster && (
+            <div
+              className={`fp-quick-add-wrap${quickAddOpen ? ' open' : ''}`}
+              onMouseLeave={() => setQuickAddOpen(false)}
+            >
+              <div className="fp-quick-add-tray">
+                <button
+                  type="button"
+                  className="fp-quick-add-card"
+                  title="Add Driver"
+                  onClick={() => {
+                    setQuickAddOpen(false);
+                    setRegErr('');
+                    setShowRegModal(true);
+                  }}
+                >
+                  <Car size={14} />
+                  <span>Driver</span>
+                </button>
+                <button
+                  type="button"
+                  className="fp-quick-add-card"
+                  title="Add User"
+                  onClick={() => {
+                    setQuickAddOpen(false);
+                    setEditingUserId(null);
+                    setUsrForm({ fullName: '', mobileNumber: '', email: '', gender: '', password: '', confirmPassword: '', dateOfBirth: '1996-04-12', preferredPickup: '', preferredDrop: '', preferredTime: '', preferredDropTime: '', preferredCarType: '' });
+                    setUsrErr('');
+                    setShowUserModal(true);
+                  }}
+                >
+                  <Users size={14} />
+                  <span>User</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                className="fp-quick-add-trigger"
+                title="Quick Add Driver or User"
+                aria-label="Quick Add Driver or User"
+                onClick={() => setQuickAddOpen((v) => !v)}
+              >
+                <Plus size={17} strokeWidth={2.6} />
+              </button>
+            </div>
+          )}
           <NotificationBell
             tokenKey="fp_admin_token"
             readOnly={isMaster}
