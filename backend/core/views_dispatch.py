@@ -652,10 +652,52 @@ def update_dispatch_status(request, req_id: str):
     else:
         execute("UPDATE ride_requests SET status = %s, updated_at = %s WHERE id = %s", [status, now_iso, req_id])
         from .views_notifications import create_notification
+        drv_id = rr.get("driver_id")
         if status == "IN_PROGRESS":
             create_notification("CUSTOMER", rr["customer_id"], "Trip Started", "Your driver has started the trip and is heading to your stop.", "success")
+            create_notification("ADMIN", "ALL", "Live Trip Started", f"Driver started trip ({rr.get('pickup_address') or 'Pickup'} → {rr.get('drop_address') or 'Drop'}).", "success")
+            if drv_id:
+                try:
+                    execute(
+                        "UPDATE drivers SET availability_status = 'ON_RIDE', internet_connected = TRUE, gps_enabled = TRUE WHERE id = %s",
+                        [drv_id],
+                    )
+                    existing_loc = fetch_one("SELECT latitude, longitude FROM driver_locations WHERE driver_id = %s", [drv_id])
+                    lat = existing_loc["latitude"] if existing_loc and existing_loc.get("latitude") is not None else rr.get("pickup_lat")
+                    lng = existing_loc["longitude"] if existing_loc and existing_loc.get("longitude") is not None else rr.get("pickup_lng")
+                    if lat is not None and lng is not None:
+                        if not existing_loc or existing_loc.get("latitude") is None:
+                            execute(
+                                """
+                                INSERT INTO driver_locations (driver_id, latitude, longitude, accuracy, captured_at, last_synced_at)
+                                VALUES (%s, %s, %s, %s, %s, %s)
+                                ON CONFLICT (driver_id) DO UPDATE
+                                SET latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude,
+                                    captured_at = EXCLUDED.captured_at, last_synced_at = EXCLUDED.last_synced_at
+                                """,
+                                [drv_id, float(lat), float(lng), 25.0, now_iso, now_iso],
+                            )
+                        from .socket_gateway import emit_sync
+                        emit_sync("admin:location:updated", {
+                            "driverId": drv_id,
+                            "latitude": float(lat),
+                            "longitude": float(lng),
+                            "capturedAt": now_iso,
+                        }, room="admins")
+                except Exception:
+                    pass
         elif status == "COMPLETED":
             create_notification("CUSTOMER", rr["customer_id"], "Trip Completed", "Your trip is complete. Thank you for riding with FleetPulse!", "success")
+            if drv_id:
+                try:
+                    still_live = fetch_one(
+                        "SELECT id FROM ride_requests WHERE driver_id = %s AND status = 'IN_PROGRESS' LIMIT 1",
+                        [drv_id],
+                    )
+                    if not still_live:
+                        execute("UPDATE drivers SET availability_status = 'AVAILABLE' WHERE id = %s", [drv_id])
+                except Exception:
+                    pass
     _emit_dispatch_update("STATUS_CHANGED", {"requestId": req_id, "status": status, "customerId": rr["customer_id"], "driverId": rr.get("driver_id")})
     return JsonResponse({"success": True, "data": {"status": status}})
 

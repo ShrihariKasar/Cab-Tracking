@@ -578,9 +578,10 @@ export const MonitorConsolePage: React.FC = () => {
         return {
           id: dr.id,
           driverId: dr.driverId || '',
-          driverName: dr.driverName || (normStatus === 'CANCELLED' ? `Passenger: ${dr.customerName || 'User'}` : 'Unassigned'),
-          mobileNumber: dr.driverMobile || dr.customerMobile || '',
+          driverName: dr.driverName || 'Unassigned',
+          mobileNumber: dr.driverMobile || '',
           customerName: dr.customerName || '',
+          customerMobile: dr.customerMobile || '',
           vehicleRegistration: dr.vehicleRegistration || '',
           vehicleModel: dr.vehicleModel || '',
           carType: dr.carType || 'Sedan',
@@ -1037,22 +1038,28 @@ export const MonitorConsolePage: React.FC = () => {
                 <div style={{ flex: 1, minWidth: 'min(100%, 140px)' }}><label style={s.lbl}>Vehicle</label><select style={s.inp} value={vehicleFilter} onChange={(e) => setVehicleFilter(e.target.value)}><option value="">All vehicles</option>{Array.from(new Set(combinedRides.map((r) => r.vehicleRegistration).filter(Boolean))).map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
               </div>
 
-              <div className="fp-desktop-table" style={s.tableWrap}>
-                <table style={s.table}>
+              <div className="fp-desktop-table" style={{ ...s.tableWrap, flex: 'none', overflowX: 'auto', overflowY: 'visible' }}>
+                <table style={{ ...s.table, minWidth: 960 }}>
                   <thead>
                     <tr>
                       <th style={s.th}>Driver</th>
+                      <th style={s.th}>Passenger</th>
                       <th style={s.th}>Date &amp; Time</th>
                       <th style={s.th}>Vehicle &amp; Seats</th>
+                      <th style={s.th}>Route (From → To)</th>
                       <th style={s.th}>Ride ID</th>
-                      <th style={s.th}>From</th>
-                      <th style={s.th}>To</th>
                       <th style={s.th}>State</th>
                       <th style={s.th}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredRides.map((r) => {
+                    {filteredRides.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} style={{ ...s.td, textAlign: 'center', padding: '28px 16px', color: '#64748b' }}>
+                          No rides match the current filters.
+                        </td>
+                      </tr>
+                    ) : filteredRides.map((r) => {
                       const seats = getVehicleSeats(r.carType, r.totalSeats);
                       const totalS = seats.length;
                       const occ = Array.isArray(r.occupiedSeats) ? r.occupiedSeats : [];
@@ -1099,54 +1106,86 @@ export const MonitorConsolePage: React.FC = () => {
                           </div>
                         );
                       };
+                      const passengerList = r.customerName
+                        ? [r.customerName]
+                        : Array.from(new Set(Object.values(seatOwner)));
+                      const tdTop: React.CSSProperties = { ...s.td, verticalAlign: 'top', padding: '14px 12px' };
                       return (
                         <tr key={r.id}>
-                          <td style={s.td}><strong style={{ whiteSpace: 'nowrap' }}>{r.driverName}</strong><div style={s.muted}>{r.mobileNumber}</div></td>
-                          <td style={s.td}><strong style={{ whiteSpace: 'nowrap' }}>{fmtDate(r.startTime)}</strong><div style={s.muted}>{fmtTime(r.startTime)} – {r.endTime ? fmtTime(r.endTime) : 'Live'}</div></td>
-                          <td style={s.td}>
-                            <strong style={{ whiteSpace: 'nowrap' }}>{r.vehicleRegistration || '—'}</strong>
-                            <div style={s.muted}>{r.vehicleModel} • {r.carType || 'Sedan'} ({Math.max(0, totalS - takenList.length)}/{totalS} free)</div>
-                            <div style={{ marginTop: 6, padding: 6, borderRadius: 8, background: '#f5f3ff', border: '1px solid #e9d5ff', display: 'inline-flex', flexDirection: 'column', gap: 4, alignItems: 'center' }}>
-                              {r.carType === 'Bus' ? (
-                                <>
-                                  <div style={{ width: '100%', display: 'flex', justifyContent: 'flex-end' }}>
-                                    <div style={{ minWidth: 44, padding: '3px 6px', borderRadius: 6, background: '#e2e8f0', color: '#334155', fontWeight: 700, fontSize: 9, textAlign: 'center' }}>Driver</div>
-                                  </div>
-                                  {Array.from({ length: Math.ceil(seats.length / 4) }).map((_, rowIdx) => {
-                                    const rowSeats = seats.slice(rowIdx * 4, rowIdx * 4 + 4);
-                                    return (
-                                      <div key={rowIdx} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                                        {rowSeats.slice(0, 2).map(renderMiniSeat)}
-                                        <div style={{ width: 8 }} />
-                                        {rowSeats.slice(2, 4).map(renderMiniSeat)}
+                          <td style={tdTop}>
+                            <strong style={{ whiteSpace: 'nowrap', color: r.driverName === 'Unassigned' ? '#64748b' : undefined }}>{r.driverName}</strong>
+                            {r.mobileNumber && <div style={{ ...s.muted, marginTop: 2 }}>{r.mobileNumber}</div>}
+                          </td>
+                          <td style={tdTop}>
+                            <strong style={{ whiteSpace: 'nowrap' }}>{passengerList.length > 0 ? passengerList.join(', ') : '—'}</strong>
+                            {r.customerMobile && <div style={{ ...s.muted, marginTop: 2 }}>{r.customerMobile}</div>}
+                          </td>
+                          <td style={tdTop}>
+                            <strong style={{ whiteSpace: 'nowrap' }}>{fmtDate(r.startTime)}</strong>
+                            <div style={{ ...s.muted, marginTop: 2, whiteSpace: 'nowrap' }}>{fmtTime(r.startTime)} – {r.endTime ? fmtTime(r.endTime) : 'Live'}</div>
+                          </td>
+                          <td style={tdTop}>
+                            {!r.vehicleRegistration ? (
+                              <span style={s.muted}>No vehicle assigned</span>
+                            ) : (
+                              <>
+                                <strong style={{ whiteSpace: 'nowrap' }}>{r.vehicleRegistration}</strong>
+                                <div style={{ ...s.muted, marginTop: 2, whiteSpace: 'nowrap' }}>
+                                  {[r.vehicleModel, r.carType || 'Sedan'].filter(Boolean).join(' • ')} ({Math.max(0, totalS - takenList.length)}/{totalS} free)
+                                </div>
+                                <div style={{ marginTop: 6, padding: 6, borderRadius: 8, background: '#f5f3ff', border: '1px solid #e9d5ff', display: 'inline-flex', flexDirection: 'column', gap: 4, alignItems: 'center' }}>
+                                  {r.carType === 'Bus' ? (
+                                    <>
+                                      <div style={{ width: '100%', display: 'flex', justifyContent: 'flex-end' }}>
+                                        <div style={{ minWidth: 44, padding: '3px 6px', borderRadius: 6, background: '#e2e8f0', color: '#334155', fontWeight: 700, fontSize: 9, textAlign: 'center' }}>Driver</div>
                                       </div>
-                                    );
-                                  })}
-                                </>
-                              ) : (
-                                <>
-                                  <div style={{ display: 'flex', gap: 4 }}>
-                                    {renderMiniSeat('1A')}
-                                    <div style={{ minWidth: 44, padding: '3px 5px', borderRadius: 6, background: '#e2e8f0', color: '#334155', fontWeight: 700, fontSize: 9, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Driver</div>
-                                  </div>
-                                  <div style={{ display: 'flex', gap: 4 }}>
-                                    {['2A', '2B', '2C'].map(renderMiniSeat)}
-                                  </div>
-                                  {seats.includes('3A') && (
-                                    <div style={{ display: 'flex', gap: 4 }}>
-                                      {['3A', '3B'].map(renderMiniSeat)}
-                                    </div>
+                                      {Array.from({ length: Math.ceil(seats.length / 4) }).map((_, rowIdx) => {
+                                        const rowSeats = seats.slice(rowIdx * 4, rowIdx * 4 + 4);
+                                        return (
+                                          <div key={rowIdx} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                                            {rowSeats.slice(0, 2).map(renderMiniSeat)}
+                                            <div style={{ width: 8 }} />
+                                            {rowSeats.slice(2, 4).map(renderMiniSeat)}
+                                          </div>
+                                        );
+                                      })}
+                                    </>
+                                  ) : (
+                                    <>
+                                      <div style={{ display: 'flex', gap: 4 }}>
+                                        {renderMiniSeat('1A')}
+                                        <div style={{ minWidth: 44, padding: '3px 5px', borderRadius: 6, background: '#e2e8f0', color: '#334155', fontWeight: 700, fontSize: 9, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Driver</div>
+                                      </div>
+                                      <div style={{ display: 'flex', gap: 4 }}>
+                                        {['2A', '2B', '2C'].map(renderMiniSeat)}
+                                      </div>
+                                      {seats.includes('3A') && (
+                                        <div style={{ display: 'flex', gap: 4 }}>
+                                          {['3A', '3B'].map(renderMiniSeat)}
+                                        </div>
+                                      )}
+                                    </>
                                   )}
-                                </>
-                              )}
-                            </div>
-                            {Object.keys(seatOwner).length > 0 && (
-                              <div style={{ marginTop: 4, fontSize: 11, color: '#5b21b6' }}>
-                                {Object.entries(seatOwner).map(([sn, nm]) => `${sn}: ${nm}`).join(' • ')}
-                              </div>
+                                </div>
+                                {Object.keys(seatOwner).length > 0 && (
+                                  <div style={{ marginTop: 4, fontSize: 11, color: '#5b21b6' }}>
+                                    {Object.entries(seatOwner).map(([sn, nm]) => `${sn}: ${nm}`).join(' • ')}
+                                  </div>
+                                )}
+                              </>
                             )}
                           </td>
-                          <td style={s.td}>
+                          <td style={{ ...tdTop, minWidth: 220, maxWidth: 320, lineHeight: 1.4 }}>
+                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }} title={r.pickupAddress || 'Current GPS'}>
+                              <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#10b981', marginTop: 5, flexShrink: 0 }} />
+                              <span style={{ fontSize: 12.5 }}>{r.pickupAddress || 'Current GPS'}</span>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, marginTop: 6 }} title={r.destinationAddress || '—'}>
+                              <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#ef4444', marginTop: 5, flexShrink: 0 }} />
+                              <span style={{ fontSize: 12.5, color: '#475569' }}>{r.destinationAddress || '—'}</span>
+                            </div>
+                          </td>
+                          <td style={tdTop}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
                               <span style={{ fontFamily: 'monospace', fontSize: 12 }}>{String(r.id).slice(0, 8)}…</span>
                               <button type="button" style={s.copyBtn} onClick={() => { navigator.clipboard?.writeText(r.id); setCopiedId(r.id); setTimeout(() => setCopiedId(null), 1200); }}>
@@ -1154,14 +1193,12 @@ export const MonitorConsolePage: React.FC = () => {
                               </button>
                             </div>
                           </td>
-                          <td style={{ ...s.td, minWidth: 150, maxWidth: 230, lineHeight: 1.4 }}>{r.pickupAddress || 'Current GPS'}</td>
-                          <td style={{ ...s.td, minWidth: 150, maxWidth: 230, lineHeight: 1.4 }}>{r.destinationAddress || '—'}</td>
-                          <td style={{ ...s.td, whiteSpace: 'nowrap' }}>
+                          <td style={{ ...tdTop, whiteSpace: 'nowrap' }}>
                             <span style={{ ...s.badge, background: r.status === 'RIDE_STARTED' ? '#dcfce7' : r.status === 'CANCELLED' ? '#fee2e2' : '#e0f2fe', color: r.status === 'RIDE_STARTED' ? '#15803d' : r.status === 'CANCELLED' ? '#b91c1c' : '#0369a1' }}>
                               {r.status === 'RIDE_STARTED' ? 'Active' : r.status === 'CANCELLED' ? (r.rawStatus === 'NOT_COMING' ? 'Not Coming' : 'Cancelled') : 'Completed'}
                             </span>
                           </td>
-                          <td style={{ ...s.td, whiteSpace: 'nowrap' }}>
+                          <td style={{ ...tdTop, whiteSpace: 'nowrap' }}>
                             {r.driverId ? (
                               <button type="button" style={s.btnLightSm} onClick={() => { setSelectedDriverId(r.driverId); switchNav('map'); }}>Live Map</button>
                             ) : (

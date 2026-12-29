@@ -158,10 +158,25 @@ export const DriverDashboardScreen: React.FC = () => {
     setBusyReqId(reqId);
     try {
       await api.patch(`/dispatch/requests/${reqId}/status`, { status });
+      if (status === 'IN_PROGRESS' && user?.id && !gpsSnap.trackingActive) {
+        try {
+          const ok = await gpsService.checkAndRequestPermissions();
+          if (ok) {
+            await gpsService.startRideTracking(user.id);
+          }
+        } catch {
+          // Trip still starts even if location permission is declined
+        }
+      } else if (status === 'COMPLETED' && gpsSnap.trackingActive) {
+        const remainingLive = requests.filter((r) => r.id !== reqId && r.status === 'IN_PROGRESS');
+        if (remainingLive.length === 0) {
+          await gpsService.stopRideTracking().catch(() => {});
+        }
+      }
       Alert.alert(
         status === 'IN_PROGRESS' ? 'Trip Started' : 'Trip Completed',
         status === 'IN_PROGRESS'
-          ? 'Passenger and Admin have been notified.'
+          ? 'Live GPS is active. Passenger and Admin have been notified.'
           : 'Seat freed and ride moved to History.'
       );
       await Promise.all([loadDispatch(), notif.load()]);

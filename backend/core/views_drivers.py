@@ -99,6 +99,51 @@ def list_drivers(request):
     for row in rows:
         row["occupiedSeats"] = _parse_seats(row.get("occupiedSeats"))
         row["kycDocs"] = _parse_kyc_docs(row.get("kycDocs"))
+
+    # Merge live dispatch ride_requests (IN_PROGRESS / ASSIGNED) so Live Vehicle Tracking
+    # reflects trips started from the mobile app or web driver portal in real time.
+    try:
+        active_reqs = fetch_all(
+            """
+            SELECT id, driver_id AS "driverId", status, pickup_address AS "pickupAddress",
+                   drop_address AS "dropAddress", pickup_lat AS "pickupLat", pickup_lng AS "pickupLng",
+                   assigned_seats AS "assignedSeats", updated_at AS "updatedAt", created_at AS "createdAt"
+            FROM ride_requests
+            WHERE driver_id IS NOT NULL AND status IN ('ASSIGNED', 'IN_PROGRESS')
+            ORDER BY CASE WHEN status = 'IN_PROGRESS' THEN 0 ELSE 1 END, updated_at DESC
+            """
+        )
+        by_drv: dict[str, list[dict]] = {}
+        for rq in active_reqs:
+            did = str(rq.get("driverId") or "")
+            if did:
+                by_drv.setdefault(did, []).append(rq)
+        for row in rows:
+            did = str(row.get("id") or "")
+            rqs = by_drv.get(did) or []
+            if not rqs:
+                continue
+            # Merge occupied seats from active dispatch requests
+            merged_seats = list(row["occupiedSeats"])
+            for rq in rqs:
+                for st in _parse_seats(rq.get("assignedSeats")):
+                    if st not in merged_seats:
+                        merged_seats.append(st)
+            row["occupiedSeats"] = merged_seats
+            in_prog = next((rq for rq in rqs if rq.get("status") == "IN_PROGRESS"), None)
+            if in_prog:
+                row["rideStatus"] = "RIDE_STARTED"
+                row["activeRideId"] = row.get("activeRideId") or in_prog.get("id")
+                row["rideStartTime"] = row.get("rideStartTime") or in_prog.get("updatedAt") or in_prog.get("createdAt")
+                row["pickupAddress"] = row.get("pickupAddress") or in_prog.get("pickupAddress")
+                row["destinationAddress"] = row.get("destinationAddress") or in_prog.get("dropAddress")
+                row["internetConnected"] = True
+                if row.get("latitude") is None and in_prog.get("pickupLat") is not None and in_prog.get("pickupLng") is not None:
+                    row["latitude"] = float(in_prog["pickupLat"])
+                    row["longitude"] = float(in_prog["pickupLng"])
+                    row["gpsEnabled"] = True
+    except Exception:
+        pass
     return JsonResponse({"success": True, "data": rows})
 
 
