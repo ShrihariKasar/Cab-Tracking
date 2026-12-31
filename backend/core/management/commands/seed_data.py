@@ -33,15 +33,13 @@ NON_ADMIN_TABLES = [
 
 
 class Command(BaseCommand):
-    help = "Ensure clean database with only Admin & Master Admin login accounts (idempotent, SQLite & PostgreSQL)"
+    help = "Reset database cleanly with Admin logins + 2 Drivers & 2 Users (password 123456), idempotent on SQLite & PostgreSQL"
 
     def handle(self, *args, **options):
         is_sqlite = connection.vendor == "sqlite"
         bool_true = 1 if is_sqlite else True
         now_iso = datetime.now(timezone.utc).isoformat()
 
-        # One-time clean slate cleanup so existing databases (local SQLite & Render Postgres)
-        # remove all demo drivers/users/rides once, while preserving future real data created by Admin.
         execute(
             """
             CREATE TABLE IF NOT EXISTS app_bootstrap_flags (
@@ -50,15 +48,151 @@ class Command(BaseCommand):
             )
             """
         )
-        if not fetch_one("SELECT flag_key FROM app_bootstrap_flags WHERE flag_key = %s", ["clean_admin_only_v1"]):
+
+        # One-time clean reset: remove all current non-admin data and seed 2 drivers + 2 users (password: 123456)
+        if not fetch_one("SELECT flag_key FROM app_bootstrap_flags WHERE flag_key = %s", ["reset_demo_2d_2u_v1"]):
             for tbl in NON_ADMIN_TABLES:
                 try:
                     execute(f"DELETE FROM {tbl}")
                 except Exception:
                     pass
+
+            demo_hash = hash_password("123456")
+
+            demo_drivers = [
+                {
+                    "id": str(uuid.uuid4()),
+                    "mobile": "9876543210",
+                    "name": "Rajesh Patil",
+                    "email": "rajesh.patil@fleetpulse.in",
+                    "dob": "1990-05-14",
+                    "home": "Kharadi, Pune, Maharashtra",
+                    "office": "Hinjawadi Phase 1, Pune, Maharashtra",
+                    "license": "MH12-20160045123",
+                    "reg": "MH-12-FP-1001",
+                    "model": "Maruti Dzire",
+                    "colour": "White",
+                    "car_type": "Sedan",
+                    "seats": 4,
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "mobile": "9876543211",
+                    "name": "Suresh Jadhav",
+                    "email": "suresh.jadhav@fleetpulse.in",
+                    "dob": "1988-11-22",
+                    "home": "Wakad, Pune, Maharashtra",
+                    "office": "Magarpatta Cybercity, Pune, Maharashtra",
+                    "license": "MH12-20140098765",
+                    "reg": "MH-12-FP-1002",
+                    "model": "Toyota Innova Crysta",
+                    "colour": "Silver",
+                    "car_type": "SUV",
+                    "seats": 6,
+                },
+            ]
+
+            for drv in demo_drivers:
+                execute(
+                    """
+                    INSERT INTO drivers (
+                        id, mobile_number, full_name, email, password_hash, date_of_birth,
+                        home_address, office_address, license_number, kyc_status,
+                        account_status, availability_status, consent_status
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'VERIFIED', 'ACTIVE', 'AVAILABLE', 'GRANTED')
+                    """,
+                    [
+                        drv["id"],
+                        drv["mobile"],
+                        drv["name"],
+                        drv["email"],
+                        demo_hash,
+                        drv["dob"],
+                        drv["home"],
+                        drv["office"],
+                        drv["license"],
+                    ],
+                )
+                veh_id = str(uuid.uuid4())
+                execute(
+                    """
+                    INSERT INTO vehicles (id, driver_id, registration_number, model, colour, car_type, total_seats, occupied_seats)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, '[]'::jsonb)
+                    """,
+                    [veh_id, drv["id"], drv["reg"], drv["model"], drv["colour"], drv["car_type"], drv["seats"]],
+                )
+                execute(
+                    """
+                    INSERT INTO fleet_vehicles (id, registration_number, model, colour, car_type, total_seats, occupied_seats, assigned_driver_id, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, '[]', %s, %s)
+                    """,
+                    [str(uuid.uuid4()), drv["reg"], drv["model"], drv["colour"], drv["car_type"], drv["seats"], drv["id"], now_iso],
+                )
+
+            demo_users = [
+                {
+                    "id": str(uuid.uuid4()),
+                    "mobile": "9123456780",
+                    "name": "Aarav Deshmukh",
+                    "email": "aarav.deshmukh@fleetpulse.in",
+                    "dob": "1996-03-18",
+                    "age": 30,
+                    "gender": "Male",
+                    "pickup": "Kharadi, Pune, Maharashtra",
+                    "drop": "Hinjawadi Phase 1, Pune, Maharashtra",
+                    "pickup_time": "09:00",
+                    "drop_time": "18:30",
+                    "car_type": "Sedan",
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "mobile": "9123456781",
+                    "name": "Priya Kulkarni",
+                    "email": "priya.kulkarni@fleetpulse.in",
+                    "dob": "1998-08-09",
+                    "age": 28,
+                    "gender": "Female",
+                    "pickup": "Baner, Pune, Maharashtra",
+                    "drop": "Magarpatta Cybercity, Pune, Maharashtra",
+                    "pickup_time": "09:30",
+                    "drop_time": "19:00",
+                    "car_type": "SUV",
+                },
+            ]
+
+            for usr in demo_users:
+                execute(
+                    """
+                    INSERT INTO customers (
+                        id, mobile_number, full_name, email, password_hash, date_of_birth, age_years,
+                        gender, home_address, office_address, preferred_pickup, preferred_drop,
+                        preferred_time, preferred_drop_time, preferred_car_type
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    [
+                        usr["id"],
+                        usr["mobile"],
+                        usr["name"],
+                        usr["email"],
+                        demo_hash,
+                        usr["dob"],
+                        usr["age"],
+                        usr["gender"],
+                        usr["pickup"],
+                        usr["drop"],
+                        usr["pickup"],
+                        usr["drop"],
+                        usr["pickup_time"],
+                        usr["drop_time"],
+                        usr["car_type"],
+                    ],
+                )
+
             execute(
                 "INSERT INTO app_bootstrap_flags (flag_key, applied_at) VALUES (%s, %s)",
-                ["clean_admin_only_v1", now_iso],
+                ["reset_demo_2d_2u_v1", now_iso],
             )
 
         admin_hash = hash_password("Admin@1234")
@@ -104,4 +238,4 @@ class Command(BaseCommand):
             [str(uuid.uuid4()), master_hash, bool_true],
         )
 
-        self.stdout.write(self.style.SUCCESS("Seeded clean Admin & Master Admin logins only."))
+        self.stdout.write(self.style.SUCCESS("Seeded Admin/Master Admin logins + 2 Drivers & 2 Users (password: 123456)."))
