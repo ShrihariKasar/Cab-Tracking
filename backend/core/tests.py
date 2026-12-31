@@ -152,3 +152,35 @@ class DjangoCoreUnitTests(SimpleTestCase):
             # Forbidden non-tile proxy path must be blocked
             forb = c.get("/api/places/ola-proxy/routing/v1/directions")
             self.assertEqual(forb.status_code, 403)
+
+    def test_time_slots_crud_and_employee_access(self):
+        from unittest.mock import patch
+        c = Client()
+        admin_tok = sign_token({"sub": "a-1", "role": "ADMIN", "mobileNumber": "+15550000001", "fullName": "Admin"})
+        emp_tok = sign_token({"sub": "u-1", "role": "CUSTOMER", "mobileNumber": "+15550001111", "fullName": "Emp"})
+
+        sample_slots = [
+            {"id": "s-1", "label": "Morning Shift 1", "slotTime": "08:00", "slotType": "PICKUP", "maxCapacity": 0, "isActive": True, "createdAt": "2026-12-31T00:00:00Z"}
+        ]
+        with patch("core.views_schedules.ensure_time_slots_table"), patch("core.views_schedules.fetch_all", return_value=sample_slots), patch("core.views_schedules.execute"):
+            # Employee can read active slots
+            g_emp = c.get("/api/time-slots", HTTP_AUTHORIZATION=f"Bearer {emp_tok}")
+            self.assertEqual(g_emp.status_code, 200)
+            self.assertEqual(len(g_emp.json()["data"]), 1)
+            # Employee cannot create a slot
+            p_emp = c.post(
+                "/api/time-slots",
+                data=json.dumps({"slotTime": "11:00", "label": "Late Morning", "slotType": "PICKUP"}),
+                content_type="application/json",
+                HTTP_AUTHORIZATION=f"Bearer {emp_tok}",
+            )
+            self.assertEqual(p_emp.status_code, 403)
+            # Admin can create a slot
+            p_adm = c.post(
+                "/api/time-slots",
+                data=json.dumps({"slotTime": "11:00", "label": "Late Morning", "slotType": "PICKUP"}),
+                content_type="application/json",
+                HTTP_AUTHORIZATION=f"Bearer {admin_tok}",
+            )
+            self.assertEqual(p_adm.status_code, 201)
+            self.assertEqual(p_adm.json()["data"]["slotTime"], "11:00")

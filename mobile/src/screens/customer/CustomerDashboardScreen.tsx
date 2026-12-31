@@ -133,6 +133,12 @@ export const CustomerDashboardScreen: React.FC = () => {
   const [reschedDate, setReschedDate] = useState(getLocalTodayIso());
   const [reschedTime, setReschedTime] = useState('09:00');
   const [reschedNotes, setReschedNotes] = useState('');
+  const [availableSlots, setAvailableSlots] = useState<Array<{ id: string; label: string; slotTime: string; slotType: string }>>([]);
+  const formatSlotTime = (hhmm: string) => {
+    const [hStr, mStr] = String(hhmm || '09:00').split(':');
+    const h = Number(hStr || 0);
+    return `${String(h % 12 || 12).padStart(2, '0')}:${mStr || '00'} ${h >= 12 ? 'PM' : 'AM'}`;
+  };
 
   const [histFilter, setHistFilter] = useState<HistFilter>('ALL');
 
@@ -174,12 +180,14 @@ export const CustomerDashboardScreen: React.FC = () => {
 
   const loadData = async () => {
     try {
-      const [rRes, pRes] = await Promise.all([
+      const [rRes, pRes, slotsRes] = await Promise.all([
         api.get('/dispatch/requests'),
         api.get('/customers/me'),
+        api.get('/time-slots').catch(() => ({ data: { data: [] } })),
       ]);
       const list = Array.isArray(rRes.data?.data) ? rRes.data.data : [];
       setRequests(list);
+      setAvailableSlots(Array.isArray(slotsRes.data?.data) ? slotsRes.data.data : []);
       const p = pRes.data?.data;
       if (p) {
         setProfile(p);
@@ -827,6 +835,36 @@ export const CustomerDashboardScreen: React.FC = () => {
                 {reschedReqId === r.id && (
                   <View style={styles.reschedBox}>
                     <Text style={styles.reschedTitle}>Reschedule Ride (frees seat &amp; notifies Admin)</Text>
+                    {availableSlots.length > 0 && (
+                      <View style={{ marginBottom: 8 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#92400E', marginBottom: 6 }}>
+                          Available Slots (tap to select):
+                        </Text>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                          {availableSlots.map((sl) => {
+                            const sel = reschedTime === sl.slotTime;
+                            return (
+                              <TouchableOpacity
+                                key={sl.id}
+                                onPress={() => setReschedTime(sl.slotTime)}
+                                style={{
+                                  paddingHorizontal: 10,
+                                  paddingVertical: 6,
+                                  borderRadius: 999,
+                                  borderWidth: 1,
+                                  borderColor: sel ? '#D97706' : '#FCD34D',
+                                  backgroundColor: sel ? '#D97706' : '#FFFFFF',
+                                }}
+                              >
+                                <Text style={{ fontSize: 11.5, fontWeight: '700', color: sel ? '#FFFFFF' : '#0F172A' }}>
+                                  {formatSlotTime(sl.slotTime)} · {sl.label}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      </View>
+                    )}
                     <View style={styles.twoCol}>
                       <TextInput value={reschedDate} onChangeText={setReschedDate} placeholder="YYYY-MM-DD" style={[styles.input, styles.flex1]} />
                       <TextInput value={reschedTime} onChangeText={setReschedTime} placeholder="HH:MM" style={[styles.input, styles.flex1]} />

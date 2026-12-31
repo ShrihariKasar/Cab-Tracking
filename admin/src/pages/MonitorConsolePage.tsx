@@ -158,6 +158,9 @@ export const MonitorConsolePage: React.FC = () => {
   const [switches, setSwitches] = useState<any[]>([]);
   const [complaints, setComplaints] = useState<any[]>([]);
   const [scheduledRides, setScheduledRides] = useState<any[]>([]);
+  const [timeSlots, setTimeSlots] = useState<any[]>([]);
+  const [slotForm, setSlotForm] = useState({ slotTime: '09:00', label: '', slotType: 'PICKUP' });
+  const [slotBusy, setSlotBusy] = useState(false);
   const [reschedReqs, setReschedReqs] = useState<any[]>([]);
   const [schedForm, setSchedForm] = useState({ driverId: '', pickupAddress: '', destinationAddress: '', stopsText: '', scheduledAt: '', notes: '' });
   const [adminReschedId, setAdminReschedId] = useState<string | null>(null);
@@ -584,7 +587,7 @@ export const MonitorConsolePage: React.FC = () => {
           if (st === 401 || st === 403) throw err;
           return { data: { data: fallback } };
         });
-      const [dRes, rRes, oRes, frRes, srRes, vRes, rrRes, dispRes, logRes] = await Promise.all([
+      const [dRes, rRes, oRes, frRes, srRes, vRes, rrRes, dispRes, logRes, slotsRes] = await Promise.all([
         safeGet('/drivers', []),
         safeGet(`/rides/history${qs.toString() ? `?${qs.toString()}` : ''}`, []),
         safeGet('/admin/overview', { customers: [], bookings: [], switchRequests: [], complaints: [], admins: [] }),
@@ -594,6 +597,7 @@ export const MonitorConsolePage: React.FC = () => {
         safeGet('/customer/reschedule-requests', []),
         safeGet('/dispatch/requests', { requests: [], cancelledRequests: [], cars: [] }),
         safeGet('/notifications?limit=200&includeCleared=1', { items: [] }),
+        safeGet('/time-slots', []),
       ]);
       const dList = [...(dRes.data?.data || [])];
       const rList = rRes.data?.data || [];
@@ -619,6 +623,7 @@ export const MonitorConsolePage: React.FC = () => {
       setSwitches(oRes.data?.data?.switchRequests || []);
       setComplaints(oRes.data?.data?.complaints || []);
       setScheduledRides(srRes.data?.data || []);
+      setTimeSlots(Array.isArray(slotsRes.data?.data) ? slotsRes.data.data : []);
       setReschedReqs(rrRes.data?.data || []);
       setFleetVehicles(vRes.data?.data || []);
       setAdminsList(oRes.data?.data?.admins || []);
@@ -3988,6 +3993,137 @@ export const MonitorConsolePage: React.FC = () => {
 
           {activeNav === 'scheduled' && (
             <div className="fp-admin-page" style={s.page}>
+              <div style={s.panelBox}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: 16 }}>
+                      Available Time Slots ({timeSlots.filter((sl) => sl.isActive !== false).length} active)
+                    </h3>
+                    <div style={{ fontSize: 12, color: 'var(--fp-muted, #64748b)', marginTop: 2 }}>
+                      Employees see these active slots when requesting a ride reschedule on Web &amp; Mobile.
+                    </div>
+                  </div>
+                </div>
+
+                {!isMaster && (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!slotForm.slotTime) return;
+                      setSlotBusy(true);
+                      try {
+                        await adminApi.post('/time-slots', {
+                          slotTime: slotForm.slotTime,
+                          label: slotForm.label.trim() || `${slotForm.slotType === 'PICKUP' ? 'Pickup' : slotForm.slotType === 'DROP' ? 'Drop' : 'Shift'} Slot (${slotForm.slotTime})`,
+                          slotType: slotForm.slotType,
+                        });
+                        setSlotForm({ slotTime: '09:00', label: '', slotType: slotForm.slotType });
+                        toast('Available slot added!');
+                        loadAll();
+                      } catch (err: any) {
+                        toast(err?.response?.data?.message || 'Unable to add slot', 'error');
+                      } finally {
+                        setSlotBusy(false);
+                      }
+                    }}
+                    style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10, alignItems: 'end', marginBottom: 14 }}
+                  >
+                    <div>
+                      <label style={s.lbl}>Slot Time *</label>
+                      <input type="time" style={s.inp} value={slotForm.slotTime} onChange={(e) => setSlotForm({ ...slotForm, slotTime: e.target.value })} required />
+                    </div>
+                    <div>
+                      <label style={s.lbl}>Shift / Slot Label</label>
+                      <input style={s.inp} placeholder="e.g. Morning Shift 1" value={slotForm.label} onChange={(e) => setSlotForm({ ...slotForm, label: e.target.value })} />
+                    </div>
+                    <div>
+                      <label style={s.lbl}>Type</label>
+                      <SearchableSelect
+                        value={slotForm.slotType}
+                        onChange={(v) => setSlotForm({ ...slotForm, slotType: v })}
+                        searchPlaceholder="Search slot type..."
+                        options={[
+                          { value: 'PICKUP', label: 'Pickup' },
+                          { value: 'DROP', label: 'Drop' },
+                          { value: 'BOTH', label: 'Both (Pickup & Drop)' },
+                        ]}
+                      />
+                    </div>
+                    <div>
+                      <button type="submit" disabled={slotBusy} style={{ ...s.btnDark, width: '100%' }}>
+                        {slotBusy ? 'Adding...' : '+ Add Slot'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {timeSlots.length === 0 ? (
+                  <div style={s.muted}>No time slots configured yet.</div>
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 10 }}>
+                    {timeSlots.map((sl) => {
+                      const active = sl.isActive !== false;
+                      const [hhStr, mmStr] = String(sl.slotTime || '09:00').split(':');
+                      const hh = Number(hhStr || 0);
+                      const dispTime = `${String(hh % 12 || 12).padStart(2, '0')}:${mmStr || '00'} ${hh >= 12 ? 'PM' : 'AM'}`;
+                      const typeColor = sl.slotType === 'PICKUP' ? '#059669' : sl.slotType === 'DROP' ? '#2563EB' : '#7C3AED';
+                      const typeBg = sl.slotType === 'PICKUP' ? 'rgba(16,185,129,0.12)' : sl.slotType === 'DROP' ? 'rgba(37,99,235,0.12)' : 'rgba(124,58,237,0.12)';
+                      return (
+                        <div
+                          key={sl.id}
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: 12,
+                            border: `1px solid ${active ? 'var(--fp-border, #e2e8f0)' : '#fecaca'}`,
+                            background: active ? 'var(--fp-surface-2, #f8fafc)' : 'rgba(239,68,68,0.05)',
+                            opacity: active ? 1 : 0.72,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 6,
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                            <strong style={{ fontSize: 15, color: 'var(--fp-text, #0f172a)' }}>{dispTime}</strong>
+                            <span style={{ fontSize: 10.5, fontWeight: 800, padding: '2px 8px', borderRadius: 999, background: typeBg, color: typeColor }}>
+                              {sl.slotType || 'BOTH'}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--fp-muted, #475569)' }}>{sl.label}</div>
+                          {!isMaster && (
+                            <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+                              <button
+                                type="button"
+                                style={{ ...s.btnLightSm, flex: 1, fontSize: 11 }}
+                                onClick={async () => {
+                                  await adminApi.patch(`/time-slots/${sl.id}`, { isActive: !active });
+                                  toast(active ? 'Slot paused' : 'Slot activated');
+                                  loadAll();
+                                }}
+                              >
+                                {active ? 'Pause' : 'Activate'}
+                              </button>
+                              <button
+                                type="button"
+                                style={{ ...s.btnLightSm, fontSize: 11, color: '#dc2626', borderColor: '#fecaca' }}
+                                onClick={() =>
+                                  askConfirm('Delete Time Slot', `Remove "${sl.label}" (${dispTime}) from available slots?`, async () => {
+                                    await adminApi.delete(`/time-slots/${sl.id}`);
+                                    toast('Slot removed');
+                                    loadAll();
+                                  }, 'danger', 'Delete')
+                                }
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               <form onSubmit={handleCreateSchedule} style={s.panelBox}>
                 <h3 style={{ margin: '0 0 12px', fontSize: 16 }}>Schedule a Ride for Driver</h3>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>

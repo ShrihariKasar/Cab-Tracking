@@ -81,6 +81,12 @@ export const UserPortalPage: React.FC = () => {
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [cancelModal, setCancelModal] = useState<{ id: string; mode: 'CANCEL' | 'NO_SHOW'; reason: string } | null>(null);
   const [cancelBusy, setCancelBusy] = useState(false);
+  const [availableSlots, setAvailableSlots] = useState<Array<{ id: string; label: string; slotTime: string; slotType: string }>>([]);
+  const formatSlotTime = (hhmm: string) => {
+    const [hStr, mStr] = String(hhmm || '09:00').split(':');
+    const h = Number(hStr || 0);
+    return `${String(h % 12 || 12).padStart(2, '0')}:${mStr || '00'} ${h >= 12 ? 'PM' : 'AM'}`;
+  };
   const CANCEL_REASON_PRESETS = [
     'Change of plans',
     'Work from home / Leave',
@@ -107,11 +113,13 @@ export const UserPortalPage: React.FC = () => {
     if (!tok) return;
     const headers = { Authorization: `Bearer ${tok}` };
     try {
-      const [rRes, pRes] = await Promise.all([
+      const [rRes, pRes, slotsRes] = await Promise.all([
         api.get('/dispatch/requests', { headers }),
         api.get('/customers/me', { headers }),
+        api.get('/time-slots', { headers }).catch(() => ({ data: { data: [] } })),
       ]);
       setRequests(rRes.data?.data || []);
+      setAvailableSlots(Array.isArray(slotsRes.data?.data) ? slotsRes.data.data : []);
       const p = pRes.data?.data;
       if (p) {
         setUser((prev: any) => ({ ...(prev || {}), ...p }));
@@ -656,6 +664,35 @@ export const UserPortalPage: React.FC = () => {
                               </div>
                               {reschedReqId === r.id && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: '1px dashed var(--fp-border, #cbd5e1)' }}>
+                                  {availableSlots.length > 0 && (
+                                    <div>
+                                      <div style={{ fontSize: 11.5, fontWeight: 700, color: '#92400E', marginBottom: 6 }}>Available Slots (tap to select):</div>
+                                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                                        {availableSlots.map((sl) => {
+                                          const sel = reschedTime === sl.slotTime;
+                                          return (
+                                            <button
+                                              key={sl.id}
+                                              type="button"
+                                              onClick={() => setReschedTime(sl.slotTime)}
+                                              style={{
+                                                padding: '5px 10px',
+                                                borderRadius: 999,
+                                                border: sel ? '1.5px solid #D97706' : '1px solid var(--fp-border, #cbd5e1)',
+                                                background: sel ? '#D97706' : 'var(--fp-surface, #fff)',
+                                                color: sel ? '#fff' : 'var(--fp-text, #0f172a)',
+                                                fontSize: 11.5,
+                                                fontWeight: 700,
+                                                cursor: 'pointer',
+                                              }}
+                                            >
+                                              {formatSlotTime(sl.slotTime)} · {sl.label}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  )}
                                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                                     <DateInputDMY value={reschedDate} onChange={setReschedDate} style={st.inp} />
                                     <input type="time" value={reschedTime} onChange={(e) => setReschedTime(e.target.value)} style={st.inp} />
@@ -1110,6 +1147,35 @@ export const UserPortalPage: React.FC = () => {
                         {reschedReqId === r.id && (
                           <div style={{ marginTop: 12, padding: 14, borderRadius: 14, background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)', display: 'flex', flexDirection: 'column', gap: 10 }}>
                             <div style={{ fontSize: 12.5, fontWeight: 700 }}>Reschedule Ride (frees current seat &amp; notifies Admin)</div>
+                            {availableSlots.length > 0 && (
+                              <div>
+                                <div style={{ fontSize: 11.5, fontWeight: 700, color: '#92400E', marginBottom: 6 }}>Available Slots (tap to select):</div>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                                  {availableSlots.map((sl) => {
+                                    const sel = reschedTime === sl.slotTime;
+                                    return (
+                                      <button
+                                        key={sl.id}
+                                        type="button"
+                                        onClick={() => setReschedTime(sl.slotTime)}
+                                        style={{
+                                          padding: '6px 11px',
+                                          borderRadius: 999,
+                                          border: sel ? '1.5px solid #D97706' : '1px solid rgba(217,119,6,0.35)',
+                                          background: sel ? '#D97706' : 'var(--fp-surface, #fff)',
+                                          color: sel ? '#fff' : 'var(--fp-text, #0f172a)',
+                                          fontSize: 12,
+                                          fontWeight: 700,
+                                          cursor: 'pointer',
+                                        }}
+                                      >
+                                        {formatSlotTime(sl.slotTime)} · {sl.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                               <div style={{ width: 150 }}><DateInputDMY style={st.inp} value={reschedDate} onChange={setReschedDate} /></div>
                               <input type="time" style={{ ...st.inp, width: 125 }} value={reschedTime} onChange={(e) => setReschedTime(e.target.value)} />
