@@ -531,12 +531,21 @@ def _ensure_fleet_vehicles_table():
             colour TEXT NOT NULL DEFAULT 'White',
             car_type TEXT NOT NULL DEFAULT 'Sedan',
             total_seats INTEGER NOT NULL DEFAULT 4,
+            fuel_type TEXT NOT NULL DEFAULT 'Petrol',
             occupied_seats TEXT NOT NULL DEFAULT '[]',
             assigned_driver_id TEXT,
             created_at TEXT NOT NULL
         )
         """
     )
+    for col_sql in (
+        "ALTER TABLE fleet_vehicles ADD COLUMN fuel_type TEXT DEFAULT 'Petrol'",
+        "ALTER TABLE vehicles ADD COLUMN fuel_type TEXT DEFAULT 'Petrol'",
+    ):
+        try:
+            execute(col_sql)
+        except Exception:
+            pass
     _FLEET_VEH_READY = True
 
 
@@ -550,6 +559,7 @@ def admin_assign_vehicle(request):
             SELECT v.id::text AS id, v.driver_id::text AS "driverId", d.full_name AS "driverName",
                    v.registration_number AS "registrationNumber", v.model, v.colour,
                    COALESCE(v.car_type, 'Sedan') AS "carType", COALESCE(v.total_seats, 4) AS "totalSeats",
+                   COALESCE(v.fuel_type, 'Petrol') AS "fuelType",
                    COALESCE(v.occupied_seats, '[]'::jsonb) AS "occupiedSeats"
             FROM vehicles v
             JOIN drivers d ON d.id = v.driver_id
@@ -561,6 +571,7 @@ def admin_assign_vehicle(request):
             SELECT id, NULL AS "driverId", NULL AS "driverName",
                    registration_number AS "registrationNumber", model, colour,
                    car_type AS "carType", total_seats AS "totalSeats",
+                   COALESCE(fuel_type, 'Petrol') AS "fuelType",
                    occupied_seats AS "occupiedSeats"
             FROM fleet_vehicles
             WHERE assigned_driver_id IS NULL
@@ -579,23 +590,33 @@ def admin_assign_vehicle(request):
         model = (body.get("model") or "").strip()
         colour = (body.get("colour") or "White").strip()
         car_type = (body.get("carType") or "Sedan").strip()
+        fuel_type = (body.get("fuelType") or "Petrol").strip()
         total_seats = int(body.get("totalSeats") or (20 if car_type == "Bus" else 6 if car_type in ("SUV", "7 Seater") else 4))
         if not reg_no or not model:
             return JsonResponse({"success": False, "message": "registrationNumber and model are required"}, status=400)
         if driver_id:
             execute(
                 """
-                INSERT INTO vehicles (driver_id, registration_number, model, colour, car_type, total_seats, occupied_seats)
-                VALUES (%s, %s, %s, %s, %s, %s, '[]'::jsonb)
+                INSERT INTO vehicles (driver_id, registration_number, model, colour, car_type, fuel_type, total_seats, occupied_seats)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, '[]'::jsonb)
                 ON CONFLICT (driver_id) DO UPDATE SET
                   registration_number = EXCLUDED.registration_number,
                   model = EXCLUDED.model,
                   colour = EXCLUDED.colour,
                   car_type = EXCLUDED.car_type,
+                  fuel_type = EXCLUDED.fuel_type,
                   total_seats = EXCLUDED.total_seats,
                   updated_at = NOW()
                 """,
-                [driver_id, reg_no, model, colour, car_type, total_seats],
+                [driver_id, reg_no, model, colour, car_type, fuel_type, total_seats],
+            )
+            from .views_notifications import create_notification
+            create_notification(
+                "DRIVER",
+                driver_id,
+                "Vehicle Assigned",
+                f"{model} ({reg_no} · {car_type}, {fuel_type}) has been assigned to you.",
+                "success",
             )
             return JsonResponse({"success": True}, status=201)
         import uuid
@@ -603,10 +624,10 @@ def admin_assign_vehicle(request):
         vid = str(uuid.uuid4())
         execute(
             """
-            INSERT INTO fleet_vehicles (id, registration_number, model, colour, car_type, total_seats, occupied_seats, created_at)
-            VALUES (%s, %s, %s, %s, %s, %s, '[]', %s)
+            INSERT INTO fleet_vehicles (id, registration_number, model, colour, car_type, fuel_type, total_seats, occupied_seats, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, '[]', %s)
             """,
-            [vid, reg_no, model, colour, car_type, total_seats, datetime.now(timezone.utc).isoformat()],
+            [vid, reg_no, model, colour, car_type, fuel_type, total_seats, datetime.now(timezone.utc).isoformat()],
         )
         return JsonResponse({"success": True, "data": {"id": vid}}, status=201)
 
@@ -627,20 +648,29 @@ def admin_reassign_vehicle(request, vehicle_id: str):
     if fv:
         execute(
             """
-            INSERT INTO vehicles (driver_id, registration_number, model, colour, car_type, total_seats, occupied_seats)
-            VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb)
+            INSERT INTO vehicles (driver_id, registration_number, model, colour, car_type, fuel_type, total_seats, occupied_seats)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb)
             ON CONFLICT (driver_id) DO UPDATE SET
               registration_number = EXCLUDED.registration_number,
               model = EXCLUDED.model,
               colour = EXCLUDED.colour,
               car_type = EXCLUDED.car_type,
+              fuel_type = EXCLUDED.fuel_type,
               total_seats = EXCLUDED.total_seats,
               occupied_seats = EXCLUDED.occupied_seats,
               updated_at = NOW()
             """,
-            [driver_id, fv["registration_number"], fv["model"], fv["colour"], fv["car_type"], fv["total_seats"], fv["occupied_seats"]],
+            [driver_id, fv["registration_number"], fv["model"], fv["colour"], fv["car_type"], fv.get("fuel_type") or "Petrol", fv["total_seats"], fv["occupied_seats"]],
         )
         execute("UPDATE fleet_vehicles SET assigned_driver_id = %s WHERE id = %s", [driver_id, vehicle_id])
+        from .views_notifications import create_notification
+        create_notification(
+            "DRIVER",
+            driver_id,
+            "Vehicle Assigned",
+            f"{fv['model']} ({fv['registration_number']} · {fv['car_type']}) has been assigned to you.",
+            "success",
+        )
         return JsonResponse({"success": True})
 
     v = fetch_one("SELECT * FROM vehicles WHERE id = %s", [vehicle_id])
@@ -649,18 +679,27 @@ def admin_reassign_vehicle(request, vehicle_id: str):
     execute("DELETE FROM vehicles WHERE id = %s", [vehicle_id])
     execute(
         """
-        INSERT INTO vehicles (driver_id, registration_number, model, colour, car_type, total_seats, occupied_seats)
-        VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb)
+        INSERT INTO vehicles (driver_id, registration_number, model, colour, car_type, fuel_type, total_seats, occupied_seats)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb)
         ON CONFLICT (driver_id) DO UPDATE SET
           registration_number = EXCLUDED.registration_number,
           model = EXCLUDED.model,
           colour = EXCLUDED.colour,
           car_type = EXCLUDED.car_type,
+          fuel_type = EXCLUDED.fuel_type,
           total_seats = EXCLUDED.total_seats,
           occupied_seats = EXCLUDED.occupied_seats,
           updated_at = NOW()
         """,
-        [driver_id, v["registration_number"], v["model"], v["colour"], v["car_type"], v["total_seats"], json.dumps(_parse_seats(v.get("occupied_seats")))],
+        [driver_id, v["registration_number"], v["model"], v["colour"], v["car_type"], v.get("fuel_type") or "Petrol", v["total_seats"], json.dumps(_parse_seats(v.get("occupied_seats")))],
+    )
+    from .views_notifications import create_notification
+    create_notification(
+        "DRIVER",
+        driver_id,
+        "Vehicle Assigned",
+        f"{v['model']} ({v['registration_number']} · {v['car_type']}) has been assigned to you.",
+        "success",
     )
     return JsonResponse({"success": True})
 
@@ -712,6 +751,17 @@ def admin_verify_driver_kyc(request, driver_id: str):
         "UPDATE drivers SET kyc_status = %s, kyc_notes = COALESCE(%s, kyc_notes), kyc_docs_json = %s, updated_at = NOW() WHERE id = %s",
         [kyc_status, kyc_notes, json.dumps(docs), driver_id],
     )
+    if kyc_status in ("VERIFIED", "REJECTED"):
+        from .views_notifications import create_notification
+        create_notification(
+            "DRIVER",
+            driver_id,
+            "KYC Verified" if kyc_status == "VERIFIED" else "KYC Rejected",
+            "Your KYC documents have been approved by Admin."
+            if kyc_status == "VERIFIED"
+            else f"Your KYC was rejected. {kyc_notes or 'Please re-upload valid documents.'}",
+            "success" if kyc_status == "VERIFIED" else "error",
+        )
     return JsonResponse({"success": True, "data": {"kycStatus": kyc_status, "kycDocs": docs}})
 
 

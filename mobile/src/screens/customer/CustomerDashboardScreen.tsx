@@ -1453,9 +1453,9 @@ export const CustomerDashboardScreen: React.FC = () => {
       )}
 
       {cancelPrompt && (
-        <View style={styles.sosBackdrop}>
-          <View style={styles.sosCard}>
-            <Text style={[styles.sectionTitle, { marginBottom: 4 }]}>
+        <View style={styles.overlayBackdrop}>
+          <View style={[styles.overlayCard, Theme.shadow.floating]}>
+            <Text style={[styles.cardTitle, { marginBottom: 4 }]}>
               {cancelPrompt.mode === 'CANCEL' ? 'Cancel Ride — Reason' : 'Mark No Show — Reason'}
             </Text>
             <Text style={styles.metaText}>

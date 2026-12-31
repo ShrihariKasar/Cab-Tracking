@@ -66,3 +66,89 @@ class DjangoCoreUnitTests(SimpleTestCase):
         self.assertNotIn("mobileNumber", data)
         self.assertIsInstance(data["iceServers"], list)
         self.assertTrue(any("stun.l.google.com" in str(s) for s in data["iceServers"]))
+
+    def test_ola_maps_polyline_route_and_autocomplete(self):
+        from unittest.mock import MagicMock, patch
+        from django.test import override_settings
+        from core.services.place_search import decode_polyline, _CACHE, _ROUTE_CACHE
+
+        _CACHE.clear()
+        _ROUTE_CACHE.clear()
+
+        # Standard Google/Ola precision-5 polyline for [(38.5, -120.2), (40.7, -120.95), (43.252, -126.453)]
+        pts = decode_polyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@")
+        self.assertEqual(len(pts), 3)
+        self.assertAlmostEqual(pts[0][0], 38.5, places=4)
+        self.assertAlmostEqual(pts[0][1], -120.2, places=4)
+
+        c = Client()
+        tok = sign_token({"sub": "a-1", "role": "ADMIN", "mobileNumber": "+15550000001", "fullName": "Admin"})
+
+        fake_route_resp = MagicMock(ok=True)
+        fake_route_resp.json.return_value = {
+            "routes": [
+                {
+                    "overview_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+                    "legs": [{"distance": 12400, "duration": 1500}],
+                }
+            ]
+        }
+        fake_auto_resp = MagicMock(ok=True)
+        fake_auto_resp.json.return_value = {
+            "predictions": [
+                {
+                    "place_id": "p-123",
+                    "description": "Hinjawadi Phase 1, Pune, Maharashtra",
+                    "geometry": {"location": {"lat": 18.5913, "lng": 73.7389}},
+                }
+            ]
+        }
+
+        with override_settings(OLA_MAPS_API_KEY="test-ola-key"):
+            with patch("core.services.place_search.requests.post", return_value=fake_route_resp) as mock_post:
+                resp = c.post(
+                    "/api/places/route",
+                    data=json.dumps({"points": [{"lat": 18.5204, "lng": 73.8567}, {"lat": 18.5913, "lng": 73.7389}]}),
+                    content_type="application/json",
+                    HTTP_AUTHORIZATION=f"Bearer {tok}",
+                )
+            self.assertEqual(resp.status_code, 200)
+            body = resp.json()["data"]
+            self.assertEqual(body["provider"], "ola")
+            self.assertEqual(len(body["coordinates"]), 3)
+            self.assertEqual(body["totalKm"], 12.4)
+            self.assertEqual(body["totalMin"], 25)
+            self.assertEqual(len(body["legs"]), 1)
+            self.assertTrue(mock_post.called)
+
+            with patch("core.services.place_search.requests.get", return_value=fake_auto_resp) as mock_get:
+                sresp = c.get(
+                    "/api/places/search?q=Hinjawadi",
+                    HTTP_AUTHORIZATION=f"Bearer {tok}",
+                )
+            self.assertEqual(sresp.status_code, 200)
+            items = sresp.json()["data"]
+            self.assertEqual(len(items), 1)
+            self.assertEqual(items[0]["placeId"], "ola-p-123")
+            self.assertIn("Hinjawadi", items[0]["displayName"])
+            self.assertTrue(mock_get.called)
+
+            # Test Ola Maps vector style & tile proxy
+            from core.views_places import _OLA_STYLE_CACHE
+            _OLA_STYLE_CACHE.clear()
+            fake_style = MagicMock(ok=True, status_code=200)
+            fake_style.content = json.dumps({
+                "version": 8,
+                "sources": {"planet": {"url": "https://api.olamaps.io/tiles/vector/v1/data/planet.json"}},
+                "layers": [{"id": "bg", "type": "background"}, {"id": "bldg3d", "type": "3d_model"}],
+            }).encode("utf-8")
+            with patch("core.views_places._OLA_SESSION.get", return_value=fake_style):
+                st_resp = c.get("/api/places/ola-style.json")
+            self.assertEqual(st_resp.status_code, 200)
+            st_json = json.loads(st_resp.content.decode("utf-8"))
+            self.assertIn("/api/places/ola-proxy/tiles/vector/v1/data/planet.json", st_json["sources"]["planet"]["url"])
+            self.assertEqual(len(st_json["layers"]), 1)
+
+            # Forbidden non-tile proxy path must be blocked
+            forb = c.get("/api/places/ola-proxy/routing/v1/directions")
+            self.assertEqual(forb.status_code, 403)

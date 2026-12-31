@@ -97,7 +97,7 @@ export const LoginScreen: React.FC = () => {
                   color={role === r ? '#FFFFFF' : Theme.colors.textSecondary}
                 />
                 <Text style={[styles.roleText, role === r && styles.roleTextActive]}>
-                  {r === 'DRIVER' ? 'Driver' : 'Customer'}
+                  {r === 'DRIVER' ? 'Driver' : 'Employee'}
                 </Text>
               </TouchableOpacity>
             ))}
@@ -156,7 +156,7 @@ export const LoginScreen: React.FC = () => {
             <Text style={styles.loginBtnText}>
               {busy
                 ? 'Signing in...'
-                : `Continue as ${role === 'DRIVER' ? 'Driver' : 'Customer'}`}
+                : `Continue as ${role === 'DRIVER' ? 'Driver' : 'Employee'}`}
             </Text>
             {!busy && <AppIcon name="chevron-right" size={18} color="#FFFFFF" />}
           </TouchableOpacity>

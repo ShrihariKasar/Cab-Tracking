@@ -2,8 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { adminApi } from '../services/api';
 import { calcRouteEst } from './MobilityUI';
 
-declare const L: any;
-
 export interface RouteMapStop {
   label: string;
   kind: 'ORIGIN' | 'STOP' | 'DEST' | 'PICKUP' | 'DROP' | 'DRIVER';
@@ -12,39 +10,86 @@ export interface RouteMapStop {
   sublabel?: string;
 }
 
+const ROUTE_SRC_ID = 'fp-stops-route';
+const ROUTE_LAYER_ID = 'fp-stops-route-line';
+
 export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | string }> = ({ stops, height = 520 }) => {
   const boxRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
-  const layerRef = useRef<any>(null);
+  const styleReadyRef = useRef(false);
+  const markersRef = useRef<any[]>([]);
+  const pendingLineRef = useRef<{ coords: [number, number][]; dashed: boolean }>({ coords: [], dashed: false });
   const [tripMetrics, setTripMetrics] = useState<{
     totalKm: number;
     totalMin: number;
     legs: Array<{ from: number; to: number; km: number; min: number }>;
   } | null>(null);
 
+  const syncRouteLine = (map: any, coords: [number, number][], dashed: boolean) => {
+    pendingLineRef.current = { coords, dashed };
+    if (!map || !styleReadyRef.current) return;
+    const geojson = {
+      type: 'Feature',
+      properties: {},
+      geometry: { type: 'LineString', coordinates: coords.length > 1 ? coords : [] },
+    };
+    const existing = map.getSource(ROUTE_SRC_ID);
+    if (existing) {
+      existing.setData(geojson);
+      map.setPaintProperty(ROUTE_LAYER_ID, 'line-color', dashed ? '#2563eb' : '#10b981');
+      map.setPaintProperty(ROUTE_LAYER_ID, 'line-width', dashed ? 4 : 5);
+    } else {
+      map.addSource(ROUTE_SRC_ID, { type: 'geojson', data: geojson });
+      map.addLayer({
+        id: ROUTE_LAYER_ID,
+        type: 'line',
+        source: ROUTE_SRC_ID,
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+          'line-color': dashed ? '#2563eb' : '#10b981',
+          'line-width': dashed ? 4 : 5,
+          'line-opacity': 0.88,
+        },
+      });
+    }
+  };
+
   useEffect(() => {
-    if (!boxRef.current || mapRef.current) return;
-    const m = L.map(boxRef.current, { center: [18.5204, 73.8567], zoom: 12 });
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-      attribution: 'Tiles © Esri',
-      maxZoom: 19,
-    }).addTo(m);
-    layerRef.current = L.layerGroup().addTo(m);
+    const maplibregl = (window as any).maplibregl;
+    if (!maplibregl || !boxRef.current || mapRef.current) return;
+    const m = new maplibregl.Map({
+      container: boxRef.current,
+      style: '/api/places/ola-style.json',
+      center: [73.8567, 18.5204],
+      zoom: 12,
+      attributionControl: true,
+    });
+    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
+    m.on('load', () => {
+      styleReadyRef.current = true;
+      syncRouteLine(m, pendingLineRef.current.coords, pendingLineRef.current.dashed);
+      m.resize();
+    });
     mapRef.current = m;
-    setTimeout(() => m.invalidateSize(), 150);
+    const t = setTimeout(() => m.resize(), 180);
     return () => {
+      clearTimeout(t);
+      styleReadyRef.current = false;
+      markersRef.current.forEach((mk) => mk?.remove?.());
+      markersRef.current = [];
       m.remove();
       mapRef.current = null;
-      layerRef.current = null;
     };
   }, []);
 
   useEffect(() => {
+    const maplibregl = (window as any).maplibregl;
     const m = mapRef.current;
-    const lg = layerRef.current;
-    if (!m || !lg) return;
+    if (!maplibregl || !m) return;
     let cancelled = false;
-    lg.clearLayers();
+    markersRef.current.forEach((mk) => mk?.remove?.());
+    markersRef.current = [];
+    syncRouteLine(m, [], false);
 
     const draw = async () => {
       const resolved: Array<RouteMapStop & { lat: number; lng: number }> = [];
@@ -58,8 +103,10 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
         try {
           const res = await adminApi.get('/places/search', { params: { q } });
           const first = (res.data?.data || [])[0];
-          if (first && first.lat != null && first.lng != null) {
-            resolved.push({ ...st, lat: Number(first.lat), lng: Number(first.lng) });
+          const fLat = first?.lat ?? first?.latitude;
+          const fLng = first?.lng ?? first?.longitude;
+          if (fLat != null && fLng != null) {
+            resolved.push({ ...st, lat: Number(fLat), lng: Number(fLng) });
           }
         } catch {
           // skip unresolvable stop
@@ -69,18 +116,20 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
 
       const routePts = resolved.filter((p) => p.kind !== 'DRIVER');
       let stopIdx = 0;
-      const bounds: Array<[number, number]> = [];
+      const bounds = new maplibregl.LngLatBounds();
+      let hasBounds = false;
 
       resolved.forEach((pt) => {
-        bounds.push([pt.lat, pt.lng]);
+        bounds.extend([pt.lng, pt.lat]);
+        hasBounds = true;
         if (pt.kind === 'DRIVER') {
-          const icon = L.divIcon({
-            className: '',
-            html: `<div style="width:28px;height:28px;border-radius:999px;background:#10b981;color:#fff;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.35);">🚕</div>`,
-            iconSize: [28, 28],
-            iconAnchor: [14, 14],
-          });
-          L.marker([pt.lat, pt.lng], { icon }).bindPopup(`<strong>Live Driver</strong><br/>${pt.label}`).addTo(lg);
+          const el = document.createElement('div');
+          el.innerHTML = `<div style="width:28px;height:28px;border-radius:999px;background:#10b981;color:#fff;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.35);cursor:pointer;">🚕</div>`;
+          const mk = new maplibregl.Marker({ element: el })
+            .setLngLat([pt.lng, pt.lat])
+            .setPopup(new maplibregl.Popup({ offset: 16 }).setHTML(`<strong>Live Driver</strong><br/>${pt.label}`))
+            .addTo(m);
+          markersRef.current.push(mk);
         } else {
           stopIdx += 1;
           const bg =
@@ -89,47 +138,61 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
               : pt.kind === 'DEST' || pt.kind === 'DROP'
               ? '#dc2626'
               : '#2563eb';
-          const icon = L.divIcon({
-            className: '',
-            html: `<div style="width:26px;height:26px;border-radius:999px;background:${bg};color:#fff;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.35);">${stopIdx}</div>`,
-            iconSize: [26, 26],
-            iconAnchor: [13, 13],
-          });
-          L.marker([pt.lat, pt.lng], { icon })
-            .bindPopup(`<strong>Stop ${stopIdx} (${pt.kind})</strong><br/>${pt.label}${pt.sublabel ? `<br/><small>${pt.sublabel}</small>` : ''}`)
-            .addTo(lg);
+          const el = document.createElement('div');
+          el.innerHTML = `<div style="width:26px;height:26px;border-radius:999px;background:${bg};color:#fff;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.35);cursor:pointer;">${stopIdx}</div>`;
+          const mk = new maplibregl.Marker({ element: el })
+            .setLngLat([pt.lng, pt.lat])
+            .setPopup(
+              new maplibregl.Popup({ offset: 16 }).setHTML(
+                `<strong>Stop ${stopIdx} (${pt.kind})</strong><br/>${pt.label}${pt.sublabel ? `<br/><small>${pt.sublabel}</small>` : ''}`
+              )
+            )
+            .addTo(m);
+          markersRef.current.push(mk);
         }
       });
 
       if (routePts.length >= 2) {
-        const coordsStr = routePts.map((p) => `${p.lng},${p.lat}`).join(';');
-        let drewOsrm = false;
-        try {
-          const resp = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordsStr}?overview=full&geometries=geojson`);
-          const data = await resp.json();
-          const routeObj = data?.routes?.[0];
-          const coords = routeObj?.geometry?.coordinates;
-          if (Array.isArray(coords) && coords.length > 1 && !cancelled) {
-            const latlngs = coords.map((c: number[]) => [c[1], c[0]] as [number, number]);
-            L.polyline(latlngs, { color: '#10b981', weight: 5, opacity: 0.85 }).addTo(lg);
-            const legsRaw: any[] = Array.isArray(routeObj?.legs) ? routeObj.legs : [];
-            setTripMetrics({
-              totalKm: Number(((routeObj.distance || 0) / 1000).toFixed(1)),
-              totalMin: Math.max(1, Math.round((routeObj.duration || 0) / 60)),
-              legs: legsRaw.map((lgItem, i) => ({
-                from: i + 1,
-                to: i + 2,
-                km: Number(((lgItem.distance || 0) / 1000).toFixed(1)),
-                min: Math.max(1, Math.round((lgItem.duration || 0) / 60)),
-              })),
+        let drewRoute = false;
+        const tok =
+          localStorage.getItem('fp_admin_token') ||
+          localStorage.getItem('fp_driver_token') ||
+          localStorage.getItem('fp_cust_token') ||
+          '';
+        if (tok) {
+          try {
+            const resp = await fetch('/api/places/route', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${tok}`,
+              },
+              body: JSON.stringify({ points: routePts.map((p) => ({ lat: p.lat, lng: p.lng })) }),
             });
-            drewOsrm = true;
+            if (resp.ok) {
+              const payload = await resp.json();
+              const d = payload?.data;
+              if (Array.isArray(d?.coordinates) && d.coordinates.length > 1 && !cancelled) {
+                const lngLats = d.coordinates.map((c: [number, number]) => [c[1], c[0]] as [number, number]);
+                syncRouteLine(m, lngLats, false);
+                setTripMetrics({
+                  totalKm: Number(d.totalKm || 0),
+                  totalMin: Math.max(1, Number(d.totalMin || 1)),
+                  legs: Array.isArray(d.legs) ? d.legs : [],
+                });
+                drewRoute = true;
+              }
+            }
+          } catch {
+            // fallback below
           }
-        } catch {
-          // fallback below
         }
-        if (!drewOsrm && !cancelled) {
-          L.polyline(routePts.map((p) => [p.lat, p.lng]), { color: '#2563eb', weight: 4, dashArray: '6 6' }).addTo(lg);
+        if (!drewRoute && !cancelled) {
+          syncRouteLine(
+            m,
+            routePts.map((p) => [p.lng, p.lat] as [number, number]),
+            true
+          );
           const fallbackLegs: Array<{ from: number; to: number; km: number; min: number }> = [];
           let sumKm = 0;
           let sumMin = 0;
@@ -147,10 +210,10 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
         setTripMetrics(null);
       }
 
-      if (bounds.length > 0 && !cancelled) {
-        m.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
+      if (hasBounds && !cancelled) {
+        m.fitBounds(bounds, { padding: 44, maxZoom: 15, duration: 500 });
       }
-      setTimeout(() => m.invalidateSize(), 120);
+      setTimeout(() => m.resize(), 120);
     };
 
     draw();
@@ -161,7 +224,26 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div ref={boxRef} style={{ width: '100%', height, borderRadius: 12, overflow: 'hidden', border: '1px solid #e5e7eb' }} />
+      <div style={{ position: 'relative', width: '100%', height, borderRadius: 12, overflow: 'hidden', border: '1px solid #e5e7eb' }}>
+        <div ref={boxRef} style={{ width: '100%', height: '100%' }} />
+        <div
+          style={{
+            position: 'absolute',
+            right: 10,
+            top: 10,
+            background: 'rgba(15,23,42,0.82)',
+            color: '#fff',
+            fontSize: 10.5,
+            fontWeight: 700,
+            padding: '3px 9px',
+            borderRadius: 999,
+            pointerEvents: 'none',
+            letterSpacing: 0.3,
+          }}
+        >
+          Ola Maps
+        </div>
+      </div>
       {tripMetrics && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', fontSize: 12, padding: '8px 10px', borderRadius: 10, background: 'var(--fp-surface-2, #f8fafc)', border: '1px solid var(--fp-border, #e2e8f0)' }}>
           <span style={{ fontWeight: 800, color: '#059669' }}>

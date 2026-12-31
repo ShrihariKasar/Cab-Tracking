@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-nati
 import { AppIcon } from './AppIcon';
 import { Theme } from '../config/theme';
 import { api } from '../services/api';
+import { socketManager } from '../services/socket';
 import {
   requestSystemNotificationPermission,
   showSystemNotification,
@@ -56,7 +57,20 @@ export function useNotifications(pollMs = 8000) {
     requestSystemNotificationPermission();
     load();
     const id = setInterval(load, pollMs);
-    return () => clearInterval(id);
+    let activeSock: any = null;
+    const onRealtimeNotif = () => {
+      load();
+    };
+    socketManager.connect().then((s) => {
+      if (s) {
+        activeSock = s;
+        s.on?.('notification:new', onRealtimeNotif);
+      }
+    }).catch(() => {});
+    return () => {
+      clearInterval(id);
+      activeSock?.off?.('notification:new', onRealtimeNotif);
+    };
   }, [load, pollMs]);
 
   const markAllRead = useCallback(async () => {

@@ -43,7 +43,7 @@ export const BookingsPage: React.FC = () => {
           <thead>
             <tr>
               <th>Code</th>
-              <th>Customer</th>
+              <th>Employee</th>
               <th>Pickup</th>
               <th>Destination</th>
               <th>Status</th>

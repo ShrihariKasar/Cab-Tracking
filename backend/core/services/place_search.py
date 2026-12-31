@@ -1,6 +1,7 @@
 import math
 import re
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import unquote
 import requests
@@ -8,7 +9,9 @@ from django.conf import settings
 
 PUNE_DEFAULT = {"latitude": 18.5204, "longitude": 73.8567}
 _CACHE: dict[str, tuple[float, list[dict]]] = {}
+_ROUTE_CACHE: dict[str, tuple[float, dict]] = {}
 _CACHE_TTL = 300.0
+_ROUTE_CACHE_TTL = 120.0
 
 
 def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -19,12 +22,182 @@ def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
-def _get_json(url: str, timeout: float = 3.5):
+def _get_json(url: str, timeout: float = 3.5, extra_headers: dict | None = None):
     try:
-        r = requests.get(url, headers={"User-Agent": "FleetPulseCabApp/1.0"}, timeout=timeout)
+        headers = {"User-Agent": "FleetPulseCabApp/1.0"}
+        if extra_headers:
+            headers.update(extra_headers)
+        r = requests.get(url, headers=headers, timeout=timeout)
         return r.json() if r.ok else None
     except Exception:
         return None
+
+
+def _ola_api_key() -> str:
+    return (getattr(settings, "OLA_MAPS_API_KEY", "") or "").strip()
+
+
+def ola_geocode(address: str) -> tuple[float | None, float | None]:
+    api_key = _ola_api_key()
+    q = (address or "").strip()
+    if not api_key or not q:
+        return None, None
+    try:
+        r = requests.get(
+            "https://api.olamaps.io/places/v1/geocode",
+            params={"address": q, "api_key": api_key},
+            headers={"X-Request-Id": str(uuid.uuid4()), "User-Agent": "FleetPulseCabApp/1.0"},
+            timeout=4.0,
+        )
+        if not r.ok:
+            return None, None
+        data = r.json() or {}
+        results = data.get("geocodingResults") or data.get("results") or []
+        if results:
+            loc = (results[0].get("geometry") or {}).get("location") or {}
+            if loc.get("lat") is not None and loc.get("lng") is not None:
+                return float(loc["lat"]), float(loc["lng"])
+    except Exception:
+        pass
+    return None, None
+
+
+def decode_polyline(encoded: str) -> list[list[float]]:
+    if not encoded:
+        return []
+    coords: list[list[float]] = []
+    idx = 0
+    lat = 0
+    lng = 0
+    n = len(encoded)
+    while idx < n:
+        shift = 0
+        result = 0
+        while idx < n:
+            b = ord(encoded[idx]) - 63
+            idx += 1
+            result |= (b & 0x1F) << shift
+            shift += 5
+            if b < 0x20:
+                break
+        dlat = ~(result >> 1) if (result & 1) else (result >> 1)
+        lat += dlat
+
+        shift = 0
+        result = 0
+        while idx < n:
+            b = ord(encoded[idx]) - 63
+            idx += 1
+            result |= (b & 0x1F) << shift
+            shift += 5
+            if b < 0x20:
+                break
+        dlng = ~(result >> 1) if (result & 1) else (result >> 1)
+        lng += dlng
+        coords.append([lat / 1e5, lng / 1e5])
+    return coords
+
+
+def compute_route(points: list[tuple[float, float]]) -> dict | None:
+    if len(points) < 2:
+        return None
+    key = "|".join(f"{lat:.4f},{lng:.4f}" for lat, lng in points)
+    cached = _ROUTE_CACHE.get(key)
+    if cached and (time.time() - cached[0]) < _ROUTE_CACHE_TTL:
+        return cached[1]
+
+    api_key = _ola_api_key()
+    if api_key:
+        try:
+            origin = f"{points[0][0]},{points[0][1]}"
+            destination = f"{points[-1][0]},{points[-1][1]}"
+            params: dict[str, str] = {
+                "origin": origin,
+                "destination": destination,
+                "api_key": api_key,
+            }
+            if len(points) > 2:
+                params["waypoints"] = "|".join(f"{lat},{lng}" for lat, lng in points[1:-1])
+            resp = requests.post(
+                "https://api.olamaps.io/routing/v1/directions",
+                params=params,
+                headers={"X-Request-Id": str(uuid.uuid4()), "User-Agent": "FleetPulseCabApp/1.0"},
+                timeout=5.0,
+            )
+            if resp.ok:
+                data = resp.json() or {}
+                routes = data.get("routes") or []
+                if routes:
+                    r0 = routes[0]
+                    poly = r0.get("overview_polyline") or ""
+                    if isinstance(poly, dict):
+                        poly = poly.get("points") or ""
+                    coords = decode_polyline(poly) if isinstance(poly, str) else []
+                    legs_raw = r0.get("legs") or []
+                    legs = []
+                    total_m = 0.0
+                    total_s = 0.0
+                    for i, lg in enumerate(legs_raw):
+                        dm = float(lg.get("distance") or 0)
+                        ds = float(lg.get("duration") or 0)
+                        total_m += dm
+                        total_s += ds
+                        legs.append({
+                            "from": i + 1,
+                            "to": i + 2,
+                            "km": round(dm / 1000.0, 1),
+                            "min": max(1, round(ds / 60.0)),
+                        })
+                    if len(coords) > 1:
+                        out = {
+                            "provider": "ola",
+                            "coordinates": coords,
+                            "totalKm": round(total_m / 1000.0, 1),
+                            "totalMin": max(1, round(total_s / 60.0)),
+                            "legs": legs,
+                        }
+                        _ROUTE_CACHE[key] = (time.time(), out)
+                        return out
+        except Exception:
+            pass
+
+    # Automatic free fallback: OSRM
+    try:
+        coords_str = ";".join(f"{lng},{lat}" for lat, lng in points)
+        resp = requests.get(
+            f"https://router.project-osrm.org/route/v1/driving/{coords_str}?overview=full&geometries=geojson",
+            headers={"User-Agent": "FleetPulseCabApp/1.0"},
+            timeout=5.0,
+        )
+        if resp.ok:
+            data = resp.json() or {}
+            routes = data.get("routes") or []
+            if routes:
+                r0 = routes[0]
+                raw_coords = (r0.get("geometry") or {}).get("coordinates") or []
+                if len(raw_coords) > 1:
+                    coords = [[float(c[1]), float(c[0])] for c in raw_coords]
+                    legs_raw = r0.get("legs") or []
+                    out = {
+                        "provider": "osrm",
+                        "coordinates": coords,
+                        "totalKm": round(float(r0.get("distance") or 0) / 1000.0, 1),
+                        "totalMin": max(1, round(float(r0.get("duration") or 0) / 60.0)),
+                        "legs": [
+                            {
+                                "from": i + 1,
+                                "to": i + 2,
+                                "km": round(float(lg.get("distance") or 0) / 1000.0, 1),
+                                "min": max(1, round(float(lg.get("duration") or 0) / 60.0)),
+                            }
+                            for i, lg in enumerate(legs_raw)
+                        ],
+                    }
+                    _ROUTE_CACHE[key] = (time.time(), out)
+                    return out
+    except Exception:
+        pass
+    return None
 
 
 def search_maharashtra_places(query: str, near: dict | None = None) -> list[dict]:
@@ -47,6 +220,44 @@ def search_maharashtra_places(query: str, near: dict | None = None) -> list[dict
         return cached[1]
 
     lat0, lon0 = origin["latitude"], origin["longitude"]
+    ola_key = _ola_api_key()
+    ola_res = None
+    if ola_key:
+        ola_url = (
+            f"https://api.olamaps.io/places/v1/autocomplete"
+            f"?input={requests.utils.quote(trimmed)}&location={lat0},{lon0}&api_key={requests.utils.quote(ola_key)}"
+        )
+        ola_res = _get_json(ola_url, timeout=3.5, extra_headers={"X-Request-Id": str(uuid.uuid4())})
+
+    # If Ola Maps returned rich results, use them directly (saving fallback calls); otherwise fallback to free stack
+    ola_preds = (ola_res.get("predictions") or []) if isinstance(ola_res, dict) else []
+    if ola_preds:
+        candidates = []
+        seen = set()
+        for idx, pr in enumerate(ola_preds[:12]):
+            loc = (pr.get("geometry") or {}).get("location") or {}
+            lat = loc.get("lat")
+            lng = loc.get("lng")
+            lbl = (pr.get("description") or (pr.get("structured_formatting") or {}).get("main_text") or "").strip()
+            if not lbl or lat is None or lng is None:
+                continue
+            k = f"{float(lat):.4f},{float(lng):.4f}"
+            if k in seen:
+                continue
+            seen.add(k)
+            dist = _haversine_km(lat0, lon0, float(lat), float(lng))
+            candidates.append({
+                "placeId": f"ola-{pr.get('place_id') or idx}",
+                "displayName": lbl,
+                "category": (pr.get("types") or [None])[0],
+                "latitude": float(lat),
+                "longitude": float(lng),
+                "distanceKm": round(dist, 1),
+            })
+        if candidates:
+            _CACHE[key] = (time.time(), candidates)
+            return candidates
+
     photon_url = f"https://photon.komoot.io/api/?q={requests.utils.quote(trimmed)}&limit=12&lat={lat0}&lon={lon0}&location_bias_scale=0.6"
     nom_url = f"https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&addressdetails=1&limit=12&q={requests.utils.quote(trimmed)}"
     arc_q = trimmed if "maharashtra" in trimmed.lower() else f"{trimmed}, Maharashtra"

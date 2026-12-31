@@ -82,6 +82,7 @@ X_FRAME_OPTIONS = "DENY"
 MARKETING_FROM_EMAIL = os.getenv("MARKETING_FROM_EMAIL", "updates@fleetpulse.example.com")
 UNSUBSCRIBE_SECRET = os.getenv("UNSUBSCRIBE_SECRET", JWT_SECRET)
 GOOGLE_MAPS_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", "")
+OLA_MAPS_API_KEY = os.getenv("OLA_MAPS_API_KEY", "").strip()
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 STATIC_URL = "/static/"

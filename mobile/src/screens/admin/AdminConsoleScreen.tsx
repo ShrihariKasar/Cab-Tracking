@@ -45,7 +45,7 @@ export const AdminConsoleScreen: React.FC = () => {
       {section === 'OVERVIEW' && (
         <View style={styles.grid}>
           <View style={styles.kpi}><Text style={styles.lbl}>Drivers</Text><Text style={styles.val}>{drivers.length}</Text></View>
-          <View style={styles.kpi}><Text style={styles.lbl}>Customers</Text><Text style={styles.val}>{customers.length}</Text></View>
+          <View style={styles.kpi}><Text style={styles.lbl}>Employees</Text><Text style={styles.val}>{customers.length}</Text></View>
           <View style={styles.kpi}><Text style={styles.lbl}>Bookings</Text><Text style={styles.val}>{bookings.length}</Text></View>
           <View style={styles.kpi}><Text style={styles.lbl}>Seat Switches</Text><Text style={styles.val}>{switches.length}</Text></View>
         </View>

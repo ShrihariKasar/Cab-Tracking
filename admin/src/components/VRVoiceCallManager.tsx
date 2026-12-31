@@ -576,7 +576,7 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
         <div style={{ fontSize: 18, fontWeight: 800, color: '#fff', lineHeight: 1.2 }}>{call.peerName}</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: '#94a3b8' }}>
           <span style={{ padding: '2px 8px', borderRadius: 999, background: 'rgba(255,255,255,0.08)', color: '#cbd5e1', fontWeight: 700 }}>
-            {call.peerRole}
+            {call.peerRole === 'CUSTOMER' ? 'EMPLOYEE' : call.peerRole}
           </span>
           {call.callId !== 'PENDING' && <span style={{ fontFamily: 'monospace' }}>{call.callId}</span>}
         </div>

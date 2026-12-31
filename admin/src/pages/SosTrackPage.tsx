@@ -3,7 +3,7 @@ import axios from 'axios';
 
 declare global {
   interface Window {
-    L?: any;
+    maplibregl?: any;
   }
 }
 
@@ -69,34 +69,36 @@ export const SosTrackPage: React.FC = () => {
   }, [viewToken, token]);
 
   useEffect(() => {
-    if (!data || !mapBoxRef.current || !window.L) return;
-    const L = window.L;
-    const lat = data.ride?.latitude ?? data.alert?.customerLat ?? data.ride?.startLatitude ?? 18.5204;
-    const lng = data.ride?.longitude ?? data.alert?.customerLng ?? data.ride?.startLongitude ?? 73.8567;
+    if (!data || !mapBoxRef.current || !window.maplibregl) return;
+    const maplibregl = window.maplibregl;
+    const lat = Number(data.ride?.latitude ?? data.alert?.customerLat ?? data.ride?.startLatitude ?? 18.5204);
+    const lng = Number(data.ride?.longitude ?? data.alert?.customerLng ?? data.ride?.startLongitude ?? 73.8567);
 
     if (!mapRef.current) {
-      const m = L.map(mapBoxRef.current).setView([lat, lng], 14);
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-        maxZoom: 19,
-      }).addTo(m);
+      const m = new maplibregl.Map({
+        container: mapBoxRef.current,
+        style: '/api/places/ola-style.json',
+        center: [lng, lat],
+        zoom: 14,
+      });
+      m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
       mapRef.current = m;
     }
 
+    const popupHtml = `<strong>${data.ride?.driverName || data.alert?.customerName || 'SOS Location'}</strong><br/>${
+      data.ride?.vehicleRegistration || ''
+    }`;
     if (markerRef.current) {
-      markerRef.current.setLatLng([lat, lng]);
+      markerRef.current.setLngLat([lng, lat]);
+      markerRef.current.getPopup()?.setHTML(popupHtml);
     } else {
-      const icon = L.divIcon({
-        className: '',
-        html: `<div style="width:32px;height:32px;border-radius:16px;background:#dc2626;color:#fff;font-weight:900;font-size:11px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.4);">SOS</div>`,
-        iconSize: [32, 32],
-        iconAnchor: [16, 16],
-      });
-      markerRef.current = L.marker([lat, lng], { icon }).addTo(mapRef.current);
+      const el = document.createElement('div');
+      el.innerHTML = `<div style="width:32px;height:32px;border-radius:16px;background:#dc2626;color:#fff;font-weight:900;font-size:11px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.4);">SOS</div>`;
+      const popup = new maplibregl.Popup({ offset: 18 }).setHTML(popupHtml);
+      markerRef.current = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).setPopup(popup).addTo(mapRef.current);
+      markerRef.current.togglePopup();
     }
-    markerRef.current.bindPopup(
-      `<strong>${data.ride?.driverName || data.alert?.customerName || 'SOS Location'}</strong><br/>${data.ride?.vehicleRegistration || ''}`
-    ).openPopup();
-    mapRef.current.setView([lat, lng], mapRef.current.getZoom());
+    mapRef.current.easeTo({ center: [lng, lat], duration: 400 });
   }, [data]);
 
   if (!viewToken) {

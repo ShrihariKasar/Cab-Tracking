@@ -146,6 +146,9 @@ export const UserPortalPage: React.FC = () => {
       loadData(token);
       window.dispatchEvent(new Event('fp:dispatch-updated'));
     });
+    s.on('notification:new', () => {
+      window.dispatchEvent(new Event('fp:dispatch-updated'));
+    });
     const id = setInterval(() => loadData(token), 6000);
     return () => {
       clearInterval(id);

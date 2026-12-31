@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
+import { ENV } from '../config/env';
 import type { LatLngPoint } from '../utils/routing';
 
 export interface LeafletMapProps {
@@ -23,13 +24,14 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
   recenterSignal = 0,
 }) => {
   const webRef = useRef<WebView | null>(null);
+  const olaStyleUrl = `${ENV.SOCKET_URL.replace(/\/$/, '')}/api/places/ola-style.json`;
 
   const initialHtml = useMemo(
     () => `<!doctype html>
 <html>
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
   <style>
     html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #f1f5f9; }
     .cab-dot {
@@ -49,73 +51,113 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
 </head>
 <body>
   <div id="map"></div>
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script>
-    const map = L.map('map', { zoomControl: false }).setView([${vehicleCoord.latitude}, ${vehicleCoord.longitude}], 15);
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-      attribution: 'Tiles © Esri', maxZoom: 19
-    }).addTo(map);
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: ${JSON.stringify(olaStyleUrl)},
+      center: [${vehicleCoord.longitude}, ${vehicleCoord.latitude}],
+      zoom: 15,
+      attributionControl: true
+    });
 
+    let styleReady = false;
+    let pendingRoute = [];
     let cabMarker = null;
+    let cabEl = null;
     let startMarker = null;
     let destMarker = null;
-    let routeLine = null;
     let lastBoundsKey = '';
 
-    function makeCabIcon(isActive, isOffline) {
-      const cls = isOffline ? 'cab-dot offline' : (isActive ? 'cab-dot active' : 'cab-dot');
-      return L.divIcon({ className: '', html: '<div class="' + cls + '">🚕</div>', iconSize: [34, 34], iconAnchor: [17, 17] });
+    function syncRoute(pts) {
+      pendingRoute = pts;
+      if (!styleReady) return;
+      const geojson = {
+        type: 'Feature',
+        properties: {},
+        geometry: { type: 'LineString', coordinates: pts.length > 1 ? pts : [] }
+      };
+      const src = map.getSource('fp-route');
+      if (src) {
+        src.setData(geojson);
+      } else {
+        map.addSource('fp-route', { type: 'geojson', data: geojson });
+        map.addLayer({
+          id: 'fp-route-line',
+          type: 'line',
+          source: 'fp-route',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#10B981', 'line-width': 5, 'line-opacity': 0.95 }
+        });
+      }
     }
-    const startIcon = L.divIcon({ className: '', html: '<div class="pin start">START</div>', iconSize: [54, 24], iconAnchor: [27, 12] });
-    const endIcon = L.divIcon({ className: '', html: '<div class="pin end">END</div>', iconSize: [44, 24], iconAnchor: [22, 12] });
+
+    map.on('load', function() {
+      styleReady = true;
+      syncRoute(pendingRoute);
+    });
+
+    function setCabClass(el, isActive, isOffline) {
+      const cls = isOffline ? 'cab-dot offline' : (isActive ? 'cab-dot active' : 'cab-dot');
+      el.innerHTML = '<div class="' + cls + '">🚕</div>';
+    }
 
     window.updateMapState = function(payload) {
       if (!payload || !payload.vehicle) return;
       const v = payload.vehicle;
-      const icon = makeCabIcon(payload.active, payload.offline);
-      if (cabMarker) {
-        cabMarker.setLatLng([v.latitude, v.longitude]).setIcon(icon);
+      if (cabMarker && cabEl) {
+        setCabClass(cabEl, payload.active, payload.offline);
+        cabMarker.setLngLat([v.longitude, v.latitude]);
       } else {
-        cabMarker = L.marker([v.latitude, v.longitude], { icon: icon, zIndexOffset: 500 }).addTo(map);
+        cabEl = document.createElement('div');
+        setCabClass(cabEl, payload.active, payload.offline);
+        cabMarker = new maplibregl.Marker({ element: cabEl }).setLngLat([v.longitude, v.latitude]).addTo(map);
       }
 
       if (payload.start) {
-        if (startMarker) startMarker.setLatLng([payload.start.latitude, payload.start.longitude]);
-        else startMarker = L.marker([payload.start.latitude, payload.start.longitude], { icon: startIcon }).addTo(map);
+        if (startMarker) startMarker.setLngLat([payload.start.longitude, payload.start.latitude]);
+        else {
+          const el = document.createElement('div');
+          el.innerHTML = '<div class="pin start">START</div>';
+          startMarker = new maplibregl.Marker({ element: el }).setLngLat([payload.start.longitude, payload.start.latitude]).addTo(map);
+        }
       } else if (startMarker) {
-        map.removeLayer(startMarker); startMarker = null;
+        startMarker.remove(); startMarker = null;
       }
 
       if (payload.dest) {
-        if (destMarker) destMarker.setLatLng([payload.dest.latitude, payload.dest.longitude]);
-        else destMarker = L.marker([payload.dest.latitude, payload.dest.longitude], { icon: endIcon }).addTo(map);
+        if (destMarker) destMarker.setLngLat([payload.dest.longitude, payload.dest.latitude]);
+        else {
+          const el = document.createElement('div');
+          el.innerHTML = '<div class="pin end">END</div>';
+          destMarker = new maplibregl.Marker({ element: el }).setLngLat([payload.dest.longitude, payload.dest.latitude]).addTo(map);
+        }
       } else if (destMarker) {
-        map.removeLayer(destMarker); destMarker = null;
+        destMarker.remove(); destMarker = null;
       }
 
-      const pts = (payload.route || []).map(function(p) { return [p.latitude, p.longitude]; });
-      if (pts.length > 1) {
-        if (routeLine) routeLine.setLatLngs(pts);
-        else routeLine = L.polyline(pts, { color: '#10B981', weight: 5, opacity: 0.95 }).addTo(map);
+      const pts = (payload.route || []).map(function(p) { return [p.longitude, p.latitude]; });
+      syncRoute(pts);
 
-        const boundsPts = pts.slice();
-        boundsPts.push([v.latitude, v.longitude]);
-        if (payload.start) boundsPts.push([payload.start.latitude, payload.start.longitude]);
-        if (payload.dest) boundsPts.push([payload.dest.latitude, payload.dest.longitude]);
-        const bKey = pts.length + ':' + pts[0][0].toFixed(3) + ',' + pts[pts.length - 1][0].toFixed(3);
+      if (pts.length > 1) {
+        const bKey = pts.length + ':' + pts[0][1].toFixed(3) + ',' + pts[pts.length - 1][1].toFixed(3);
         if (bKey !== lastBoundsKey) {
           lastBoundsKey = bKey;
-          map.fitBounds(L.latLngBounds(boundsPts), { padding: [45, 45] });
+          const bounds = new maplibregl.LngLatBounds();
+          pts.forEach(function(pt) { bounds.extend(pt); });
+          bounds.extend([v.longitude, v.latitude]);
+          if (payload.start) bounds.extend([payload.start.longitude, payload.start.latitude]);
+          if (payload.dest) bounds.extend([payload.dest.longitude, payload.dest.latitude]);
+          map.fitBounds(bounds, { padding: 45, maxZoom: 16, duration: 500 });
         }
       } else {
-        if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
         lastBoundsKey = '';
-        map.panTo([v.latitude, v.longitude]);
+        map.easeTo({ center: [v.longitude, v.latitude], duration: 350 });
       }
     };
 
     window.recenterCab = function(lat, lng) {
-      map.setView([lat, lng], 15, { animate: true });
+      map.flyTo({ center: [lng, lat], zoom: 15, duration: 500 });
     };
   </script>
 </body>

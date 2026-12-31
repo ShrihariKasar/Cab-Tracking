@@ -62,7 +62,7 @@ def register(request):
             return JsonResponse({"success": False, "message": "Mobile number is already registered"}, status=409)
         if is_minor:
             return JsonResponse(
-                {"success": False, "message": "Customer accounts require age 18+ or guardian-managed booking."},
+                {"success": False, "message": "Employee accounts require age 18+ or guardian-managed booking."},
                 status=400,
             )
         try:

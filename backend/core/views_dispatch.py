@@ -156,6 +156,7 @@ def ensure_dispatch_table():
         "ALTER TABLE ride_requests ADD COLUMN cancelled_at TEXT",
         "ALTER TABLE ride_requests ADD COLUMN boarding_otp TEXT",
         "ALTER TABLE ride_requests ADD COLUMN otp_verified INTEGER DEFAULT 0",
+        "ALTER TABLE ride_requests ADD COLUMN driver_accepted INTEGER DEFAULT 0",
     ):
         try:
             execute(col_def)
@@ -186,6 +187,15 @@ def _geocode_place(query: str):
         return cached[0], cached[1]
     if not GEOCODE_CB.allow():
         return None, None
+    try:
+        from .services.place_search import ola_geocode
+        ola_lat, ola_lng = ola_geocode(q)
+        if ola_lat is not None and ola_lng is not None:
+            GEOCODE_CB.record_success()
+            cache_set(cache_key, [ola_lat, ola_lng], ttl_seconds=86400)
+            return ola_lat, ola_lng
+    except Exception:
+        pass
     try:
         r = http_requests.get(
             "https://photon.komoot.io/api/",
@@ -231,6 +241,7 @@ def _car_stops_for_driver(driver_id: str):
                rr.assigned_seats AS "assignedSeats", rr.status, rr.notes,
                CASE WHEN rr.boarding_otp IS NOT NULL AND rr.boarding_otp != '' THEN 1 ELSE 0 END AS "otpRequired",
                COALESCE(rr.otp_verified, 0) AS "otpVerified",
+               COALESCE(rr.driver_accepted, 0) AS "driverAccepted",
                c.full_name AS "customerName", c.gender AS "customerGender"
         FROM ride_requests rr
         JOIN customers c ON c.id::text = rr.customer_id
@@ -288,6 +299,7 @@ def dispatch_requests(request):
                        COALESCE(rr.attendance_status, 'COMING') AS "attendanceStatus",
                        rr.driver_id AS "driverId", rr.assigned_seats AS "assignedSeats",
                        rr.boarding_otp AS "boardingOtp", COALESCE(rr.otp_verified, 0) AS "otpVerified",
+                       COALESCE(rr.driver_accepted, 0) AS "driverAccepted",
                        rr.created_at AS "createdAt",
                        c.gender AS "customerGender",
                        d.full_name AS "driverName",
@@ -442,9 +454,13 @@ def dispatch_requests(request):
         return JsonResponse({"success": False, "message": "Access denied"}, status=403)
 
     if request.method == "POST":
-        if role != "CUSTOMER":
-            return JsonResponse({"success": False, "message": "Customer access required"}, status=403)
+        if role not in ("CUSTOMER", "ADMIN"):
+            return JsonResponse({"success": False, "message": "Employee or Admin access required"}, status=403)
         body = json_body(request)
+        is_admin_booking = role == "ADMIN"
+        target_customer_id = (body.get("customerId") or "").strip() if is_admin_booking else sub
+        if not target_customer_id:
+            return JsonResponse({"success": False, "message": "Please select an employee"}, status=400)
         pickup = (body.get("pickupAddress") or "").strip()
         drop = (body.get("dropAddress") or "").strip()
         req_type = (body.get("requestType") or "NOW").strip().upper()
@@ -454,25 +470,31 @@ def dispatch_requests(request):
         seats_req = max(1, min(6, int(body.get("seatsRequested") or 1)))
         notes = (body.get("notes") or "").strip() or None
         cust_row = fetch_one(
-            "SELECT preferred_pickup, preferred_drop, home_address, office_address, preferred_time, preferred_drop_time FROM customers WHERE id = %s",
-            [sub],
+            "SELECT full_name, preferred_pickup, preferred_drop, home_address, office_address, preferred_time, preferred_drop_time FROM customers WHERE id = %s",
+            [target_customer_id],
         )
+        if not cust_row:
+            return JsonResponse({"success": False, "message": "Employee not found"}, status=404)
         assigned_pickup = ((cust_row or {}).get("preferred_pickup") or (cust_row or {}).get("home_address") or "").strip()
         assigned_drop = ((cust_row or {}).get("preferred_drop") or (cust_row or {}).get("office_address") or "").strip()
         assigned_time = ((cust_row or {}).get("preferred_time") or "").strip()
-        if assigned_pickup and assigned_drop:
-            pickup = assigned_pickup
-            drop = assigned_drop
+        if is_admin_booking:
+            pickup = pickup or assigned_pickup
+            drop = drop or assigned_drop
+        else:
+            if assigned_pickup and assigned_drop:
+                pickup = assigned_pickup
+                drop = assigned_drop
         if not pickup or not drop:
-            return JsonResponse({"success": False, "message": "Pickup and Drop locations must be assigned by Admin"}, status=400)
+            return JsonResponse({"success": False, "message": "Pickup and Drop locations are required"}, status=400)
         if req_type == "SCHEDULED" and not scheduled_at:
             return JsonResponse({"success": False, "message": "Schedule date & time is required"}, status=400)
-        if req_type == "SCHEDULED" and scheduled_at and assigned_time:
+        if not is_admin_booking and req_type == "SCHEDULED" and scheduled_at and assigned_time:
             scheduled_at = f"{scheduled_at[:10]}T{assigned_time[:5]}"
 
         now_local = _now_app_tz()
         today_local_str = now_local.strftime("%Y-%m-%d")
-        if now_local.hour >= 18:
+        if not is_admin_booking and now_local.hour >= 18:
             if req_type == "NOW":
                 return JsonResponse(
                     {"success": False, "message": "Same-day ride booking is closed after 6:00 PM IST. Please schedule for a future date."},
@@ -485,39 +507,40 @@ def dispatch_requests(request):
                 )
 
         target_date = scheduled_at[:10] if (req_type == "SCHEDULED" and scheduled_at) else today_local_str
-        existing = fetch_one(
-            """
-            SELECT id, request_type AS "requestType", scheduled_at AS "scheduledAt", status, notes
-            FROM ride_requests
-            WHERE customer_id = %s
-              AND status IN ('PENDING', 'ASSIGNED', 'IN_PROGRESS')
-              AND LOWER(TRIM(pickup_address)) = LOWER(TRIM(%s))
-              AND LOWER(TRIM(drop_address)) = LOWER(TRIM(%s))
-              AND (
-                (request_type = 'NOW' AND %s = 'NOW')
-                OR SUBSTR(COALESCE(scheduled_at, created_at), 1, 10) = %s
-              )
-            ORDER BY created_at DESC
-            LIMIT 1
-            """,
-            [sub, pickup, drop, req_type, target_date],
-        )
-        if existing:
-            return JsonResponse(
-                {
-                    "success": False,
-                    "code": "DUPLICATE_ROUTE_RIDE",
-                    "message": "You already have an active ride for this route on this date. Please reschedule your existing ride instead.",
-                    "data": {
-                        "existingRequestId": existing["id"],
-                        "requestType": existing.get("requestType"),
-                        "scheduledAt": existing.get("scheduledAt"),
-                        "status": existing.get("status"),
-                        "notes": existing.get("notes"),
-                    },
-                },
-                status=409,
+        if not is_admin_booking:
+            existing = fetch_one(
+                """
+                SELECT id, request_type AS "requestType", scheduled_at AS "scheduledAt", status, notes
+                FROM ride_requests
+                WHERE customer_id = %s
+                  AND status IN ('PENDING', 'ASSIGNED', 'IN_PROGRESS')
+                  AND LOWER(TRIM(pickup_address)) = LOWER(TRIM(%s))
+                  AND LOWER(TRIM(drop_address)) = LOWER(TRIM(%s))
+                  AND (
+                    (request_type = 'NOW' AND %s = 'NOW')
+                    OR SUBSTR(COALESCE(scheduled_at, created_at), 1, 10) = %s
+                  )
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                [target_customer_id, pickup, drop, req_type, target_date],
             )
+            if existing:
+                return JsonResponse(
+                    {
+                        "success": False,
+                        "code": "DUPLICATE_ROUTE_RIDE",
+                        "message": "You already have an active ride for this route on this date. Please reschedule your existing ride instead.",
+                        "data": {
+                            "existingRequestId": existing["id"],
+                            "requestType": existing.get("requestType"),
+                            "scheduledAt": existing.get("scheduledAt"),
+                            "status": existing.get("status"),
+                            "notes": existing.get("notes"),
+                        },
+                    },
+                    status=409,
+                )
 
         p_lat = body.get("pickupLat")
         p_lng = body.get("pickupLng")
@@ -531,20 +554,119 @@ def dispatch_requests(request):
 
         rid = f"req-{secrets.token_hex(6)}"
         now_iso = datetime.now(timezone.utc).isoformat()
+        optional_driver_id = (body.get("driverId") or "").strip() if is_admin_booking else ""
+        allocated_seats: list[str] = []
+        boarding_otp = None
+        veh_id_assigned = None
+        drv_name_assigned = ""
+        final_status = "PENDING"
+
+        if optional_driver_id:
+            drv = fetch_one(
+                """
+                SELECT d.id::text, d.full_name, v.id::text AS vehicle_id,
+                       COALESCE(v.car_type, 'Sedan') AS car_type, COALESCE(v.total_seats, 4) AS total_seats
+                FROM drivers d
+                LEFT JOIN vehicles v ON v.driver_id = d.id
+                WHERE d.id = %s
+                """,
+                [optional_driver_id],
+            )
+            if not drv or not drv.get("vehicle_id"):
+                return JsonResponse({"success": False, "message": "Selected driver has no vehicle assigned"}, status=400)
+            total_seats = int(drv["total_seats"] or 4)
+            layout = SEATS_BY_TYPE.get(drv["car_type"], SEATS_BY_TYPE["Sedan"])[:total_seats]
+            active_other = fetch_all(
+                "SELECT assigned_seats FROM ride_requests WHERE driver_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS')",
+                [optional_driver_id],
+            )
+            used = []
+            for o in active_other:
+                used.extend(_parse_seats(o.get("assigned_seats")))
+            free_seats = [s for s in layout if s not in used]
+            if len(free_seats) < seats_req:
+                return JsonResponse(
+                    {"success": False, "message": f"Selected car only has {len(free_seats)} free seat(s)."},
+                    status=400,
+                )
+            allocated_seats = free_seats[:seats_req]
+            boarding_otp = f"{1000 + secrets.randbelow(9000)}"
+            veh_id_assigned = drv["vehicle_id"]
+            drv_name_assigned = drv["full_name"]
+            final_status = "ASSIGNED"
+
         execute(
             """
             INSERT INTO ride_requests
             (id, customer_id, pickup_address, drop_address, pickup_lat, pickup_lng, drop_lat, drop_lng,
-             request_type, scheduled_at, seats_requested, notes, status, created_at, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'PENDING', %s, %s)
+             request_type, scheduled_at, seats_requested, notes,
+             driver_id, vehicle_id, assigned_seats, boarding_otp, otp_verified, driver_accepted,
+             status, created_at, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 0, 0, %s, %s, %s)
             """,
-            [rid, sub, pickup, drop, p_lat, p_lng, d_lat, d_lng, req_type, scheduled_at, seats_req, notes, now_iso, now_iso],
+            [
+                rid,
+                target_customer_id,
+                pickup,
+                drop,
+                p_lat,
+                p_lng,
+                d_lat,
+                d_lng,
+                req_type,
+                scheduled_at,
+                seats_req,
+                notes,
+                optional_driver_id or None,
+                veh_id_assigned,
+                json.dumps(allocated_seats),
+                boarding_otp,
+                final_status,
+                now_iso,
+                now_iso,
+            ],
         )
         from .views_notifications import create_notification
-        cust_name = request.auth_user.get("fullName") or "Passenger"
-        create_notification("ADMIN", "ALL", "New Ride Request", f"{cust_name} ({req_type}): {pickup} → {drop}", "info")
-        _emit_dispatch_update("REQUEST_CREATED", {"requestId": rid, "customerId": sub})
-        return JsonResponse({"success": True, "data": {"id": rid, "status": "PENDING"}}, status=201)
+        cust_name = (cust_row or {}).get("full_name") or request.auth_user.get("fullName") or "Employee"
+        if is_admin_booking:
+            if optional_driver_id:
+                seats_txt = ", ".join(allocated_seats)
+                create_notification(
+                    "CUSTOMER",
+                    target_customer_id,
+                    "Ride Created & Cab Assigned",
+                    f"Admin booked your ride with {drv_name_assigned} • Seat(s): {seats_txt} • Boarding OTP: {boarding_otp}",
+                    "success",
+                )
+                create_notification(
+                    "DRIVER",
+                    optional_driver_id,
+                    "New Ride Assigned — Accept Now",
+                    f"Seat(s) {seats_txt}: {pickup} → {drop}. Open app and tap Accept Ride.",
+                    "success",
+                )
+            else:
+                create_notification(
+                    "CUSTOMER",
+                    target_customer_id,
+                    "Ride Created by Admin",
+                    f"Admin created a {req_type} ride for you ({pickup} → {drop}). Cab assignment in progress.",
+                    "info",
+                )
+            create_notification(
+                "ADMIN",
+                "ALL",
+                "Ride Created by Admin",
+                f"Booked for {cust_name} ({req_type}): {pickup} → {drop}" + (f" · Assigned to {drv_name_assigned}" if drv_name_assigned else ""),
+                "success",
+            )
+        else:
+            create_notification("ADMIN", "ALL", "New Ride Request", f"{cust_name} ({req_type}): {pickup} → {drop}", "info")
+        _emit_dispatch_update("REQUEST_CREATED", {"requestId": rid, "customerId": target_customer_id, "driverId": optional_driver_id or None})
+        return JsonResponse(
+            {"success": True, "data": {"id": rid, "status": final_status, "assignedSeats": allocated_seats, "boardingOtp": boarding_otp}},
+            status=201,
+        )
 
     return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
 
@@ -606,7 +728,7 @@ def assign_car_to_request(request, req_id: str):
         """
         UPDATE ride_requests
         SET driver_id = %s, vehicle_id = %s, assigned_seats = %s,
-            boarding_otp = %s, otp_verified = 0,
+            boarding_otp = %s, otp_verified = 0, driver_accepted = 0,
             status = 'ASSIGNED', updated_at = %s
         WHERE id = %s
         """,
@@ -615,7 +737,7 @@ def assign_car_to_request(request, req_id: str):
     from .views_notifications import create_notification
     seats_txt = ", ".join(allocated)
     create_notification("CUSTOMER", rr["customer_id"], "Cab Assigned", f"{drv['full_name']} assigned • Seat(s): {seats_txt} • Boarding OTP: {boarding_otp}", "success")
-    create_notification("DRIVER", driver_id, "New Passenger Assigned", f"Seat(s) {seats_txt}: {rr['pickup_address']} → {rr['drop_address']}", "success")
+    create_notification("DRIVER", driver_id, "New Ride Assigned — Accept Now", f"Seat(s) {seats_txt}: {rr['pickup_address']} → {rr['drop_address']}. Open app and tap Accept Ride.", "success")
     _emit_dispatch_update("ASSIGNED", {"requestId": req_id, "driverId": driver_id, "customerId": rr["customer_id"]})
     return JsonResponse({"success": True, "data": {"driverId": driver_id, "assignedSeats": allocated, "boardingOtp": boarding_otp, "status": "ASSIGNED"}})
 
@@ -768,10 +890,36 @@ def update_dispatch_status(request, req_id: str):
             _emit_dispatch_update("ATTENDANCE", {"requestId": req_id, "attendance": "NOT_COMING", "customerId": rr["customer_id"], "driverId": prev_driver_id})
             return JsonResponse({"success": True, "data": {"attendanceStatus": "NOT_COMING", "hiddenFromAdmin": False}})
         if status != "CANCELLED":
-            return JsonResponse({"success": False, "message": "Customers can only cancel or reschedule their own request"}, status=403)
+            return JsonResponse({"success": False, "message": "Employees can only cancel or reschedule their own request"}, status=403)
     elif role == "DRIVER":
         if rr.get("driver_id") != sub:
             return JsonResponse({"success": False, "message": "Invalid driver status update"}, status=403)
+        if action == "ACCEPT_RIDE":
+            execute(
+                "UPDATE ride_requests SET driver_accepted = 1, updated_at = %s WHERE id = %s",
+                [now_iso, req_id],
+            )
+            cust_row = fetch_one("SELECT full_name FROM customers WHERE id = %s", [rr["customer_id"]])
+            drv_row = fetch_one("SELECT full_name FROM drivers WHERE id = %s", [sub])
+            cust_name = (cust_row or {}).get("full_name") or "Employee"
+            drv_name = (drv_row or {}).get("full_name") or "Driver"
+            from .views_notifications import create_notification
+            create_notification(
+                "ADMIN",
+                "ALL",
+                "Driver Accepted Ride",
+                f"{drv_name} accepted assigned ride for {cust_name} ({rr.get('pickup_address') or 'Pickup'} → {rr.get('drop_address') or 'Drop'}).",
+                "success",
+            )
+            create_notification(
+                "CUSTOMER",
+                rr["customer_id"],
+                "Driver Accepted Your Ride",
+                f"{drv_name} has accepted your ride and will head to your pickup stop.",
+                "success",
+            )
+            _emit_dispatch_update("DRIVER_ACCEPTED", {"requestId": req_id, "customerId": rr["customer_id"], "driverId": sub})
+            return JsonResponse({"success": True, "data": {"driverAccepted": True, "status": rr.get("status")}})
         if action == "VERIFY_OTP":
             expected_otp = str(rr.get("boarding_otp") or "").strip()
             supplied_otp = str(body.get("otp") or "").strip()
@@ -995,7 +1143,7 @@ def assign_club_to_car(request):
             """
             UPDATE ride_requests
             SET driver_id = %s, vehicle_id = %s, assigned_seats = %s,
-                boarding_otp = %s, otp_verified = 0,
+                boarding_otp = %s, otp_verified = 0, driver_accepted = 0,
                 status = 'ASSIGNED', updated_at = %s
             WHERE id = %s
             """,
@@ -1012,7 +1160,7 @@ def assign_club_to_car(request):
             status=400,
         )
     from .views_notifications import create_notification
-    create_notification("DRIVER", driver_id, "New Passengers Assigned", f"{assigned_count} passenger stop(s) assigned to your vehicle.", "success")
+    create_notification("DRIVER", driver_id, "New Ride Assigned — Accept Now", f"{assigned_count} employee stop(s) assigned to your vehicle. Open app and tap Accept Ride.", "success")
     _emit_dispatch_update("CLUB_ASSIGNED", {"driverId": driver_id, "assignedCount": assigned_count})
     return JsonResponse({"success": True, "data": {"assignedCount": assigned_count, "skippedCount": skipped_count}})
 
@@ -1053,7 +1201,7 @@ def can_initiate_vr_call(
 
     if c_role == "CUSTOMER":
         if t_role != "DRIVER":
-            return False, "Customers can only call their assigned driver", None, ""
+            return False, "Employees can only call their assigned driver", None, ""
         assigned = fetch_one(
             "SELECT id FROM ride_requests WHERE customer_id = %s AND driver_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS') LIMIT 1",
             [c_id, t_id],

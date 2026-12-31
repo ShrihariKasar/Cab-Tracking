@@ -107,6 +107,10 @@ export const DriverPortalPage: React.FC = () => {
       loadDriverData(token, user);
       window.dispatchEvent(new Event('fp:dispatch-updated'));
     });
+    s.on('notification:new', () => {
+      loadDriverData(token, user);
+      window.dispatchEvent(new Event('fp:dispatch-updated'));
+    });
     const id = setInterval(() => loadDriverData(token, user), 5000);
     return () => {
       clearInterval(id);
@@ -176,6 +180,20 @@ export const DriverPortalPage: React.FC = () => {
       loadDriverData();
     } catch (err: any) {
       toast(err?.response?.data?.message || 'Unable to update status', 'error');
+    }
+  };
+
+  const acceptAssignedRide = async (id: string) => {
+    try {
+      await api.patch(
+        `/dispatch/requests/${id}/status`,
+        { action: 'ACCEPT_RIDE' },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast('Ride accepted! Admin & employee have been notified.');
+      loadDriverData();
+    } catch (err: any) {
+      toast(err?.response?.data?.message || 'Unable to accept ride', 'error');
     }
   };
 
@@ -629,7 +647,17 @@ export const DriverPortalPage: React.FC = () => {
                             })()}
                             {r.notes && <div style={{ fontSize: 12, color: 'var(--fp-muted, #64748b)' }}>Note: {r.notes}</div>}
 
-                            {r.otpRequired && !r.otpVerified ? (
+                            {r.status === 'ASSIGNED' && !r.driverAccepted ? (
+                              <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 2 }}>
+                                <button
+                                  type="button"
+                                  onClick={() => acceptAssignedRide(r.id)}
+                                  style={{ ...st.btnEmerald, flex: 1, minHeight: 42 }}
+                                >
+                                  ✓ Accept Ride
+                                </button>
+                              </div>
+                            ) : r.otpRequired && !r.otpVerified ? (
                               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 2 }}>
                                 <input
                                   type="text"

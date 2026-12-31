@@ -73,6 +73,15 @@ def fixed_routes_collection(request):
                 "INSERT INTO fixed_route_stops (route_id, stop_order, stop_name, eta_offset_mins) VALUES (%s, %s, %s, %s)",
                 [route["id"], idx + 1, s_name, idx * 15],
             )
+        if driver_id:
+            from .views_notifications import create_notification
+            create_notification(
+                "DRIVER",
+                driver_id,
+                "Fixed Route Assigned",
+                f"{route_name}: {origin_name} → {destination_name}" + (f" ({departure_time})" if departure_time else ""),
+                "success",
+            )
         return JsonResponse({"success": True, "data": _hydrate_routes([route])[0]}, status=201)
 
     return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
@@ -110,6 +119,16 @@ def fixed_route_members(request, route_id: str):
         """,
         [route_id, stop_id, customer_id, seat_number],
     )
+    fr = fetch_one("SELECT driver_id::text AS driver_id, route_name FROM fixed_routes WHERE id = %s", [route_id])
+    if fr and fr.get("driver_id"):
+        from .views_notifications import create_notification
+        create_notification(
+            "DRIVER",
+            fr["driver_id"],
+            "Employee Added to Route",
+            f"New employee assigned (Seat {seat_number}) on fixed route {fr.get('route_name') or ''}.",
+            "info",
+        )
     return JsonResponse({"success": True, "data": member}, status=201)
 
 

@@ -49,21 +49,51 @@ def create_notification(recipient_role: str, recipient_id: str, title: str, mess
         )
         if existing:
             return
+        nid = f"ntf-{uuid.uuid4().hex[:10]}"
+        created_iso = now_dt.isoformat()
         execute(
             """
             INSERT INTO notifications (id, recipient_role, recipient_id, title, message, kind, is_read, created_at)
             VALUES (%s, %s, %s, %s, %s, %s, 0, %s)
             """,
             [
-                f"ntf-{uuid.uuid4().hex[:10]}",
+                nid,
                 recipient_role,
                 str(recipient_id),
                 title,
                 message,
                 kind,
-                now_dt.isoformat(),
+                created_iso,
             ],
         )
+        try:
+            from asgiref.sync import async_to_sync
+            from .socket_gateway import sio
+
+            role_u = (recipient_role or "").upper()
+            room = (
+                "admins"
+                if role_u in ("ADMIN", "MASTER_ADMIN")
+                else f"driver:{recipient_id}"
+                if role_u == "DRIVER"
+                else f"customer:{recipient_id}"
+            )
+            async_to_sync(sio.emit)(
+                "notification:new",
+                {
+                    "id": nid,
+                    "recipientRole": recipient_role,
+                    "recipientId": str(recipient_id),
+                    "title": title,
+                    "message": message,
+                    "kind": kind,
+                    "isRead": 0,
+                    "createdAt": created_iso,
+                },
+                room=room,
+            )
+        except Exception:
+            pass
     except Exception:
         pass
 

@@ -488,7 +488,7 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             <Text style={styles.peerName}>{call.peerName}</Text>
             <View style={styles.metaRow}>
               <View style={styles.rolePill}>
-                <Text style={styles.roleText}>{call.peerRole}</Text>
+                <Text style={styles.roleText}>{call.peerRole === 'CUSTOMER' ? 'EMPLOYEE' : call.peerRole}</Text>
               </View>
               {call.callId !== 'PENDING' ? <Text style={styles.callIdText}>{call.callId}</Text> : null}
             </View>

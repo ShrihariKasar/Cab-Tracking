@@ -11,13 +11,17 @@ class SecurityHeadersMiddleware:
         response["Content-Security-Policy"] = (
             "default-src 'self'; "
             "script-src 'self' 'unsafe-inline' https://unpkg.com; "
-            "style-src 'self' 'unsafe-inline' https://unpkg.com; "
-            "img-src 'self' data: https://server.arcgisonline.com https://*.tile.openstreetmap.org; "
+            "style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; "
+            "font-src 'self' data: https://fonts.gstatic.com; "
+            "worker-src 'self' blob:; "
+            "child-src 'self' blob:; "
+            "img-src 'self' data: blob:; "
             "media-src 'self' blob: mediastream:; "
-            "connect-src 'self' wss: ws: https://unpkg.com https://router.project-osrm.org https://nominatim.openstreetmap.org https://photon.komoot.io https://geocode.arcgis.com; "
+            "connect-src 'self' wss: ws: https://unpkg.com https://api.olamaps.io https://router.project-osrm.org; "
             "frame-ancestors 'none'"
         )
-        if request.path.startswith("/api"):
+        is_tile_cache = request.path.startswith("/api/places/ola-proxy/") or request.path == "/api/places/ola-style.json"
+        if request.path.startswith("/api") and not is_tile_cache:
             response["Cache-Control"] = "private, no-store, max-age=0"
             response["Pragma"] = "no-cache"
             response["X-Robots-Tag"] = "noindex, nofollow"

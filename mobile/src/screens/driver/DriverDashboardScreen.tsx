@@ -192,6 +192,19 @@ export const DriverDashboardScreen: React.FC = () => {
     }
   };
 
+  const acceptAssignedRide = async (reqId: string) => {
+    setBusyReqId(reqId);
+    try {
+      await api.patch(`/dispatch/requests/${reqId}/status`, { action: 'ACCEPT_RIDE' });
+      Alert.alert('Ride Accepted', 'You have accepted the ride. Admin and employee have been notified.');
+      await Promise.all([loadDispatch(), notif.load()]);
+    } catch (err: any) {
+      Alert.alert('Accept Failed', err?.response?.data?.message || 'Unable to accept ride.');
+    } finally {
+      setBusyReqId(null);
+    }
+  };
+
   const verifyPassengerOtp = async (reqId: string) => {
     const code = (otpInputs[reqId] || '').trim();
     if (code.length !== 4) {
@@ -423,6 +436,18 @@ export const DriverDashboardScreen: React.FC = () => {
                         {(r.status || 'ASSIGNED').replace('_', ' ')}
                       </Text>
                     </View>
+                    {r.status === 'ASSIGNED' && (
+                      <View
+                        style={[
+                          styles.statusBadge,
+                          { backgroundColor: r.driverAccepted ? 'rgba(16,185,129,0.16)' : 'rgba(245,158,11,0.18)' },
+                        ]}
+                      >
+                        <Text style={[styles.statusText, { color: r.driverAccepted ? '#059669' : '#B45309' }]}>
+                          {r.driverAccepted ? '✓ ACCEPTED' : 'NEW — ACCEPT'}
+                        </Text>
+                      </View>
+                    )}
                     {showGuard && (
                       <View style={styles.guardBadge}>
                         <AppIcon name="shield" size={11} color="#7C3AED" />
@@ -482,7 +507,23 @@ export const DriverDashboardScreen: React.FC = () => {
                   ) : null}
 
                   {/* Trip Actions — NO Cancel button allowed for drivers */}
-                  {r.otpRequired && !r.otpVerified ? (
+                  {r.status === 'ASSIGNED' && !r.driverAccepted ? (
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      disabled={busyReqId === r.id}
+                      onPress={() => acceptAssignedRide(r.id)}
+                      style={[
+                        styles.primaryCta,
+                        { backgroundColor: '#10B981' },
+                        busyReqId === r.id && styles.btnDisabled,
+                      ]}
+                    >
+                      <AppIcon name="check-circle" size={16} color="#052E16" />
+                      <Text style={[styles.primaryCtaText, { color: '#052E16' }]}>
+                        {busyReqId === r.id ? 'Accepting...' : 'Accept Ride'}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : r.otpRequired && !r.otpVerified ? (
                     <View style={styles.otpActionWrap}>
                       <TextInput
                         value={otpInputs[r.id] || ''}

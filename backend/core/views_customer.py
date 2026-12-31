@@ -73,7 +73,7 @@ def _parse_list(val):
 def customer_me(request):
     _ensure_customer_sos_cols()
     if request.auth_user.get("role") != "CUSTOMER":
-        return JsonResponse({"success": False, "message": "Customer access required"}, status=403)
+        return JsonResponse({"success": False, "message": "Employee access required"}, status=403)
     cid = request.auth_user["sub"]
     if request.method == "GET":
         row = fetch_one(
@@ -199,7 +199,7 @@ def get_active_ride_bookings(request):
 @require_auth
 def search_matching_rides(request):
     if request.auth_user.get("role") != "CUSTOMER":
-        return JsonResponse({"success": False, "message": "Customer access required"}, status=403)
+        return JsonResponse({"success": False, "message": "Employee access required"}, status=403)
     pickup_q = (request.GET.get("pickup") or "").strip().lower()
     drop_q = (request.GET.get("drop") or "").strip().lower()
     car_q = (request.GET.get("carType") or "").strip()
@@ -298,7 +298,7 @@ def search_matching_rides(request):
 def customer_bookings(request):
     _ensure_booking_payment_cols()
     if request.auth_user.get("role") != "CUSTOMER":
-        return JsonResponse({"success": False, "message": "Customer access required"}, status=403)
+        return JsonResponse({"success": False, "message": "Employee access required"}, status=403)
     cid = request.auth_user["sub"]
     if request.method == "GET":
         rows = fetch_all(
@@ -400,7 +400,7 @@ def update_booking_status_or_delay(request, booking_id: str):
     if request.method != "PATCH":
         return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
     if request.auth_user.get("role") != "CUSTOMER":
-        return JsonResponse({"success": False, "message": "Customer access required"}, status=403)
+        return JsonResponse({"success": False, "message": "Employee access required"}, status=403)
     body = json_body(request)
     action = body.get("action")
     booking = fetch_one(
@@ -438,7 +438,7 @@ def update_booking_status_or_delay(request, booking_id: str):
 
     delay_mins = int(body.get("delayMinutes") or 10)
     delta = delay_mins - int(booking.get("delay_minutes") or 0)
-    execute("UPDATE ride_bookings SET status = 'DELAYED', delay_minutes = %s, delay_reason = %s, updated_at = NOW() WHERE id = %s", [delay_mins, body.get("reason") or "Customer delayed", booking_id])
+    execute("UPDATE ride_bookings SET status = 'DELAYED', delay_minutes = %s, delay_reason = %s, updated_at = NOW() WHERE id = %s", [delay_mins, body.get("reason") or "Employee delayed", booking_id])
     if delta != 0:
         execute(
             "UPDATE ride_stops SET eta_time = eta_time + (%s * INTERVAL '1 minute'), delay_minutes = GREATEST(0, delay_minutes + %s) WHERE ride_id = %s AND stop_order >= %s",
@@ -454,7 +454,7 @@ def request_seat_switch(request, booking_id: str):
     if request.method != "POST":
         return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
     if request.auth_user.get("role") != "CUSTOMER":
-        return JsonResponse({"success": False, "message": "Customer access required"}, status=403)
+        return JsonResponse({"success": False, "message": "Employee access required"}, status=403)
     body = json_body(request)
     to_seat = (body.get("toSeat") or "").strip()
     reason = (body.get("reason") or "").strip()
@@ -623,7 +623,7 @@ def trigger_sos(request):
     if request.method != "POST":
         return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
     if request.auth_user.get("role") != "CUSTOMER":
-        return JsonResponse({"success": False, "message": "Customer access required"}, status=403)
+        return JsonResponse({"success": False, "message": "Employee access required"}, status=403)
     _ensure_customer_sos_cols()
     ensure_complaints_table()
     from .views_sos import ensure_sos_table, normalize_phone_last10
@@ -667,7 +667,7 @@ def trigger_sos(request):
             str(uuid.uuid4()),
             sos_token,
             cid,
-            cust.get("full_name") if cust else "Customer",
+            cust.get("full_name") if cust else "Employee",
             ride_id,
             normalize_phone_last10(sos_number),
             sos_message,
@@ -687,7 +687,7 @@ def trigger_sos(request):
         [
             str(uuid.uuid4()),
             cid,
-            cust.get("full_name") if cust else "Customer",
+            cust.get("full_name") if cust else "Employee",
             cust.get("mobile_number") if cust else "",
             f"Sent to {sos_number}: {full_msg}",
             now,
@@ -942,7 +942,7 @@ def customer_reschedule_requests(request):
 
     if request.method == "POST":
         if role != "CUSTOMER":
-            return JsonResponse({"success": False, "message": "Customer access required"}, status=403)
+            return JsonResponse({"success": False, "message": "Employee access required"}, status=403)
         body = json_body(request)
         pickup_time = (body.get("pickupTime") or "").strip()
         drop_time = (body.get("dropTime") or "").strip() or None
