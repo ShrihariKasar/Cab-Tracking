@@ -2,6 +2,7 @@ import secrets
 import time
 from datetime import datetime, timezone
 import socketio
+from asgiref.sync import sync_to_async
 from .auth import verify_token
 from .db import execute, fetch_one
 
@@ -129,7 +130,14 @@ async def handle_call_invite(sid, data):
     target_name_in = str(data.get("targetName") or target_role).strip()
 
     from .views_dispatch import can_initiate_vr_call, get_webrtc_ice_servers
-    ok, err_msg, target_row, caller_name = can_initiate_vr_call(caller_role, caller_id, target_role, target_id)
+    try:
+        ok, err_msg, target_row, caller_name = await sync_to_async(
+            can_initiate_vr_call, thread_sensitive=False
+        )(caller_role, caller_id, target_role, target_id)
+    except Exception as exc:
+        print(f"[vr-call] invite permission check failed: {exc}")
+        await sio.emit("call:error", {"message": "Unable to start call right now. Please try again."}, to=sid)
+        return
     if not ok:
         await sio.emit("call:error", {"message": err_msg}, to=sid)
         return
@@ -143,7 +151,7 @@ async def handle_call_invite(sid, data):
     if not _room_has_members(target_room):
         try:
             from .views_notifications import create_notification
-            create_notification(
+            await sync_to_async(create_notification, thread_sensitive=False)(
                 target_role,
                 target_id,
                 "Missed VR Call",
@@ -315,39 +323,47 @@ async def handle_driver_location(sid, data):
     if lat is None or lng is None:
         return
 
-    active_ride = fetch_one(
-        "SELECT id::text FROM rides WHERE driver_id = %s AND status = 'RIDE_STARTED' ORDER BY start_time DESC LIMIT 1",
-        [driver_id],
-    )
-    ride_id = active_ride["id"] if active_ride else None
-
     now_iso = datetime.now(timezone.utc).isoformat()
-    execute(
-        """
-        INSERT INTO driver_locations (driver_id, ride_id, latitude, longitude, accuracy, captured_at, last_synced_at, updated_at)
-        VALUES (%s, %s, %s, %s, %s, %s, NOW(), NOW())
-        ON CONFLICT (driver_id) DO UPDATE SET
-          ride_id = EXCLUDED.ride_id,
-          latitude = EXCLUDED.latitude,
-          longitude = EXCLUDED.longitude,
-          accuracy = EXCLUDED.accuracy,
-          captured_at = EXCLUDED.captured_at,
-          last_synced_at = NOW(),
-          updated_at = NOW()
-        """,
-        [driver_id, ride_id, lat, lng, acc, captured],
-    )
-    execute("UPDATE drivers SET gps_enabled = TRUE, updated_at = NOW() WHERE id = %s", [driver_id])
-    if active_ride:
-        execute(
-            "INSERT INTO ride_location_history (ride_id, driver_id, latitude, longitude, accuracy, captured_at) VALUES (%s, %s, %s, %s, %s, %s)",
-            [active_ride["id"], driver_id, lat, lng, acc, captured],
+
+    def _persist_gps():
+        active_ride = fetch_one(
+            "SELECT id::text FROM rides WHERE driver_id = %s AND status = 'RIDE_STARTED' ORDER BY start_time DESC LIMIT 1",
+            [driver_id],
         )
+        rid = active_ride["id"] if active_ride else None
+        execute(
+            """
+            INSERT INTO driver_locations (driver_id, ride_id, latitude, longitude, accuracy, captured_at, last_synced_at, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (driver_id) DO UPDATE SET
+              ride_id = EXCLUDED.ride_id,
+              latitude = EXCLUDED.latitude,
+              longitude = EXCLUDED.longitude,
+              accuracy = EXCLUDED.accuracy,
+              captured_at = EXCLUDED.captured_at,
+              last_synced_at = EXCLUDED.last_synced_at,
+              updated_at = EXCLUDED.updated_at
+            """,
+            [driver_id, rid, lat, lng, acc, captured, now_iso, now_iso],
+        )
+        execute("UPDATE drivers SET gps_enabled = TRUE, updated_at = %s WHERE id = %s", [now_iso, driver_id])
+        if active_ride:
+            execute(
+                "INSERT INTO ride_location_history (ride_id, driver_id, latitude, longitude, accuracy, captured_at) VALUES (%s, %s, %s, %s, %s, %s)",
+                [active_ride["id"], driver_id, lat, lng, acc, captured],
+            )
+        try:
+            from .views_dispatch import auto_complete_arrived_drops
+            auto_complete_arrived_drops(driver_id, lat, lng)
+        except Exception:
+            pass
+        return rid
+
     try:
-        from .views_dispatch import auto_complete_arrived_drops
-        auto_complete_arrived_drops(driver_id, lat, lng)
-    except Exception:
-        pass
+        ride_id = await sync_to_async(_persist_gps, thread_sensitive=False)()
+    except Exception as exc:
+        print(f"[gps] persist warning: {exc}")
+        ride_id = None
     await sio.emit(
         "admin:location:updated",
         {
