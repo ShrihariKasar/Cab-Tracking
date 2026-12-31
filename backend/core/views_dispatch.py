@@ -63,8 +63,15 @@ def auto_complete_arrived_drops(driver_id: str, lat: float, lng: float, radius_m
             dist = _haversine_m(float(lat), float(lng), float(rr["drop_lat"]), float(rr["drop_lng"]))
             if dist <= radius_m:
                 execute(
-                    "UPDATE ride_requests SET status = 'COMPLETED', updated_at = %s WHERE id = %s",
-                    [now_iso, rr["id"]],
+                    """
+                    UPDATE ride_requests
+                    SET status = 'COMPLETED',
+                        actual_arrived_at = COALESCE(actual_arrived_at, %s),
+                        actual_drop_at = COALESCE(actual_drop_at, %s),
+                        updated_at = %s
+                    WHERE id = %s
+                    """,
+                    [now_iso, now_iso, now_iso, rr["id"]],
                 )
                 cust_name = rr.get("customer_name") or "Passenger"
                 drop_addr = rr.get("drop_address") or "Drop Location"
@@ -157,6 +164,11 @@ def ensure_dispatch_table():
         "ALTER TABLE ride_requests ADD COLUMN boarding_otp TEXT",
         "ALTER TABLE ride_requests ADD COLUMN otp_verified INTEGER DEFAULT 0",
         "ALTER TABLE ride_requests ADD COLUMN driver_accepted INTEGER DEFAULT 0",
+        "ALTER TABLE ride_requests ADD COLUMN actual_pickup_at TEXT",
+        "ALTER TABLE ride_requests ADD COLUMN actual_arrived_at TEXT",
+        "ALTER TABLE ride_requests ADD COLUMN actual_drop_at TEXT",
+        "ALTER TABLE ride_requests ADD COLUMN driver_accepted_at TEXT",
+        "ALTER TABLE ride_requests ADD COLUMN was_reassigned INTEGER DEFAULT 0",
     ):
         try:
             execute(col_def)
@@ -390,14 +402,26 @@ def dispatch_requests(request):
                        rr.driver_id AS "driverId", rr.last_driver_id AS "lastDriverId",
                        rr.assigned_seats AS "assignedSeats", rr.cancelled_by_role AS "cancelledByRole",
                        rr.cancel_reason AS "cancelReason", rr.cancelled_at AS "cancelledAt",
+                       COALESCE(rr.otp_verified, 0) AS "otpVerified",
+                       COALESCE(rr.driver_accepted, 0) AS "driverAccepted",
+                       COALESCE(rr.was_reassigned, 0) AS "wasReassigned",
+                       rr.driver_accepted_at AS "driverAcceptedAt",
+                       rr.actual_pickup_at AS "actualPickupAt",
+                       rr.actual_arrived_at AS "actualArrivedAt",
+                       rr.actual_drop_at AS "actualDropAt",
                        rr.created_at AS "createdAt", rr.updated_at AS "updatedAt",
                        c.full_name AS "customerName", c.mobile_number AS "customerMobile", c.gender AS "customerGender",
-                       d.full_name AS "driverName", d.mobile_number AS "driverMobile",
-                       v.registration_number AS "vehicleRegistration",
+                       c.preferred_time AS "scheduledPickupTime", c.preferred_drop_time AS "scheduledDropTime",
+                       d.full_name AS "driverName", d.mobile_number AS "driverMobile", d.photo_url AS "driverPhotoUrl",
+                       COALESCE(d.internet_connected, TRUE) AS "driverInternetConnected",
+                       COALESCE(d.gps_enabled, FALSE) AS "driverGpsEnabled",
+                       dl.latitude AS "driverLat", dl.longitude AS "driverLng", dl.last_synced_at AS "driverLastSyncedAt",
+                       v.registration_number AS "vehicleRegistration", v.model AS "vehicleModel",
                        COALESCE(v.car_type, 'Sedan') AS "carType", COALESCE(v.total_seats, 4) AS "totalSeats"
                 FROM ride_requests rr
                 JOIN customers c ON c.id::text = rr.customer_id
                 LEFT JOIN drivers d ON d.id::text = COALESCE(rr.driver_id, rr.last_driver_id)
+                LEFT JOIN driver_locations dl ON dl.driver_id = d.id
                 LEFT JOIN vehicles v ON v.driver_id = d.id
                 WHERE COALESCE(rr.attendance_status, 'COMING') != 'ABSENT_HIDDEN'
                 ORDER BY rr.created_at DESC
@@ -409,20 +433,34 @@ def dispatch_requests(request):
                 """
                 SELECT rr.id, rr.customer_id AS "customerId",
                        rr.pickup_address AS "pickupAddress", rr.drop_address AS "dropAddress",
+                       rr.pickup_lat AS "pickupLat", rr.pickup_lng AS "pickupLng",
+                       rr.drop_lat AS "dropLat", rr.drop_lng AS "dropLng",
                        rr.request_type AS "requestType", rr.scheduled_at AS "scheduledAt",
                        rr.seats_requested AS "seatsRequested", rr.notes, rr.status,
                        COALESCE(rr.attendance_status, 'COMING') AS "attendanceStatus",
                        COALESCE(rr.driver_id, rr.last_driver_id) AS "driverId",
                        rr.assigned_seats AS "assignedSeats", rr.cancelled_by_role AS "cancelledByRole",
                        rr.cancel_reason AS "cancelReason", rr.cancelled_at AS "cancelledAt",
+                       COALESCE(rr.otp_verified, 0) AS "otpVerified",
+                       COALESCE(rr.driver_accepted, 0) AS "driverAccepted",
+                       COALESCE(rr.was_reassigned, 0) AS "wasReassigned",
+                       rr.driver_accepted_at AS "driverAcceptedAt",
+                       rr.actual_pickup_at AS "actualPickupAt",
+                       rr.actual_arrived_at AS "actualArrivedAt",
+                       rr.actual_drop_at AS "actualDropAt",
                        rr.created_at AS "createdAt", rr.updated_at AS "updatedAt",
                        c.full_name AS "customerName", c.mobile_number AS "customerMobile", c.gender AS "customerGender",
-                       d.full_name AS "driverName", d.mobile_number AS "driverMobile",
-                       v.registration_number AS "vehicleRegistration",
+                       c.preferred_time AS "scheduledPickupTime", c.preferred_drop_time AS "scheduledDropTime",
+                       d.full_name AS "driverName", d.mobile_number AS "driverMobile", d.photo_url AS "driverPhotoUrl",
+                       COALESCE(d.internet_connected, TRUE) AS "driverInternetConnected",
+                       COALESCE(d.gps_enabled, FALSE) AS "driverGpsEnabled",
+                       dl.latitude AS "driverLat", dl.longitude AS "driverLng", dl.last_synced_at AS "driverLastSyncedAt",
+                       v.registration_number AS "vehicleRegistration", v.model AS "vehicleModel",
                        COALESCE(v.car_type, 'Sedan') AS "carType", COALESCE(v.total_seats, 4) AS "totalSeats"
                 FROM ride_requests rr
                 JOIN customers c ON c.id::text = rr.customer_id
                 LEFT JOIN drivers d ON d.id::text = COALESCE(rr.driver_id, rr.last_driver_id)
+                LEFT JOIN driver_locations dl ON dl.driver_id = d.id
                 LEFT JOIN vehicles v ON v.driver_id = d.id
                 WHERE rr.status IN ('CANCELLED', 'NOT_COMING') OR COALESCE(rr.attendance_status, 'COMING') = 'ABSENT_HIDDEN'
                 ORDER BY rr.updated_at DESC
@@ -896,8 +934,8 @@ def update_dispatch_status(request, req_id: str):
             return JsonResponse({"success": False, "message": "Invalid driver status update"}, status=403)
         if action == "ACCEPT_RIDE":
             execute(
-                "UPDATE ride_requests SET driver_accepted = 1, updated_at = %s WHERE id = %s",
-                [now_iso, req_id],
+                "UPDATE ride_requests SET driver_accepted = 1, driver_accepted_at = COALESCE(driver_accepted_at, %s), updated_at = %s WHERE id = %s",
+                [now_iso, now_iso, req_id],
             )
             cust_row = fetch_one("SELECT full_name FROM customers WHERE id = %s", [rr["customer_id"]])
             drv_row = fetch_one("SELECT full_name FROM drivers WHERE id = %s", [sub])
@@ -929,8 +967,8 @@ def update_dispatch_status(request, req_id: str):
                     status=400,
                 )
             execute(
-                "UPDATE ride_requests SET otp_verified = 1, status = 'IN_PROGRESS', updated_at = %s WHERE id = %s",
-                [now_iso, req_id],
+                "UPDATE ride_requests SET otp_verified = 1, actual_pickup_at = COALESCE(actual_pickup_at, %s), status = 'IN_PROGRESS', updated_at = %s WHERE id = %s",
+                [now_iso, now_iso, req_id],
             )
             cust_row = fetch_one("SELECT full_name FROM customers WHERE id = %s", [rr["customer_id"]])
             drv_row = fetch_one(
@@ -1011,8 +1049,13 @@ def update_dispatch_status(request, req_id: str):
     else:
         if status == "IN_PROGRESS" and rr.get("driver_id"):
             execute(
-                "UPDATE ride_requests SET status = 'IN_PROGRESS', updated_at = %s WHERE driver_id = %s AND status = 'ASSIGNED'",
-                [now_iso, rr.get("driver_id")],
+                "UPDATE ride_requests SET status = 'IN_PROGRESS', actual_pickup_at = COALESCE(actual_pickup_at, %s), updated_at = %s WHERE driver_id = %s AND status = 'ASSIGNED'",
+                [now_iso, now_iso, rr.get("driver_id")],
+            )
+        elif status == "COMPLETED":
+            execute(
+                "UPDATE ride_requests SET status = 'COMPLETED', actual_arrived_at = COALESCE(actual_arrived_at, %s), actual_drop_at = COALESCE(actual_drop_at, %s), updated_at = %s WHERE id = %s",
+                [now_iso, now_iso, now_iso, req_id],
             )
         else:
             execute("UPDATE ride_requests SET status = %s, updated_at = %s WHERE id = %s", [status, now_iso, req_id])
@@ -1265,7 +1308,7 @@ def reassign_driver_ride(request):
             """
             UPDATE ride_requests
             SET driver_id = %s, vehicle_id = %s, assigned_seats = %s,
-                boarding_otp = %s, driver_accepted = 0, status = %s, updated_at = %s
+                boarding_otp = %s, driver_accepted = 0, was_reassigned = 1, status = %s, updated_at = %s
             WHERE id = %s
             """,
             [to_driver_id, new_drv["vehicle_id"], json.dumps(allocated), otp, new_status, now_iso, rr["id"]],

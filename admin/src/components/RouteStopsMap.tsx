@@ -257,9 +257,10 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
     };
   }, [stops]);
 
+  const isFullHeight = height === '100%';
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ position: 'relative', width: '100%', height, borderRadius: 12, overflow: 'hidden', border: '1px solid #e5e7eb' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: isFullHeight ? 0 : 8, height: isFullHeight ? '100%' : undefined, width: '100%' }}>
+      <div style={{ position: 'relative', width: '100%', height: isFullHeight ? undefined : height, flex: isFullHeight ? 1 : undefined, minHeight: isFullHeight ? 300 : undefined, borderRadius: isFullHeight ? 0 : 12, overflow: 'hidden', border: isFullHeight ? 'none' : '1px solid #e5e7eb' }}>
         <div ref={boxRef} style={{ width: '100%', height: '100%' }} />
         <div
           style={{
