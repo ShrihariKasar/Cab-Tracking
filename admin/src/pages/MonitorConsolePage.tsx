@@ -1903,7 +1903,7 @@ export const MonitorConsolePage: React.FC = () => {
                                         !isMaster &&
                                         Boolean(r.driverId) &&
                                         reassignItems.length > 0 &&
-                                        (isCardFailed || (r.status !== 'CANCELLED' && r.status !== 'RIDE_ENDED'));
+                                        isCardFailed;
 
                                       const triggerMove = (e: React.MouseEvent) => {
                                         e.stopPropagation();
@@ -1954,6 +1954,23 @@ export const MonitorConsolePage: React.FC = () => {
                                                 status={guardCheckedIn ? 'CHECKED_IN' : 'PENDING'}
                                                 size={32}
                                               />
+                                            )}
+
+                                            {r.status === 'CANCELLED' && (
+                                              <span
+                                                style={{
+                                                  padding: '3px 8px',
+                                                  borderRadius: 999,
+                                                  background: '#FEF2F2',
+                                                  border: '1px solid #FCA5A5',
+                                                  color: '#B91C1C',
+                                                  fontSize: 10.5,
+                                                  fontWeight: 800,
+                                                  whiteSpace: 'nowrap',
+                                                }}
+                                              >
+                                                Seat Empty · Booking Cancelled
+                                              </span>
                                             )}
                                           </div>
 

@@ -111,6 +111,26 @@ def auto_complete_arrived_drops(driver_id: str, lat: float, lng: float, radius_m
         return []
 
 
+def _sync_driver_vehicle_seats(driver_id: str | None) -> list[str]:
+    """Recompute active occupied_seats for a driver's vehicle & fleet_vehicles row."""
+    if not driver_id:
+        return []
+    active_rows = fetch_all(
+        "SELECT assigned_seats FROM ride_requests WHERE driver_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS')",
+        [driver_id],
+    )
+    used: list[str] = []
+    for row in active_rows:
+        used.extend(_parse_seats(row.get("assigned_seats")))
+    used_json = json.dumps(used)
+    veh = fetch_one("SELECT id::text AS id, registration_number FROM vehicles WHERE driver_id = %s", [driver_id])
+    if veh:
+        execute("UPDATE vehicles SET occupied_seats = %s WHERE id = %s", [used_json, veh["id"]])
+        if veh.get("registration_number"):
+            execute("UPDATE fleet_vehicles SET occupied_seats = %s WHERE registration_number = %s", [used_json, veh["registration_number"]])
+    return used
+
+
 def _emit_dispatch_update(kind: str, meta: dict | None = None):
     try:
         async_to_sync(sio.emit)("dispatch:updated", {"kind": kind, **(meta or {})})
@@ -860,6 +880,8 @@ def update_dispatch_status(request, req_id: str):
                 except Exception:
                     is_before_2h = False
             prev_driver_id = rr.get("driver_id")
+            freed_seats = _parse_seats(rr.get("assigned_seats"))
+            freed_lbl = f"Seat {', '.join(freed_seats)}" if freed_seats else "Seat"
             cust_row = fetch_one("SELECT full_name FROM customers WHERE id = %s", [rr["customer_id"]])
             cust_name = (cust_row or {}).get("full_name") or "Passenger"
             route_txt = f"{rr.get('pickup_address') or 'Pickup'} → {rr.get('drop_address') or 'Drop'}"
@@ -878,24 +900,25 @@ def update_dispatch_status(request, req_id: str):
                     """,
                     [reason_txt, now_iso, now_iso, req_id],
                 )
+                _sync_driver_vehicle_seats(prev_driver_id)
                 from .views_notifications import create_notification
                 create_notification(
                     "ADMIN",
                     "ALL",
-                    "Passenger No Show (>2h)",
-                    f"{cust_name} marked No Show (>2h notice) ({route_txt}) · Reason: {reason_txt}",
+                    f"{freed_lbl} Empty — Booking Cancelled",
+                    f"{cust_name} marked No Show (>2h notice) ({route_txt}) · {freed_lbl} is now empty · Reason: {reason_txt}",
                     "warning",
                 )
                 if prev_driver_id:
                     create_notification(
                         "DRIVER",
                         prev_driver_id,
-                        "Passenger No Show",
-                        f"{cust_name} marked No Show ({rr['pickup_address']}) · Reason: {reason_txt}. Seat freed.",
+                        f"{freed_lbl} Empty — No Show",
+                        f"{cust_name} marked No Show ({rr['pickup_address']}) · Reason: {reason_txt}. {freed_lbl} is now empty.",
                         "warning",
                     )
-                _emit_dispatch_update("ATTENDANCE", {"requestId": req_id, "attendance": "ABSENT_HIDDEN", "customerId": rr["customer_id"], "driverId": prev_driver_id})
-                return JsonResponse({"success": True, "data": {"attendanceStatus": "ABSENT_HIDDEN", "hiddenFromAdmin": True}})
+                _emit_dispatch_update("ATTENDANCE", {"requestId": req_id, "attendance": "ABSENT_HIDDEN", "customerId": rr["customer_id"], "driverId": prev_driver_id, "seatEmpty": True, "freedSeats": freed_seats})
+                return JsonResponse({"success": True, "data": {"attendanceStatus": "ABSENT_HIDDEN", "hiddenFromAdmin": True, "seatEmpty": True, "freedSeats": freed_seats}})
             reason_txt = (body.get("cancelReason") or body.get("reason") or "Marked No Show (<2h notice)").strip()
             execute(
                 """
@@ -910,24 +933,25 @@ def update_dispatch_status(request, req_id: str):
                 """,
                 [reason_txt, now_iso, now_iso, req_id],
             )
+            _sync_driver_vehicle_seats(prev_driver_id)
             from .views_notifications import create_notification
             create_notification(
                 "ADMIN",
                 "ALL",
-                "Passenger No Show",
-                f"{cust_name} marked No Show (<2h notice) ({route_txt}) · Reason: {reason_txt}",
+                f"{freed_lbl} Empty — No Show",
+                f"{cust_name} marked No Show (<2h notice) ({route_txt}) · {freed_lbl} is now empty · Reason: {reason_txt}",
                 "warning",
             )
             if prev_driver_id:
                 create_notification(
                     "DRIVER",
                     prev_driver_id,
-                    "Passenger No Show",
-                    f"{cust_name} marked No Show ({rr['pickup_address']}) · Reason: {reason_txt}. Seat freed.",
+                    f"{freed_lbl} Empty — No Show",
+                    f"{cust_name} marked No Show ({rr['pickup_address']}) · Reason: {reason_txt}. {freed_lbl} is now empty.",
                     "warning",
                 )
-            _emit_dispatch_update("ATTENDANCE", {"requestId": req_id, "attendance": "NOT_COMING", "customerId": rr["customer_id"], "driverId": prev_driver_id})
-            return JsonResponse({"success": True, "data": {"attendanceStatus": "NOT_COMING", "hiddenFromAdmin": False}})
+            _emit_dispatch_update("ATTENDANCE", {"requestId": req_id, "attendance": "NOT_COMING", "customerId": rr["customer_id"], "driverId": prev_driver_id, "seatEmpty": True, "freedSeats": freed_seats})
+            return JsonResponse({"success": True, "data": {"attendanceStatus": "NOT_COMING", "hiddenFromAdmin": False, "seatEmpty": True, "freedSeats": freed_seats}})
         if status != "CANCELLED":
             return JsonResponse({"success": False, "message": "Employees can only cancel or reschedule their own request"}, status=403)
     elif role == "DRIVER":
@@ -1012,6 +1036,9 @@ def update_dispatch_status(request, req_id: str):
         return JsonResponse({"success": False, "message": "Access denied"}, status=403)
 
     if status == "CANCELLED":
+        prev_driver_id = rr.get("driver_id")
+        freed_seats = _parse_seats(rr.get("assigned_seats"))
+        freed_lbl = f"Seat {', '.join(freed_seats)}" if freed_seats else "Seat"
         cancel_reason = (body.get("cancelReason") or body.get("reason") or "").strip()
         if not cancel_reason:
             cancel_reason = "Cancelled by Passenger" if role == "CUSTOMER" else f"Cancelled by {role.title()}"
@@ -1028,6 +1055,7 @@ def update_dispatch_status(request, req_id: str):
             """,
             [role, cancel_reason, now_iso, now_iso, req_id],
         )
+        _sync_driver_vehicle_seats(prev_driver_id)
         from .views_notifications import create_notification
         cust_row = fetch_one("SELECT full_name FROM customers WHERE id = %s", [rr["customer_id"]])
         cust_name = (cust_row or {}).get("full_name") or "Passenger"
@@ -1035,16 +1063,16 @@ def update_dispatch_status(request, req_id: str):
         create_notification(
             "ADMIN",
             "ALL",
-            "Ride Cancelled",
-            f"{cust_name} cancelled ride ({route_txt}) · Reason: {cancel_reason}",
+            f"{freed_lbl} Empty — Booking Cancelled",
+            f"{cust_name} cancelled booking ({route_txt}) · {freed_lbl} is now empty · Reason: {cancel_reason}",
             "warning",
         )
-        if rr.get("driver_id"):
+        if prev_driver_id:
             create_notification(
                 "DRIVER",
-                rr["driver_id"],
-                "Passenger Cancelled",
-                f"{cust_name} cancelled ride ({rr['pickup_address']}) · Reason: {cancel_reason}. Seat freed.",
+                prev_driver_id,
+                f"{freed_lbl} Empty — Booking Cancelled",
+                f"{cust_name} cancelled booking ({rr['pickup_address']}) · Reason: {cancel_reason}. {freed_lbl} is now empty.",
                 "warning",
             )
     else:

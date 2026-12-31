@@ -679,9 +679,9 @@ export const UberTripDetailsModal: React.FC<UberTripDetailsModalProps> = ({
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '10px 12px', borderRadius: 12, background: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B', fontSize: 12.5 }}>
                       <XCircle size={16} style={{ marginTop: 1, flexShrink: 0 }} />
                       <div>
-                        <strong>{empStatus === 'NOT_COMING' ? 'No Show' : 'Cancelled'}</strong>
+                        <strong>{empStatus === 'NOT_COMING' ? 'No Show · Seat Empty' : 'Seat Empty · Booking Cancelled'}</strong>
                         {it.cancelledAt ? ` · ${fmtDateShort(it.cancelledAt)} ${fmtHM(it.cancelledAt)}` : ''}
-                        <div style={{ marginTop: 2, fontWeight: 600 }}>{it.cancelReason || 'Cancelled by employee'}</div>
+                        <div style={{ marginTop: 2, fontWeight: 600 }}>{it.cancelReason || 'Booking cancelled — seat is now empty'}</div>
                       </div>
                     </div>
                   )}
