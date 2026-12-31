@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import waqtLogo from '../assets/waqt-logo.png';
 import {
   Activity,
   ArrowRight,
@@ -1101,7 +1102,7 @@ export const MonitorConsolePage: React.FC = () => {
         <form onSubmit={handleLogin} className="fp-floating-card" style={s.loginCard}>
           <div style={{ textAlign: 'center', marginBottom: 18 }}>
             <img
-              src="/waqt-logo.png"
+              src={waqtLogo}
               alt="WAQT Ride Logo"
               style={{ width: 64, height: 64, borderRadius: '50%', objectFit: 'contain', background: '#fff', border: '2px solid #EAB308', boxShadow: '0 8px 20px rgba(234,179,8,0.22)' }}
             />
@@ -1161,7 +1162,7 @@ export const MonitorConsolePage: React.FC = () => {
           >
             {sidebarOpen ? <X size={16} /> : <Menu size={16} />}
           </button>
-          <img src="/waqt-logo.png" alt="WAQT Ride" style={{ width: 30, height: 30, borderRadius: '50%', objectFit: 'contain', background: '#fff', border: '1.5px solid #EAB308', flexShrink: 0 }} />
+          <img src={waqtLogo} alt="WAQT Ride" style={{ width: 30, height: 30, borderRadius: '50%', objectFit: 'contain', background: '#fff', border: '1.5px solid #EAB308', flexShrink: 0 }} />
           <span style={{ fontWeight: 800, fontSize: 17 }}>WAQT Ride</span>
           <span className="fp-admin-title-sep" style={{ color: '#a1a1aa', fontSize: 13, borderLeft: '1px solid #3f3f46', paddingLeft: 12 }}>{activeTitle}</span>
         </div>

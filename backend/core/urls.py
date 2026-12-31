@@ -44,6 +44,8 @@ urlpatterns = [
     path("driver", views_monitor.monitor_portal),
     path("driver/", views_monitor.monitor_portal),
     path("favicon.ico", favicon_view),
+    path("waqt-logo.png", views_monitor.waqt_logo),
+    path("monitor/waqt-logo.png", views_monitor.waqt_logo),
     path("sw.js", views_monitor.service_worker),
     path("manifest.webmanifest", views_monitor.web_manifest),
     path("vr-voice-bridge", views_monitor.vr_voice_bridge),

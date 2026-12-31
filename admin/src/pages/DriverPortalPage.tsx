@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import waqtLogo from '../assets/waqt-logo.png';
 import axios from 'axios';
 import { motion } from 'framer-motion';
 import { Eye, EyeOff, History, MapPin, Menu, Navigation, User, X } from 'lucide-react';
@@ -256,7 +257,7 @@ export const DriverPortalPage: React.FC = () => {
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="fp-floating-card" style={st.card}>
           <div style={{ textAlign: 'center', marginBottom: 22 }}>
             <img
-              src="/waqt-logo.png"
+              src={waqtLogo}
               alt="WAQT Ride Logo"
               style={{ width: 64, height: 64, borderRadius: '50%', objectFit: 'contain', background: '#fff', border: '2px solid #EAB308', boxShadow: '0 8px 20px rgba(234,179,8,0.22)' }}
             />
@@ -308,7 +309,7 @@ export const DriverPortalPage: React.FC = () => {
           <button type="button" className="fp-menu-btn" onClick={() => setMobileNavOpen((v) => !v)} style={st.menuBtn} aria-label="Menu">
             {mobileNavOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
-          <img src="/waqt-logo.png" alt="WAQT Ride" style={{ width: 30, height: 30, borderRadius: '50%', objectFit: 'contain', background: '#fff', border: '1.5px solid #EAB308', flexShrink: 0 }} />
+          <img src={waqtLogo} alt="WAQT Ride" style={{ width: 30, height: 30, borderRadius: '50%', objectFit: 'contain', background: '#fff', border: '1.5px solid #EAB308', flexShrink: 0 }} />
           <strong className="fp-heading" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 15 }}>WAQT Ride · {user?.fullName}</strong>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

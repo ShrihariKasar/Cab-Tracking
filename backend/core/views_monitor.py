@@ -34,6 +34,14 @@ def monitor_asset(_request, asset_path: str):
     return HttpResponse(target.read_bytes(), content_type=ctype or "application/octet-stream")
 
 
+def waqt_logo(_request):
+    dist_dir = _resolve_dist_dir()
+    target = dist_dir / "waqt-logo.png"
+    if not target.is_file():
+        return HttpResponseNotFound("Logo not found")
+    return HttpResponse(target.read_bytes(), content_type="image/png")
+
+
 def app_version(_request):
     env_code = (os.getenv("APP_LATEST_VERSION_CODE") or "").strip()
     env_url = (os.getenv("APP_APK_URL") or "").strip()
