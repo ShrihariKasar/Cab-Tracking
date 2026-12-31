@@ -201,3 +201,83 @@ class DjangoCoreUnitTests(SimpleTestCase):
             )
             self.assertEqual(p_adm.status_code, 201)
             self.assertEqual(p_adm.json()["data"]["slotTime"], "11:00")
+
+    def test_reassign_driver_ride(self):
+        from unittest.mock import patch
+        c = Client()
+        admin_tok = sign_token({"sub": "a-1", "role": "ADMIN", "mobileNumber": "+15550000001", "fullName": "Admin"})
+        drv_tok = sign_token({"sub": "d-1", "role": "DRIVER", "mobileNumber": "+15550001111", "fullName": "Driver 1"})
+
+        # Non-admin gets 403
+        forb = c.post(
+            "/api/dispatch/reassign-driver",
+            data=json.dumps({"fromDriverId": "d-1", "toDriverId": "d-2"}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {drv_tok}",
+        )
+        self.assertEqual(forb.status_code, 403)
+
+        # Same driver gets 400
+        with patch("core.views_dispatch.ensure_dispatch_table"):
+            same = c.post(
+                "/api/dispatch/reassign-driver",
+                data=json.dumps({"fromDriverId": "d-1", "toDriverId": "d-1"}),
+                content_type="application/json",
+                HTTP_AUTHORIZATION=f"Bearer {admin_tok}",
+            )
+        self.assertEqual(same.status_code, 400)
+
+        def fake_fetch_one(sql, params=None):
+            if "FROM drivers d" in sql and params == ["d-1"]:
+                return {"id": "d-1", "full_name": "Rajesh Patil", "registration_number": "MH-12-FP-1001"}
+            if "FROM drivers d" in sql and params == ["d-2"]:
+                return {
+                    "id": "d-2",
+                    "full_name": "Suresh Jadhav",
+                    "vehicle_id": "v-2",
+                    "registration_number": "MH-12-FP-1002",
+                    "car_type": "SUV",
+                    "total_seats": 6,
+                }
+            return None
+
+        def fake_fetch_all(sql, params=None):
+            if "SELECT * FROM ride_requests" in sql:
+                return [
+                    {
+                        "id": "rr-1",
+                        "customer_id": "u-1",
+                        "seats_requested": 1,
+                        "boarding_otp": "4321",
+                        "otp_verified": 0,
+                    }
+                ]
+            return []
+
+        exec_calls = []
+        notifs = []
+        with (
+            patch("core.views_dispatch.ensure_dispatch_table"),
+            patch("core.views_dispatch.fetch_one", side_effect=fake_fetch_one),
+            patch("core.views_dispatch.fetch_all", side_effect=fake_fetch_all),
+            patch("core.views_dispatch.execute", side_effect=lambda sql, params=None: exec_calls.append((sql, params))),
+            patch("core.views_notifications.create_notification", side_effect=lambda *a, **kw: notifs.append(a)),
+            patch("core.views_dispatch._emit_dispatch_update"),
+        ):
+            resp = c.post(
+                "/api/dispatch/reassign-driver",
+                data=json.dumps({"fromDriverId": "d-1", "toDriverId": "d-2", "reason": "Vehicle breakdown"}),
+                content_type="application/json",
+                HTTP_AUTHORIZATION=f"Bearer {admin_tok}",
+            )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["reassignedCount"], 1)
+        self.assertEqual(data["toDriverId"], "d-2")
+        self.assertEqual(data["newDriverName"], "Suresh Jadhav")
+        self.assertTrue(any("driver_accepted = 0" in sql for sql, _ in exec_calls))
+        # Notifies customer, old driver, new driver, and admin log
+        roles_notified = [n[0] for n in notifs]
+        self.assertIn("CUSTOMER", roles_notified)
+        self.assertEqual(roles_notified.count("DRIVER"), 2)
+        self.assertIn("ADMIN", roles_notified)

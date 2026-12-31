@@ -140,6 +140,39 @@ export const MonitorConsolePage: React.FC = () => {
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [kycRejectModal, setKycRejectModal] = useState<{ id: string; name: string; note: string } | null>(null);
   const [viewRideDetail, setViewRideDetail] = useState<any | null>(null);
+  const [reassignModal, setReassignModal] = useState<{
+    fromDriverId: string;
+    fromDriverName: string;
+    fromVehicleReg: string;
+    passengerCount: number;
+    seatsNeeded: number;
+    requestIds?: string[];
+    toDriverId: string;
+    reason: string;
+  } | null>(null);
+  const [reassignBusy, setReassignBusy] = useState(false);
+  const openReassignDriverModal = (
+    fromDriverId: string,
+    fromDriverName: string,
+    fromVehicleReg: string,
+    passengerCount: number,
+    seatsNeeded: number,
+    requestIds?: string[]
+  ) => {
+    const candidates = dispatchCars.filter((c) => c.driverId && c.driverId !== fromDriverId);
+    const eligible = candidates.find((c) => Math.max(0, Number(c.totalSeats || 4) - Number(c.filledSeats || 0)) >= seatsNeeded);
+    const fallbackDriver = drivers.find((d) => d.id && d.id !== fromDriverId && d.vehicleRegistration);
+    setReassignModal({
+      fromDriverId,
+      fromDriverName: fromDriverName || 'Driver',
+      fromVehicleReg: fromVehicleReg || '—',
+      passengerCount,
+      seatsNeeded: Math.max(0, seatsNeeded),
+      requestIds: requestIds && requestIds.length > 0 ? requestIds : undefined,
+      toDriverId: eligible?.driverId || fallbackDriver?.id || '',
+      reason: '',
+    });
+  };
   const askConfirm = (title: string, description: string, onConfirm: () => Promise<void> | void, variant: 'danger' | 'warning' | 'primary' = 'danger', confirmLabel = 'Confirm') => {
     setConfirmDlg({ title, description, confirmLabel, variant, onConfirm });
   };
@@ -1548,14 +1581,36 @@ export const MonitorConsolePage: React.FC = () => {
                             </div>
                           )}
 
-                          <div style={{ marginTop: 'auto', paddingTop: 6, display: 'flex', gap: 8 }}>
+                          <div style={{ marginTop: 'auto', paddingTop: 6, display: 'flex', gap: 6 }}>
                             {r.driverId && (
                               <button
                                 type="button"
-                                style={{ ...s.btnLightSm, flex: 1, justifyContent: 'center', display: 'inline-flex', alignItems: 'center', padding: '5px 8px', whiteSpace: 'nowrap' }}
+                                style={{ ...s.btnLightSm, flex: 1, justifyContent: 'center', display: 'inline-flex', alignItems: 'center', padding: '5px 7px', fontSize: 11.5, whiteSpace: 'nowrap' }}
                                 onClick={() => { setSelectedDriverId(r.driverId); switchNav('map'); }}
                               >
                                 Live Map
+                              </button>
+                            )}
+                            {r.status === 'RIDE_STARTED' && r.driverId && !isMaster && (
+                              <button
+                                type="button"
+                                style={{ ...s.btnLightSm, flex: 1, justifyContent: 'center', display: 'inline-flex', alignItems: 'center', gap: 4, padding: '5px 7px', fontSize: 11.5, color: '#b45309', borderColor: '#fcd34d', background: '#fffbeb', whiteSpace: 'nowrap' }}
+                                onClick={() => {
+                                  const dispatchIds = items.filter((it) => it._source === 'DISPATCH' && it.id).map((it) => it.id);
+                                  const seatsNeeded = items
+                                    .filter((it) => it._source === 'DISPATCH')
+                                    .reduce((acc, it) => acc + Math.max(1, Number(it.seatsRequested || 1)), 0);
+                                  openReassignDriverModal(
+                                    r.driverId,
+                                    r.driverName,
+                                    r.vehicleRegistration || '',
+                                    dispatchIds.length || items.length,
+                                    seatsNeeded || 1,
+                                    dispatchIds.length > 0 ? dispatchIds : undefined
+                                  );
+                                }}
+                              >
+                                Reassign
                               </button>
                             )}
                             <button
@@ -1566,8 +1621,8 @@ export const MonitorConsolePage: React.FC = () => {
                                 color: '#fff',
                                 border: 'none',
                                 borderRadius: 10,
-                                padding: '5px 8px',
-                                fontSize: 12,
+                                padding: '5px 7px',
+                                fontSize: 11.5,
                                 fontWeight: 700,
                                 cursor: 'pointer',
                                 display: 'inline-flex',
@@ -2983,9 +3038,31 @@ export const MonitorConsolePage: React.FC = () => {
                                   </div>
                                 </div>
                                 {grp.driverId && (
-                                  <button type="button" style={s.btnLightSm} onClick={() => { setSelectedDriverId(grp.driverId); switchNav('map'); }}>
-                                    Live Map
-                                  </button>
+                                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                    <button type="button" style={s.btnLightSm} onClick={() => { setSelectedDriverId(grp.driverId); switchNav('map'); }}>
+                                      Live Map
+                                    </button>
+                                    {!isMaster && (
+                                      <button
+                                        type="button"
+                                        style={{ ...s.btnLightSm, color: '#b45309', borderColor: '#fcd34d', background: '#fffbeb' }}
+                                        onClick={() => {
+                                          const reqIds = grp.passengers.map((p: any) => p.id).filter(Boolean);
+                                          const needed = grp.passengers.reduce((acc: number, p: any) => acc + Math.max(1, Number(p.seatsRequested || 1)), 0);
+                                          openReassignDriverModal(
+                                            grp.driverId,
+                                            grp.driverName,
+                                            grp.vehicleRegistration || '',
+                                            grp.passengers.length,
+                                            needed,
+                                            reqIds.length > 0 ? reqIds : undefined
+                                          );
+                                        }}
+                                      >
+                                        Reassign
+                                      </button>
+                                    )}
+                                  </div>
                                 )}
                               </div>
                               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -6011,6 +6088,28 @@ export const MonitorConsolePage: React.FC = () => {
                       Live Map
                     </button>
                   )}
+                  {r.status === 'RIDE_STARTED' && r.driverId && !isMaster && (
+                    <button
+                      type="button"
+                      style={{ ...s.btnLightSm, color: '#b45309', borderColor: '#fcd34d', background: '#fffbeb', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                      onClick={() => {
+                        const dispatchIds = items.filter((it: any) => it._source === 'DISPATCH' && it.id).map((it: any) => it.id);
+                        const seatsNeeded = items
+                          .filter((it: any) => it._source === 'DISPATCH')
+                          .reduce((acc: number, it: any) => acc + Math.max(1, Number(it.seatsRequested || 1)), 0);
+                        openReassignDriverModal(
+                          r.driverId,
+                          r.driverName,
+                          r.vehicleRegistration || '',
+                          dispatchIds.length || items.length,
+                          seatsNeeded || 1,
+                          dispatchIds.length > 0 ? dispatchIds : undefined
+                        );
+                      }}
+                    >
+                      <ArrowRightLeft size={13} /> Reassign Driver
+                    </button>
+                  )}
                   <button
                     type="button"
                     aria-label="Close ride details"
@@ -6122,6 +6221,173 @@ export const MonitorConsolePage: React.FC = () => {
           }
         }}
       />
+
+      {reassignModal && (() => {
+        const carList = dispatchCars.length > 0
+          ? dispatchCars
+          : drivers
+              .filter((d) => Boolean(d.vehicleRegistration))
+              .map((d) => ({
+                driverId: d.id,
+                driverName: d.fullName,
+                vehicleRegistration: d.vehicleRegistration,
+                vehicleModel: d.vehicleModel || d.carType || 'Vehicle',
+                carType: d.carType || 'Sedan',
+                totalSeats: Number(d.totalSeats || 4),
+                filledSeats: 0,
+              }));
+        const targetOptions = carList
+          .filter((c) => c.driverId && c.driverId !== reassignModal.fromDriverId)
+          .map((c) => {
+            const total = Number(c.totalSeats || 4);
+            const filled = Number(c.filledSeats || 0);
+            const free = Math.max(0, total - filled);
+            return {
+              value: c.driverId,
+              label: `${c.driverName} • ${c.vehicleRegistration || 'Vehicle'} (${c.carType || 'Sedan'})`,
+              sublabel: `${free}/${total} seats free`,
+              disabled: reassignModal.seatsNeeded > 0 && free < reassignModal.seatsNeeded,
+            };
+          });
+        const REASSIGN_REASONS = ['Vehicle breakdown', 'Driver delay', 'Driver unavailable', 'Route adjustment'];
+        return (
+          <div style={{ ...s.modalBackdrop, zIndex: 2200 }} onClick={() => !reassignBusy && setReassignModal(null)}>
+            <form
+              style={{
+                width: '100%',
+                maxWidth: 480,
+                background: 'var(--fp-surface, #fff)',
+                borderRadius: 20,
+                padding: 22,
+                boxShadow: '0 24px 60px rgba(15,23,42,0.28)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 14,
+              }}
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!reassignModal.toDriverId) {
+                  toast('Please select a new driver', 'error');
+                  return;
+                }
+                setReassignBusy(true);
+                try {
+                  const res = await adminApi.post('/dispatch/reassign-driver', {
+                    fromDriverId: reassignModal.fromDriverId,
+                    toDriverId: reassignModal.toDriverId,
+                    requestIds: reassignModal.requestIds,
+                    reason: reassignModal.reason.trim() || undefined,
+                  });
+                  const d = res.data?.data || {};
+                  toast(`Ride reassigned to ${d.newDriverName || 'new driver'} (${d.newVehicleRegistration || 'Vehicle'})`);
+                  setReassignModal(null);
+                  setViewRideDetail(null);
+                  loadAll();
+                } catch (err: any) {
+                  toast(err?.response?.data?.message || 'Unable to reassign ride', 'error');
+                } finally {
+                  setReassignBusy(false);
+                }
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                <div>
+                  <strong style={{ fontSize: 17 }}>Reassign Ride to Another Driver</strong>
+                  <div style={{ ...s.muted, marginTop: 3 }}>
+                    Move active passengers &amp; live ride to a new driver and notify everyone instantly.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => !reassignBusy && setReassignModal(null)}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
+                  aria-label="Close reassign modal"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div style={{ padding: '10px 12px', borderRadius: 12, background: '#fffbeb', border: '1px solid #fde68a', fontSize: 12.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <div>
+                  <div style={{ fontSize: 10.5, fontWeight: 800, color: '#92400e', textTransform: 'uppercase' }}>Current Driver</div>
+                  <div style={{ fontWeight: 800, color: '#0f172a', marginTop: 2 }}>{reassignModal.fromDriverName}</div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <span style={{ padding: '2px 8px', borderRadius: 6, background: '#fef3c7', color: '#78350f', fontWeight: 800, fontSize: 11.5, fontFamily: 'monospace' }}>
+                    {reassignModal.fromVehicleReg}
+                  </span>
+                  <div style={{ fontSize: 11, color: '#92400e', marginTop: 3, fontWeight: 700 }}>
+                    {reassignModal.passengerCount} ride(s) · {reassignModal.seatsNeeded} seat(s)
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label style={s.lbl}>Select New Driver &amp; Vehicle <span style={{ color: '#dc2626' }}>*</span></label>
+                {targetOptions.length === 0 ? (
+                  <div style={{ ...s.muted, padding: '8px 0' }}>No other drivers with an assigned vehicle are available.</div>
+                ) : (
+                  <SearchableSelect
+                    value={reassignModal.toDriverId}
+                    onChange={(v) => setReassignModal((m) => (m ? { ...m, toDriverId: v } : m))}
+                    placeholder="Choose new driver..."
+                    searchPlaceholder="Search driver name, plate, or vehicle..."
+                    options={targetOptions}
+                  />
+                )}
+              </div>
+
+              <div>
+                <label style={s.lbl}>Reason (Optional)</label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                  {REASSIGN_REASONS.map((preset) => {
+                    const active = reassignModal.reason === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setReassignModal((m) => (m ? { ...m, reason: active ? '' : preset } : m))}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: 999,
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          border: active ? '1.5px solid #d97706' : '1px solid var(--fp-border, #cbd5e1)',
+                          background: active ? '#fef3c7' : 'var(--fp-surface, #fff)',
+                          color: active ? '#92400e' : '#334155',
+                        }}
+                      >
+                        {preset}
+                      </button>
+                    );
+                  })}
+                </div>
+                <input
+                  style={s.inp}
+                  placeholder="Enter reason for reassignment..."
+                  value={reassignModal.reason}
+                  onChange={(e) => setReassignModal((m) => (m ? { ...m, reason: e.target.value } : m))}
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
+                <button type="button" style={s.btnLight} disabled={reassignBusy} onClick={() => setReassignModal(null)}>
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={reassignBusy || !reassignModal.toDriverId}
+                  style={{ ...s.btnDark, background: '#d97706', display: 'inline-flex', alignItems: 'center', gap: 6, opacity: !reassignModal.toDriverId ? 0.5 : 1 }}
+                >
+                  <ArrowRightLeft size={14} /> {reassignBusy ? 'Reassigning...' : 'Confirm Reassign'}
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
 
       <nav className="fp-mobile-bottom-nav" aria-label="Quick Actions">
         {(isMaster

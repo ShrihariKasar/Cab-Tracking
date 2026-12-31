@@ -117,6 +117,7 @@ urlpatterns = [
     path("api/dispatch/requests/<str:req_id>/assign", views_dispatch.assign_car_to_request),
     path("api/dispatch/requests/<str:req_id>/status", views_dispatch.update_dispatch_status),
     path("api/dispatch/assign-club", views_dispatch.assign_club_to_car),
+    path("api/dispatch/reassign-driver", views_dispatch.reassign_driver_ride),
     path("api/dispatch/vr-call", views_dispatch.initiate_vr_call),
     path("api/notifications", views_notifications.notifications_list),
     path("api/notifications/read", views_notifications.notifications_mark_read),

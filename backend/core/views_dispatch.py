@@ -1165,6 +1165,169 @@ def assign_club_to_car(request):
     return JsonResponse({"success": True, "data": {"assignedCount": assigned_count, "skippedCount": skipped_count}})
 
 
+@require_auth
+@require_admin
+def reassign_driver_ride(request):
+    ensure_dispatch_table()
+    if request.method != "POST":
+        return JsonResponse({"success": False, "message": "Method not allowed"}, status=405)
+
+    body = json_body(request)
+    from_driver_id = (body.get("fromDriverId") or "").strip()
+    to_driver_id = (body.get("toDriverId") or "").strip()
+    req_ids = body.get("requestIds")
+    reason = (body.get("reason") or "").strip()
+
+    if not from_driver_id or not to_driver_id:
+        return JsonResponse({"success": False, "message": "fromDriverId and toDriverId are required"}, status=400)
+    if from_driver_id == to_driver_id:
+        return JsonResponse({"success": False, "message": "Please select a different driver to reassign the ride"}, status=400)
+
+    old_drv = fetch_one(
+        """
+        SELECT d.id::text, d.full_name, v.registration_number
+        FROM drivers d
+        LEFT JOIN vehicles v ON v.driver_id = d.id
+        WHERE d.id = %s
+        """,
+        [from_driver_id],
+    )
+    old_name = (old_drv.get("full_name") if old_drv else None) or "Previous Driver"
+
+    new_drv = fetch_one(
+        """
+        SELECT d.id::text, d.full_name, v.id::text AS vehicle_id, v.registration_number,
+               COALESCE(v.car_type, 'Sedan') AS car_type, COALESCE(v.total_seats, 4) AS total_seats
+        FROM drivers d
+        LEFT JOIN vehicles v ON v.driver_id = d.id
+        WHERE d.id = %s
+        """,
+        [to_driver_id],
+    )
+    if not new_drv:
+        return JsonResponse({"success": False, "message": "Target driver not found"}, status=404)
+    if not new_drv.get("vehicle_id"):
+        return JsonResponse({"success": False, "message": "Selected driver has no vehicle assigned"}, status=400)
+
+    if isinstance(req_ids, list) and len(req_ids) > 0:
+        clean_ids = [str(rid).strip() for rid in req_ids if str(rid).strip()]
+        target_reqs = fetch_all(
+            "SELECT * FROM ride_requests WHERE driver_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS') AND id = ANY(%s)",
+            [from_driver_id, clean_ids],
+        )
+    else:
+        target_reqs = fetch_all(
+            "SELECT * FROM ride_requests WHERE driver_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS')",
+            [from_driver_id],
+        )
+
+    active_ride = fetch_one(
+        "SELECT id::text, driver_id::text, vehicle_id::text FROM rides WHERE driver_id = %s AND status = 'RIDE_STARTED' ORDER BY start_time DESC LIMIT 1",
+        [from_driver_id],
+    )
+
+    if not target_reqs and not active_ride:
+        return JsonResponse({"success": False, "message": "No active ride found for this driver to reassign"}, status=400)
+
+    total_seats = int(new_drv["total_seats"] or 4)
+    base_layout = list(SEATS_BY_TYPE.get(new_drv["car_type"], SEATS_BY_TYPE["Sedan"]))
+    if len(base_layout) < total_seats:
+        base_layout.extend([f"S{i}" for i in range(len(base_layout) + 1, total_seats + 1)])
+    layout = base_layout[:total_seats]
+
+    existing_on_new = fetch_all(
+        "SELECT assigned_seats FROM ride_requests WHERE driver_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS')",
+        [to_driver_id],
+    )
+    used: list[str] = []
+    for o in existing_on_new:
+        used.extend(_parse_seats(o.get("assigned_seats")))
+
+    free_seats = [s for s in layout if s not in used]
+    total_needed = sum(int(rr.get("seats_requested") or 1) for rr in target_reqs)
+    if total_needed > len(free_seats):
+        return JsonResponse(
+            {"success": False, "message": f"Target vehicle only has {len(free_seats)} free seat(s), needs {total_needed}."},
+            status=400,
+        )
+
+    new_reg = new_drv.get("registration_number") or "Assigned Vehicle"
+    now_iso = datetime.now(timezone.utc).isoformat()
+    from .views_notifications import create_notification
+
+    for rr in target_reqs:
+        needed = int(rr.get("seats_requested") or 1)
+        allocated = free_seats[:needed]
+        free_seats = free_seats[needed:]
+        otp = rr.get("boarding_otp") or f"{1000 + secrets.randbelow(9000)}"
+        new_status = "IN_PROGRESS" if rr.get("otp_verified") == 1 else "ASSIGNED"
+        execute(
+            """
+            UPDATE ride_requests
+            SET driver_id = %s, vehicle_id = %s, assigned_seats = %s,
+                boarding_otp = %s, driver_accepted = 0, status = %s, updated_at = %s
+            WHERE id = %s
+            """,
+            [to_driver_id, new_drv["vehicle_id"], json.dumps(allocated), otp, new_status, now_iso, rr["id"]],
+        )
+        seats_txt = ", ".join(allocated)
+        emp_msg = f"Your ride has been reassigned from {old_name} to {new_drv['full_name']} ({new_reg}) • Seat(s): {seats_txt}"
+        if reason:
+            emp_msg += f" · Reason: {reason}"
+        create_notification("CUSTOMER", rr["customer_id"], "Driver Reassigned", emp_msg, "warning")
+
+    if active_ride:
+        new_drv_active = fetch_one(
+            "SELECT id::text FROM rides WHERE driver_id = %s AND status = 'RIDE_STARTED' LIMIT 1",
+            [to_driver_id],
+        )
+        if not new_drv_active:
+            execute(
+                "UPDATE rides SET driver_id = %s, vehicle_id = %s WHERE id = %s",
+                [to_driver_id, new_drv["vehicle_id"], active_ride["id"]],
+            )
+        else:
+            execute(
+                "UPDATE rides SET status = 'RIDE_ENDED', end_time = NOW() WHERE id = %s",
+                [active_ride["id"]],
+            )
+
+    count = len(target_reqs)
+    reason_suffix = f" · Reason: {reason}" if reason else ""
+    create_notification(
+        "DRIVER",
+        from_driver_id,
+        "Ride Reassigned by Admin",
+        f"{count} employee ride(s) reassigned to {new_drv['full_name']} ({new_reg}).{reason_suffix}",
+        "warning",
+    )
+    create_notification(
+        "DRIVER",
+        to_driver_id,
+        "Ride Reassigned to You — Accept Now",
+        f"{count} employee ride(s) reassigned from {old_name}. Open app and tap Accept Ride.{reason_suffix}",
+        "success",
+    )
+    create_notification(
+        "ADMIN",
+        None,
+        "Ride Reassigned",
+        f"{count} employee ride(s) moved from {old_name} → {new_drv['full_name']} ({new_reg}).{reason_suffix}",
+        "info",
+    )
+    _emit_dispatch_update("REASSIGNED", {"fromDriverId": from_driver_id, "toDriverId": to_driver_id, "reassignedCount": count})
+    return JsonResponse({
+        "success": True,
+        "data": {
+            "fromDriverId": from_driver_id,
+            "toDriverId": to_driver_id,
+            "newDriverName": new_drv["full_name"],
+            "newVehicleRegistration": new_reg,
+            "reassignedCount": count,
+        },
+    })
+
+
 def get_webrtc_ice_servers() -> list[dict]:
     servers: list[dict] = [
         {"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun2.l.google.com:19302"]},
