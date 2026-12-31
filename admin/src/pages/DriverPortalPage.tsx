@@ -295,7 +295,7 @@ export const DriverPortalPage: React.FC = () => {
             onSelectNotification={(n) => {
               const txt = `${n.title || ''} ${n.message || ''}`.toLowerCase();
               const nextTab: 'ASSIGNED' | 'HISTORY' =
-                txt.includes('cancel') || txt.includes('completed') || txt.includes('not coming')
+                txt.includes('cancel') || txt.includes('completed') || txt.includes('not coming') || txt.includes('no show')
                   ? 'HISTORY'
                   : 'ASSIGNED';
               setDriverTab(nextTab);
@@ -501,7 +501,7 @@ export const DriverPortalPage: React.FC = () => {
                             cursor: 'pointer',
                           }}
                         >
-                          {f.replace('_', ' ')} ({cnt})
+                          {f === 'NOT_COMING' ? 'NO SHOW' : f.replace('_', ' ')} ({cnt})
                         </button>
                       );
                     })}

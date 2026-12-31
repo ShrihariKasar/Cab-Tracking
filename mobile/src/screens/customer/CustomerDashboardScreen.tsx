@@ -157,6 +157,16 @@ export const CustomerDashboardScreen: React.FC = () => {
   });
 
   const [sosOpen, setSosOpen] = useState(false);
+  const [cancelPrompt, setCancelPrompt] = useState<{ id: string; mode: 'CANCEL' | 'NO_SHOW'; reason: string } | null>(null);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const CANCEL_REASON_PRESETS = [
+    'Change of plans',
+    'Work from home / Leave',
+    'Taking personal vehicle',
+    'Booked by mistake',
+    'Driver delay',
+    'Emergency',
+  ];
   const [sosBusy, setSosBusy] = useState(false);
   const [sosNumInput, setSosNumInput] = useState('');
   const [sosMsgInput, setSosMsgInput] = useState('SOS! I need immediate help.');
@@ -334,16 +344,20 @@ export const CustomerDashboardScreen: React.FC = () => {
     }
   };
 
-  const updateAttendance = async (id: string, attendance: 'COMING' | 'NOT_COMING') => {
+  const updateAttendance = async (id: string, attendance: 'COMING' | 'NOT_COMING', reason?: string) => {
     try {
-      const res = await api.patch(`/dispatch/requests/${id}/status`, { action: 'ATTENDANCE', attendance });
+      const res = await api.patch(`/dispatch/requests/${id}/status`, {
+        action: 'ATTENDANCE',
+        attendance,
+        ...(reason ? { cancelReason: reason.trim() } : {}),
+      });
       const hidden = res.data?.data?.hiddenFromAdmin;
       if (attendance === 'COMING') {
         Alert.alert('Updated', 'Marked as Coming.');
       } else if (hidden) {
-        Alert.alert('Not Coming', 'Marked Not Coming (2+ hrs before trip). Seat freed and hidden from Admin list.');
+        Alert.alert('No Show', 'Marked No Show (2+ hrs before trip). Seat freed and hidden from Admin list.');
       } else {
-        Alert.alert('Not Coming', 'Marked Not Coming (within 2 hrs). Admin notified with Not Coming tag.');
+        Alert.alert('No Show', 'Marked No Show (within 2 hrs). Admin notified with No Show tag.');
       }
       loadData();
     } catch (err: any) {
@@ -351,9 +365,9 @@ export const CustomerDashboardScreen: React.FC = () => {
     }
   };
 
-  const cancelRequest = async (id: string) => {
+  const cancelRequest = async (id: string, reason: string) => {
     try {
-      await api.patch(`/dispatch/requests/${id}/status`, { status: 'CANCELLED' });
+      await api.patch(`/dispatch/requests/${id}/status`, { status: 'CANCELLED', cancelReason: reason.trim() });
       Alert.alert('Cancelled', 'Ride cancelled and seat freed.');
       loadData();
     } catch (err: any) {
@@ -732,8 +746,8 @@ export const CustomerDashboardScreen: React.FC = () => {
                         <Text style={styles.guardText}>Guard Assigned</Text>
                       </View>
                     )}
-                    {r.attendanceStatus === 'NOT_COMING' && renderBadge('NOT COMING', 'NOT_COMING')}
-                    {renderBadge(r.status, r.status)}
+                    {r.attendanceStatus === 'NOT_COMING' && renderBadge('NO SHOW', 'NOT_COMING')}
+                    {renderBadge(r.status === 'NOT_COMING' ? 'NO SHOW' : r.status, r.status)}
                   </View>
                 </View>
 
@@ -768,7 +782,6 @@ export const CustomerDashboardScreen: React.FC = () => {
                         </View>
                       </View>
                     ) : null}
-                    {renderCarSeatLayout(r)}
                     {r.boardingOtp && (r.status === 'ASSIGNED' || r.status === 'IN_PROGRESS') ? (
                       <View style={styles.otpBanner}>
                         <View style={styles.flex1}>
@@ -805,12 +818,7 @@ export const CustomerDashboardScreen: React.FC = () => {
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={[styles.actBtn, styles.flex1, { borderColor: '#FECACA' }]}
-                    onPress={() =>
-                      Alert.alert('Cancel Scheduled Ride?', 'Do you really want to cancel this scheduled ride?', [
-                        { text: 'Keep Ride', style: 'cancel' },
-                        { text: 'Yes, Cancel', style: 'destructive', onPress: () => cancelRequest(r.id) },
-                      ])
-                    }
+                    onPress={() => setCancelPrompt({ id: r.id, mode: 'CANCEL', reason: '' })}
                   >
                     <Text style={[styles.actText, { color: '#DC2626' }]}>Cancel Ride</Text>
                   </TouchableOpacity>
@@ -1046,8 +1054,8 @@ export const CustomerDashboardScreen: React.FC = () => {
                               <Text style={styles.guardText}>Guard Assigned</Text>
                             </View>
                           )}
-                          {r.attendanceStatus === 'NOT_COMING' && renderBadge('NOT COMING', 'NOT_COMING')}
-                          {renderBadge(r.status, r.status)}
+                          {r.attendanceStatus === 'NOT_COMING' && renderBadge('NO SHOW', 'NOT_COMING')}
+                          {renderBadge(r.status === 'NOT_COMING' ? 'NO SHOW' : r.status, r.status)}
                         </View>
                       </View>
 
@@ -1080,7 +1088,6 @@ export const CustomerDashboardScreen: React.FC = () => {
                               </View>
                             </View>
                           ) : null}
-                          {renderCarSeatLayout(r)}
                           {r.boardingOtp && (r.status === 'ASSIGNED' || r.status === 'IN_PROGRESS') ? (
                             <View style={styles.otpBanner}>
                               <View style={styles.flex1}>
@@ -1114,14 +1121,9 @@ export const CustomerDashboardScreen: React.FC = () => {
                           </TouchableOpacity>
                           <TouchableOpacity
                             style={[styles.actBtn, styles.flex1, { borderColor: '#FCA5A5' }]}
-                            onPress={() =>
-                              Alert.alert('Mark Not Coming?', 'Do you really want to mark yourself as Not Coming? Any assigned seat will be freed.', [
-                                { text: 'Cancel', style: 'cancel' },
-                                { text: 'Yes, Not Coming', style: 'destructive', onPress: () => updateAttendance(r.id, 'NOT_COMING') },
-                              ])
-                            }
+                            onPress={() => setCancelPrompt({ id: r.id, mode: 'NO_SHOW', reason: '' })}
                           >
-                            <Text style={[styles.actText, { color: '#DC2626' }]}>Not Coming</Text>
+                            <Text style={[styles.actText, { color: '#DC2626' }]}>No Show</Text>
                           </TouchableOpacity>
                         </View>
                         <View style={styles.twoCol}>
@@ -1142,12 +1144,7 @@ export const CustomerDashboardScreen: React.FC = () => {
                           </TouchableOpacity>
                           <TouchableOpacity
                             style={[styles.actBtn, styles.flex1, { borderColor: '#FECACA' }]}
-                            onPress={() =>
-                              Alert.alert('Cancel This Ride?', 'Do you really want to cancel this ride?', [
-                                { text: 'Keep Ride', style: 'cancel' },
-                                { text: 'Yes, Cancel', style: 'destructive', onPress: () => cancelRequest(r.id) },
-                              ])
-                            }
+                            onPress={() => setCancelPrompt({ id: r.id, mode: 'CANCEL', reason: '' })}
                           >
                             <Text style={[styles.actText, { color: '#DC2626' }]}>Cancel Ride</Text>
                           </TouchableOpacity>
@@ -1197,7 +1194,7 @@ export const CustomerDashboardScreen: React.FC = () => {
                       return (
                         <TouchableOpacity key={f} onPress={() => setHistFilter(f)} style={[styles.filterPill, active && styles.filterPillActive]}>
                           <Text style={[styles.filterText, active && styles.filterTextActive]}>
-                            {f.replace('_', ' ')} ({cnt})
+                            {f === 'NOT_COMING' ? 'NO SHOW' : f.replace('_', ' ')} ({cnt})
                           </Text>
                         </TouchableOpacity>
                       );
@@ -1451,6 +1448,82 @@ export const CustomerDashboardScreen: React.FC = () => {
                 </View>
               </>
             )}
+          </View>
+        </View>
+      )}
+
+      {cancelPrompt && (
+        <View style={styles.sosBackdrop}>
+          <View style={styles.sosCard}>
+            <Text style={[styles.sectionTitle, { marginBottom: 4 }]}>
+              {cancelPrompt.mode === 'CANCEL' ? 'Cancel Ride — Reason' : 'Mark No Show — Reason'}
+            </Text>
+            <Text style={styles.metaText}>
+              Select or enter a reason. Any assigned seat will be freed and Admin will be notified.
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginVertical: 10 }}>
+              {CANCEL_REASON_PRESETS.map((preset) => {
+                const selected = cancelPrompt.reason === preset;
+                return (
+                  <TouchableOpacity
+                    key={preset}
+                    onPress={() => setCancelPrompt((p) => (p ? { ...p, reason: preset } : p))}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: selected ? '#DC2626' : Theme.colors.border,
+                      backgroundColor: selected ? '#FEE2E2' : Theme.colors.surfaceMuted,
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: selected ? '#B91C1C' : Theme.colors.text }}>
+                      {preset}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <View style={styles.field}>
+              <Text style={styles.label}>REASON *</Text>
+              <TextInput
+                value={cancelPrompt.reason}
+                onChangeText={(txt) => setCancelPrompt((p) => (p ? { ...p, reason: txt } : p))}
+                placeholder="Enter your reason..."
+                style={styles.input}
+              />
+            </View>
+            <View style={styles.twoCol}>
+              <TouchableOpacity
+                style={[styles.outlineBtn, styles.flex1]}
+                onPress={() => !cancelBusy && setCancelPrompt(null)}
+                disabled={cancelBusy}
+              >
+                <Text style={styles.outlineBtnText}>Keep Ride</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flex1, { backgroundColor: '#DC2626', opacity: !cancelPrompt.reason.trim() ? 0.55 : 1 }]}
+                disabled={cancelBusy || !cancelPrompt.reason.trim()}
+                onPress={async () => {
+                  if (!cancelPrompt.reason.trim()) return;
+                  setCancelBusy(true);
+                  try {
+                    if (cancelPrompt.mode === 'CANCEL') {
+                      await cancelRequest(cancelPrompt.id, cancelPrompt.reason);
+                    } else {
+                      await updateAttendance(cancelPrompt.id, 'NOT_COMING', cancelPrompt.reason);
+                    }
+                    setCancelPrompt(null);
+                  } finally {
+                    setCancelBusy(false);
+                  }
+                }}
+              >
+                <Text style={styles.primaryBtnText}>
+                  {cancelBusy ? 'Submitting...' : cancelPrompt.mode === 'CANCEL' ? 'Confirm Cancel' : 'Confirm No Show'}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       )}

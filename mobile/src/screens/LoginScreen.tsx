@@ -250,7 +250,7 @@ export const LoginScreen: React.FC = () => {
 
                   <Text style={styles.legalHeading}>3. Attendance &amp; Cancellations</Text>
                   <Text style={styles.legalPara}>
-                    Passengers should confirm attendance (I am Coming / Not Coming) at least 2 hours before pickup. Drivers cannot cancel assigned rides and must complete trips via the app to release seats.
+                    Passengers should confirm attendance (I am Coming / No Show) at least 2 hours before pickup. Drivers cannot cancel assigned rides and must complete trips via the app to release seats.
                   </Text>
 
                   <Text style={styles.legalHeading}>4. Safety &amp; Night-Shift Guard</Text>

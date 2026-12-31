@@ -431,7 +431,7 @@ export const DriverDashboardScreen: React.FC = () => {
                     )}
                     {r.attendanceStatus === 'NOT_COMING' && (
                       <View style={[styles.statusBadge, { backgroundColor: 'rgba(239,68,68,0.14)' }]}>
-                        <Text style={[styles.statusText, { color: '#DC2626' }]}>NOT COMING</Text>
+                        <Text style={[styles.statusText, { color: '#DC2626' }]}>NO SHOW</Text>
                       </View>
                     )}
                   </View>

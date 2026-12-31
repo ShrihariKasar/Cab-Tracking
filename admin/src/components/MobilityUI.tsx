@@ -93,7 +93,7 @@ export const StatusBadge: React.FC<{ status: string; label?: string }> = ({ stat
         whiteSpace: 'nowrap',
       }}
     >
-      {label || status}
+      {label || (s === 'NOT_COMING' ? 'NO SHOW' : status)}
     </span>
   );
 };

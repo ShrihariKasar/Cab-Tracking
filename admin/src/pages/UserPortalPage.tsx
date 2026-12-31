@@ -79,6 +79,16 @@ export const UserPortalPage: React.FC = () => {
     action: (() => Promise<void>) | null;
   }>({ open: false, title: '', description: '', confirmLabel: 'Confirm', variant: 'danger', action: null });
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [cancelModal, setCancelModal] = useState<{ id: string; mode: 'CANCEL' | 'NO_SHOW'; reason: string } | null>(null);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const CANCEL_REASON_PRESETS = [
+    'Change of plans',
+    'Work from home / Leave',
+    'Taking personal vehicle',
+    'Booked by mistake',
+    'Driver delay',
+    'Emergency',
+  ];
 
   // Profile
   const [editingProfile, setEditingProfile] = useState(false);
@@ -238,9 +248,13 @@ export const UserPortalPage: React.FC = () => {
     }
   };
 
-  const cancelRequest = async (id: string) => {
+  const cancelRequest = async (id: string, reason: string) => {
     try {
-      await api.patch(`/dispatch/requests/${id}/status`, { status: 'CANCELLED' }, { headers: { Authorization: `Bearer ${token}` } });
+      await api.patch(
+        `/dispatch/requests/${id}/status`,
+        { status: 'CANCELLED', cancelReason: reason.trim() },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
       toast('Ride cancelled & seat freed', 'info');
       loadData();
     } catch (err: any) {
@@ -268,20 +282,20 @@ export const UserPortalPage: React.FC = () => {
     }
   };
 
-  const updateAttendance = async (id: string, attendance: 'COMING' | 'NOT_COMING') => {
+  const updateAttendance = async (id: string, attendance: 'COMING' | 'NOT_COMING', reason?: string) => {
     try {
       const res = await api.patch(
         `/dispatch/requests/${id}/status`,
-        { action: 'ATTENDANCE', attendance },
+        { action: 'ATTENDANCE', attendance, ...(reason ? { cancelReason: reason.trim() } : {}) },
         { headers: { Authorization: `Bearer ${token}` } }
       );
       const hidden = res.data?.data?.hiddenFromAdmin;
       if (attendance === 'COMING') {
         toast('Marked as Coming!');
       } else if (hidden) {
-        toast('Marked Not Coming (2+ hrs before trip) — removed from Admin list & seat freed.', 'info');
+        toast('Marked No Show (2+ hrs before trip) — removed from Admin list & seat freed.', 'info');
       } else {
-        toast('Marked Not Coming (within 2 hrs) — Admin notified with Not Coming tag.', 'info');
+        toast('Marked No Show (within 2 hrs) — Admin notified with No Show tag.', 'info');
       }
       loadData();
     } catch (err: any) {
@@ -403,7 +417,7 @@ export const UserPortalPage: React.FC = () => {
             onSelectNotification={(n) => {
               const txt = `${n.title || ''} ${n.message || ''}`.toLowerCase();
               const nextTab: 'REQUESTS' | 'SCHEDULE' | 'HISTORY' =
-                txt.includes('cancel') || txt.includes('completed') || txt.includes('not coming')
+                txt.includes('cancel') || txt.includes('completed') || txt.includes('not coming') || txt.includes('no show')
                   ? 'HISTORY'
                   : txt.includes('schedule')
                   ? 'SCHEDULE'
@@ -588,7 +602,7 @@ export const UserPortalPage: React.FC = () => {
                                 </div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                                   {needsNightGuard(r.customerGender || user?.gender, r.scheduledAt || r.createdAt) && <GuardBadge />}
-                                  {r.attendanceStatus === 'NOT_COMING' && <StatusBadge status="NOT_COMING" label="NOT COMING" />}
+                                  {r.attendanceStatus === 'NOT_COMING' && <StatusBadge status="NOT_COMING" label="NO SHOW" />}
                                   <StatusBadge status={r.status} />
                                 </div>
                               </div>
@@ -632,18 +646,7 @@ export const UserPortalPage: React.FC = () => {
                                 <button
                                   type="button"
                                   style={{ ...st.btnLight, minHeight: 34, fontSize: 12, borderColor: '#FECACA', color: '#DC2626' }}
-                                  onClick={() =>
-                                    setConfirmDlg({
-                                      open: true,
-                                      title: 'Cancel Scheduled Ride?',
-                                      description: 'Do you really want to cancel this scheduled ride? Any assigned seat will be freed.',
-                                      confirmLabel: 'Yes, Cancel',
-                                      variant: 'danger',
-                                      action: async () => {
-                                        await cancelRequest(r.id);
-                                      },
-                                    })
-                                  }
+                                  onClick={() => setCancelModal({ id: r.id, mode: 'CANCEL', reason: '' })}
                                 >
                                   Cancel Ride
                                 </button>
@@ -816,7 +819,7 @@ export const UserPortalPage: React.FC = () => {
                             cursor: 'pointer',
                           }}
                         >
-                          {f.replace('_', ' ')} ({cnt})
+                          {f === 'NOT_COMING' ? 'NO SHOW' : f.replace('_', ' ')} ({cnt})
                         </button>
                       );
                     })}
@@ -1049,7 +1052,7 @@ export const UserPortalPage: React.FC = () => {
                           </div>
                           <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                             {needsNightGuard(r.customerGender || user?.gender, r.scheduledAt || r.createdAt) && <GuardBadge />}
-                            {r.attendanceStatus === 'NOT_COMING' && <StatusBadge status="NOT_COMING" label="NOT COMING" />}
+                            {r.attendanceStatus === 'NOT_COMING' && <StatusBadge status="NOT_COMING" label="NO SHOW" />}
                             <StatusBadge status={r.status} />
                           </div>
                         </div>
@@ -1068,19 +1071,10 @@ export const UserPortalPage: React.FC = () => {
                             </button>
                             <button
                               type="button"
-                              onClick={() =>
-                                setConfirmDlg({
-                                  open: true,
-                                  title: 'Mark as Not Coming?',
-                                  description: 'Do you really want to mark yourself as Not Coming for this ride? Any assigned seat will be freed.',
-                                  confirmLabel: 'Yes, Not Coming',
-                                  variant: 'warning',
-                                  action: () => updateAttendance(r.id, 'NOT_COMING'),
-                                })
-                              }
+                              onClick={() => setCancelModal({ id: r.id, mode: 'NO_SHOW', reason: '' })}
                               style={{ ...st.btnLight, minHeight: 40, color: '#DC2626', borderColor: '#fca5a5' }}
                             >
-                              Not Coming
+                              No Show
                             </button>
                             <button
                               type="button"
@@ -1102,16 +1096,7 @@ export const UserPortalPage: React.FC = () => {
                             </button>
                             <button
                               type="button"
-                              onClick={() =>
-                                setConfirmDlg({
-                                  open: true,
-                                  title: 'Cancel This Ride?',
-                                  description: 'Do you really want to cancel this ride? Any assigned seat will be freed immediately.',
-                                  confirmLabel: 'Yes, Cancel Ride',
-                                  variant: 'danger',
-                                  action: () => cancelRequest(r.id),
-                                })
-                              }
+                              onClick={() => setCancelModal({ id: r.id, mode: 'CANCEL', reason: '' })}
                               style={{ ...st.btnLight, minHeight: 40, color: '#DC2626', borderColor: '#fecaca' }}
                             >
                               Cancel Ride
@@ -1308,6 +1293,91 @@ export const UserPortalPage: React.FC = () => {
               </form>
             )}
           </div>
+        </div>
+      )}
+
+      {cancelModal && (
+        <div
+          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.58)', backdropFilter: 'blur(4px)', zIndex: 2500, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          onClick={() => !cancelBusy && setCancelModal(null)}
+        >
+          <form
+            className="fp-floating-card"
+            style={{ width: '100%', maxWidth: 440, padding: 22, display: 'flex', flexDirection: 'column', gap: 12 }}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!cancelModal.reason.trim()) {
+                toast('Please select or enter a reason', 'error');
+                return;
+              }
+              setCancelBusy(true);
+              try {
+                if (cancelModal.mode === 'CANCEL') {
+                  await cancelRequest(cancelModal.id, cancelModal.reason);
+                } else {
+                  await updateAttendance(cancelModal.id, 'NOT_COMING', cancelModal.reason);
+                }
+                setCancelModal(null);
+              } finally {
+                setCancelBusy(false);
+              }
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong style={{ fontSize: 16.5 }}>
+                {cancelModal.mode === 'CANCEL' ? 'Cancel Ride — Reason' : 'Mark No Show — Reason'}
+              </strong>
+              <button type="button" onClick={() => !cancelBusy && setCancelModal(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}>
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ fontSize: 12.5, color: 'var(--fp-muted, #64748b)' }}>
+              Please select or enter a reason. Any assigned seat will be freed and Admin will be notified.
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {CANCEL_REASON_PRESETS.map((preset) => {
+                const selected = cancelModal.reason === preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setCancelModal((m) => (m ? { ...m, reason: preset } : m))}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: 999,
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      border: '1px solid ' + (selected ? '#dc2626' : 'var(--fp-border, #cbd5e1)'),
+                      background: selected ? '#fee2e2' : 'var(--fp-surface-2, #f8fafc)',
+                      color: selected ? '#b91c1c' : 'var(--fp-text, #0f172a)',
+                    }}
+                  >
+                    {preset}
+                  </button>
+                );
+              })}
+            </div>
+            <div>
+              <label style={st.lbl}>Reason <span style={{ color: '#dc2626' }}>*</span></label>
+              <input
+                style={st.inp}
+                placeholder="Type your reason for cancellation..."
+                value={cancelModal.reason}
+                onChange={(e) => setCancelModal((m) => (m ? { ...m, reason: e.target.value } : m))}
+                required
+              />
+            </div>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 4 }}>
+              <button type="button" style={st.btnLight} onClick={() => setCancelModal(null)} disabled={cancelBusy}>
+                Keep Ride
+              </button>
+              <button type="submit" disabled={cancelBusy || !cancelModal.reason.trim()} style={{ ...st.btnPrimary, background: '#DC2626', opacity: !cancelModal.reason.trim() ? 0.6 : 1 }}>
+                {cancelBusy ? 'Submitting...' : cancelModal.mode === 'CANCEL' ? 'Confirm Cancel' : 'Confirm No Show'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

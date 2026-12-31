@@ -730,9 +730,9 @@ export const MonitorConsolePage: React.FC = () => {
           cancelledAt: normStatus === 'CANCELLED' ? (dr.cancelledAt || dr.updatedAt || dr.createdAt) : null,
           cancelReason: normStatus === 'CANCELLED'
             ? (dr.cancelReason || (dr.attendanceStatus === 'ABSENT_HIDDEN'
-                ? 'Marked Not Coming (>2h before trip)'
+                ? 'Marked No Show (>2h before trip)'
                 : st === 'NOT_COMING'
-                  ? 'Marked Not Coming (<2h notice)'
+                  ? 'Marked No Show (<2h notice)'
                   : dr.cancelledByRole
                     ? `Cancelled by ${dr.cancelledByRole === 'CUSTOMER' ? 'Passenger' : dr.cancelledByRole}`
                     : 'Cancelled by Passenger'))
@@ -889,7 +889,7 @@ export const MonitorConsolePage: React.FC = () => {
     const rows = filteredRides.map((r) => {
       const occ = Array.isArray(r.occupiedSeats) ? r.occupiedSeats : [];
       const totalS = Number(r.totalSeats || 4);
-      const statusLabel = r.status === 'RIDE_STARTED' ? 'Active' : r.status === 'CANCELLED' ? (r.rawStatus === 'NOT_COMING' ? 'Not Coming' : 'Cancelled') : 'Completed';
+      const statusLabel = r.status === 'RIDE_STARTED' ? 'Active' : r.status === 'CANCELLED' ? (r.rawStatus === 'NOT_COMING' ? 'No Show' : 'Cancelled') : 'Completed';
       return [
         computeUniqueRideId(r),
         r.id || '',
@@ -1101,7 +1101,7 @@ export const MonitorConsolePage: React.FC = () => {
               const txt = `${n.title || ''} ${n.message || ''}`.toLowerCase();
               if (txt.includes('sos') || txt.includes('emergency')) {
                 switchNav('map');
-              } else if (txt.includes('cancel') || txt.includes('not coming') || txt.includes('absent')) {
+              } else if (txt.includes('cancel') || txt.includes('not coming') || txt.includes('no show') || txt.includes('absent')) {
                 setStateFilter('CANCELLED');
                 switchNav('explorer');
               } else if (txt.includes('new ride request') || txt.includes('reschedul') || txt.includes('coming')) {
@@ -1382,7 +1382,7 @@ export const MonitorConsolePage: React.FC = () => {
 
                       const statusBg = r.status === 'RIDE_STARTED' ? '#dcfce7' : r.status === 'CANCELLED' ? '#fee2e2' : '#e0f2fe';
                       const statusFg = r.status === 'RIDE_STARTED' ? '#15803d' : r.status === 'CANCELLED' ? '#b91c1c' : '#0369a1';
-                      const statusLabel = r.status === 'RIDE_STARTED' ? 'Active' : r.status === 'CANCELLED' ? (r.rawStatus === 'NOT_COMING' ? 'Not Coming' : 'Cancelled') : 'Completed';
+                      const statusLabel = r.status === 'RIDE_STARTED' ? 'Active' : r.status === 'CANCELLED' ? (r.rawStatus === 'NOT_COMING' ? 'No Show' : 'Cancelled') : 'Completed';
                       const dtStamp = r.startTime ? new Date(r.startTime) : new Date();
                       const ymd = Number.isNaN(dtStamp.getTime())
                         ? '000000'
@@ -1489,10 +1489,10 @@ export const MonitorConsolePage: React.FC = () => {
                             {r.driverId && (
                               <button
                                 type="button"
-                                style={{ ...s.btnLightSm, flex: 1, justifyContent: 'center', display: 'inline-flex', alignItems: 'center', padding: '5px 8px' }}
+                                style={{ ...s.btnLightSm, flex: 1, justifyContent: 'center', display: 'inline-flex', alignItems: 'center', padding: '5px 8px', whiteSpace: 'nowrap' }}
                                 onClick={() => { setSelectedDriverId(r.driverId); switchNav('map'); }}
                               >
-                                Live
+                                Live Map
                               </button>
                             )}
                             <button
@@ -1510,6 +1510,7 @@ export const MonitorConsolePage: React.FC = () => {
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
+                                whiteSpace: 'nowrap',
                               }}
                               onClick={() =>
                                 setViewRideDetail({
@@ -1528,7 +1529,7 @@ export const MonitorConsolePage: React.FC = () => {
                                 })
                               }
                             >
-                              View
+                              View Details
                             </button>
                           </div>
                         </div>
@@ -3637,7 +3638,7 @@ export const MonitorConsolePage: React.FC = () => {
                 <div style={s.kpiCard}><div style={s.lbl}>Total Bookings</div><div style={{ fontSize: 24, fontWeight: 800 }}>{bookings.length}</div></div>
                 <div style={s.kpiCard}><div style={s.lbl}>Confirmed</div><div style={{ fontSize: 24, fontWeight: 800, color: '#16a34a' }}>{bookings.filter((b) => b.status === 'CONFIRMED').length}</div></div>
                 <div style={s.kpiCard}><div style={s.lbl}>Delayed</div><div style={{ fontSize: 24, fontWeight: 800, color: '#d97706' }}>{bookings.filter((b) => b.status === 'DELAYED').length}</div></div>
-                <div style={s.kpiCard}><div style={s.lbl}>Not Coming</div><div style={{ fontSize: 24, fontWeight: 800, color: '#dc2626' }}>{bookings.filter((b) => b.status === 'NOT_COMING').length}</div></div>
+                <div style={s.kpiCard}><div style={s.lbl}>No Show</div><div style={{ fontSize: 24, fontWeight: 800, color: '#dc2626' }}>{bookings.filter((b) => b.status === 'NOT_COMING').length}</div></div>
               </div>
               <div className="fp-desktop-table" style={s.tableWrap}>
                 <table style={s.table}>
@@ -4668,7 +4669,7 @@ export const MonitorConsolePage: React.FC = () => {
                       <span style={{ ...s.muted, marginLeft: 8 }}>{b.createdAt ? `${fmtDate(b.createdAt)} ${fmtTime(b.createdAt)}` : '—'}</span>
                     </div>
                     <span style={{ ...s.badge, background: b.status === 'NOT_COMING' ? '#fee2e2' : b.status === 'DELAYED' ? '#fef3c7' : '#dcfce7', color: b.status === 'NOT_COMING' ? '#b91c1c' : b.status === 'DELAYED' ? '#92400e' : '#15803d' }}>
-                      {b.status}
+                      {b.status === 'NOT_COMING' ? 'NO SHOW' : b.status}
                     </span>
                   </div>
                   <div style={{ marginTop: 6, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
@@ -4952,34 +4953,7 @@ export const MonitorConsolePage: React.FC = () => {
       )}
 
       {viewRideDetail && (() => {
-        const { uniqueRideId, r, items, seats, totalS, seatOwner, occAll, takenList, statusBg, statusFg, statusLabel } = viewRideDetail;
-        const renderMiniSeat = (sid: string) => {
-          const owner = seatOwner[sid];
-          const taken = Boolean(owner) || occAll.includes(sid);
-          return (
-            <div
-              key={sid}
-              title={owner ? `${sid}: ${owner}` : taken ? `${sid}: Taken` : `${sid}: Open`}
-              style={{
-                minWidth: 46,
-                padding: '4px 6px',
-                borderRadius: 7,
-                border: '1px solid ' + (taken ? '#5b21b6' : '#bbf7d0'),
-                background: taken ? '#ede9fe' : '#ecfdf5',
-                color: taken ? '#5b21b6' : '#15803d',
-                fontWeight: 700,
-                fontSize: 10,
-                textAlign: 'center',
-                lineHeight: 1.2,
-              }}
-            >
-              <div>{sid}</div>
-              <div style={{ fontSize: 9, fontWeight: 600, maxWidth: 58, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {owner ? owner.split(' ')[0] : taken ? 'Taken' : 'Open'}
-              </div>
-            </div>
-          );
-        };
+        const { uniqueRideId, r, items, totalS, seatOwner, takenList, statusBg, statusFg, statusLabel } = viewRideDetail;
         return (
           <div style={s.modalBackdrop} onClick={() => setViewRideDetail(null)}>
             <div
@@ -5068,54 +5042,18 @@ export const MonitorConsolePage: React.FC = () => {
               </div>
 
               {r.vehicleRegistration && r.status !== 'CANCELLED' && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, padding: '12px 14px', borderRadius: 12, background: '#f5f3ff', border: '1px solid #e9d5ff' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <div style={{ fontSize: 12.5, fontWeight: 800, color: '#4c1d95' }}>
-                      {[r.vehicleModel, r.carType || 'Sedan'].filter(Boolean).join(' • ')}
-                    </div>
-                    <div style={{ fontSize: 12, color: '#5b21b6', fontWeight: 600 }}>
-                      {takenList.length}/{totalS} occupied · {Math.max(0, totalS - takenList.length)} free
-                    </div>
-                    {Object.keys(seatOwner).length > 0 && (
-                      <div style={{ fontSize: 11.5, color: '#6d28d9', marginTop: 2 }}>
-                        {Object.entries(seatOwner).map(([sn, nm]) => `${sn}: ${nm}`).join(' • ')}
-                      </div>
-                    )}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '12px 14px', borderRadius: 12, background: '#f5f3ff', border: '1px solid #e9d5ff' }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 800, color: '#4c1d95' }}>
+                    {[r.vehicleModel, r.carType || 'Sedan'].filter(Boolean).join(' • ')}
                   </div>
-                  <div style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, alignItems: 'center' }}>
-                    {r.carType === 'Bus' ? (
-                      <>
-                        <div style={{ width: '100%', display: 'flex', justifyContent: 'flex-end' }}>
-                          <div style={{ minWidth: 46, padding: '3px 6px', borderRadius: 6, background: '#e2e8f0', color: '#334155', fontWeight: 700, fontSize: 9, textAlign: 'center' }}>Driver</div>
-                        </div>
-                        {Array.from({ length: Math.ceil(seats.length / 4) }).map((_, rowIdx) => {
-                          const rowSeats = seats.slice(rowIdx * 4, rowIdx * 4 + 4);
-                          return (
-                            <div key={rowIdx} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                              {rowSeats.slice(0, 2).map(renderMiniSeat)}
-                              <div style={{ width: 8 }} />
-                              {rowSeats.slice(2, 4).map(renderMiniSeat)}
-                            </div>
-                          );
-                        })}
-                      </>
-                    ) : (
-                      <>
-                        <div style={{ display: 'flex', gap: 4 }}>
-                          {renderMiniSeat('1A')}
-                          <div style={{ minWidth: 46, padding: '4px 6px', borderRadius: 7, background: '#e2e8f0', color: '#334155', fontWeight: 700, fontSize: 9.5, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Driver</div>
-                        </div>
-                        <div style={{ display: 'flex', gap: 4 }}>
-                          {['2A', '2B', '2C'].map(renderMiniSeat)}
-                        </div>
-                        {seats.includes('3A') && (
-                          <div style={{ display: 'flex', gap: 4 }}>
-                            {['3A', '3B'].map(renderMiniSeat)}
-                          </div>
-                        )}
-                      </>
-                    )}
+                  <div style={{ fontSize: 12, color: '#5b21b6', fontWeight: 600 }}>
+                    {takenList.length}/{totalS} occupied · {Math.max(0, totalS - takenList.length)} free
                   </div>
+                  {Object.keys(seatOwner).length > 0 && (
+                    <div style={{ fontSize: 11.5, color: '#6d28d9', marginTop: 2 }}>
+                      {Object.entries(seatOwner).map(([sn, nm]) => `${sn}: ${nm}`).join(' • ')}
+                    </div>
+                  )}
                 </div>
               )}
 

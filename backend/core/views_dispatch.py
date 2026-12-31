@@ -699,7 +699,11 @@ def update_dispatch_status(request, req_id: str):
                 except Exception:
                     is_before_2h = False
             prev_driver_id = rr.get("driver_id")
+            cust_row = fetch_one("SELECT full_name FROM customers WHERE id = %s", [rr["customer_id"]])
+            cust_name = (cust_row or {}).get("full_name") or "Passenger"
+            route_txt = f"{rr.get('pickup_address') or 'Pickup'} → {rr.get('drop_address') or 'Drop'}"
             if is_before_2h:
+                reason_txt = (body.get("cancelReason") or body.get("reason") or "Marked No Show (>2h before trip)").strip()
                 execute(
                     """
                     UPDATE ride_requests
@@ -711,14 +715,27 @@ def update_dispatch_status(request, req_id: str):
                         driver_id = NULL, vehicle_id = NULL, assigned_seats = '[]', updated_at = %s
                     WHERE id = %s
                     """,
-                    [(body.get("cancelReason") or body.get("reason") or "Marked Not Coming (>2h before trip)").strip(), now_iso, now_iso, req_id],
+                    [reason_txt, now_iso, now_iso, req_id],
                 )
                 from .views_notifications import create_notification
-                create_notification("ADMIN", "ALL", "Passenger Absent (>2h)", f"Passenger marked Not Coming (>2h notice) for ride {req_id}.", "warning")
+                create_notification(
+                    "ADMIN",
+                    "ALL",
+                    "Passenger No Show (>2h)",
+                    f"{cust_name} marked No Show (>2h notice) ({route_txt}) · Reason: {reason_txt}",
+                    "warning",
+                )
                 if prev_driver_id:
-                    create_notification("DRIVER", prev_driver_id, "Passenger Not Coming", f"Passenger marked Not Coming ({rr['pickup_address']}). Seat freed.", "warning")
+                    create_notification(
+                        "DRIVER",
+                        prev_driver_id,
+                        "Passenger No Show",
+                        f"{cust_name} marked No Show ({rr['pickup_address']}) · Reason: {reason_txt}. Seat freed.",
+                        "warning",
+                    )
                 _emit_dispatch_update("ATTENDANCE", {"requestId": req_id, "attendance": "ABSENT_HIDDEN", "customerId": rr["customer_id"], "driverId": prev_driver_id})
                 return JsonResponse({"success": True, "data": {"attendanceStatus": "ABSENT_HIDDEN", "hiddenFromAdmin": True}})
+            reason_txt = (body.get("cancelReason") or body.get("reason") or "Marked No Show (<2h notice)").strip()
             execute(
                 """
                 UPDATE ride_requests
@@ -730,12 +747,24 @@ def update_dispatch_status(request, req_id: str):
                     driver_id = NULL, vehicle_id = NULL, assigned_seats = '[]', updated_at = %s
                 WHERE id = %s
                 """,
-                [(body.get("cancelReason") or body.get("reason") or "Marked Not Coming (<2h notice)").strip(), now_iso, now_iso, req_id],
+                [reason_txt, now_iso, now_iso, req_id],
             )
             from .views_notifications import create_notification
-            create_notification("ADMIN", "ALL", "Passenger Not Coming", f"Passenger marked Not Coming (<2h notice) for ride {req_id}.", "warning")
+            create_notification(
+                "ADMIN",
+                "ALL",
+                "Passenger No Show",
+                f"{cust_name} marked No Show (<2h notice) ({route_txt}) · Reason: {reason_txt}",
+                "warning",
+            )
             if prev_driver_id:
-                create_notification("DRIVER", prev_driver_id, "Passenger Not Coming", f"Passenger marked Not Coming ({rr['pickup_address']}). Seat freed.", "warning")
+                create_notification(
+                    "DRIVER",
+                    prev_driver_id,
+                    "Passenger No Show",
+                    f"{cust_name} marked No Show ({rr['pickup_address']}) · Reason: {reason_txt}. Seat freed.",
+                    "warning",
+                )
             _emit_dispatch_update("ATTENDANCE", {"requestId": req_id, "attendance": "NOT_COMING", "customerId": rr["customer_id"], "driverId": prev_driver_id})
             return JsonResponse({"success": True, "data": {"attendanceStatus": "NOT_COMING", "hiddenFromAdmin": False}})
         if status != "CANCELLED":
@@ -813,9 +842,24 @@ def update_dispatch_status(request, req_id: str):
             [role, cancel_reason, now_iso, now_iso, req_id],
         )
         from .views_notifications import create_notification
-        create_notification("ADMIN", "ALL", "Ride Cancelled", f"Ride {req_id} was cancelled ({rr['pickup_address']}).", "warning")
+        cust_row = fetch_one("SELECT full_name FROM customers WHERE id = %s", [rr["customer_id"]])
+        cust_name = (cust_row or {}).get("full_name") or "Passenger"
+        route_txt = f"{rr.get('pickup_address') or 'Pickup'} → {rr.get('drop_address') or 'Drop'}"
+        create_notification(
+            "ADMIN",
+            "ALL",
+            "Ride Cancelled",
+            f"{cust_name} cancelled ride ({route_txt}) · Reason: {cancel_reason}",
+            "warning",
+        )
         if rr.get("driver_id"):
-            create_notification("DRIVER", rr["driver_id"], "Passenger Cancelled", f"Passenger cancelled ride ({rr['pickup_address']}). Seat freed.", "warning")
+            create_notification(
+                "DRIVER",
+                rr["driver_id"],
+                "Passenger Cancelled",
+                f"{cust_name} cancelled ride ({rr['pickup_address']}) · Reason: {cancel_reason}. Seat freed.",
+                "warning",
+            )
     else:
         if status == "IN_PROGRESS" and rr.get("driver_id"):
             execute(

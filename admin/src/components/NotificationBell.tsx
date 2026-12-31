@@ -51,7 +51,7 @@ function getNotifVisual(n: Pick<NotifItem, 'title' | 'message' | 'kind'>) {
       Icon: ShieldAlert,
     };
   }
-  if (n.kind === 'error' || hay.includes('cancel') || hay.includes('not coming') || hay.includes('reject')) {
+  if (n.kind === 'error' || hay.includes('cancel') || hay.includes('not coming') || hay.includes('no show') || hay.includes('reject')) {
     return {
       accent: '#EF4444',
       softBg: 'rgba(239, 68, 68, 0.11)',

@@ -114,7 +114,7 @@ export const DriverHistoryScreen: React.FC = () => {
                 style={[styles.filterPill, active && styles.filterPillActive]}
               >
                 <Text style={[styles.filterText, active && styles.filterTextActive]}>
-                  {f.replace('_', ' ')} ({cnt})
+                  {f === 'NOT_COMING' ? 'NO SHOW' : f.replace('_', ' ')} ({cnt})
                 </Text>
               </TouchableOpacity>
             );
@@ -149,7 +149,7 @@ export const DriverHistoryScreen: React.FC = () => {
                     )}
                     <View style={[styles.badge, { backgroundColor: pal.bg }]}>
                       <Text style={[styles.badgeText, { color: pal.fg }]}>
-                        {(r.status || '—').replace('_', ' ')}
+                        {r.status === 'NOT_COMING' ? 'NO SHOW' : (r.status || '—').replace('_', ' ')}
                       </Text>
                     </View>
                   </View>
