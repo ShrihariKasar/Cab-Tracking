@@ -78,4 +78,6 @@ export interface GpsPoint {
   longitude: number;
   accuracy: number;
   capturedAt: string;
+  heading?: number | null;
+  speed?: number | null;
 }

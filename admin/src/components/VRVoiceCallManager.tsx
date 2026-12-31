@@ -28,6 +28,16 @@ interface ActiveCallState {
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] },
   { urls: ['stun:stun.cloudflare.com:3478'] },
+  {
+    urls: [
+      'turn:openrelay.metered.ca:80',
+      'turn:openrelay.metered.ca:443',
+      'turn:openrelay.metered.ca:443?transport=tcp',
+      'turns:openrelay.metered.ca:443?transport=tcp',
+    ],
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
 ];
 
 export function triggerVRCall(payload: StartVRCallPayload): void {
@@ -52,8 +62,17 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const ringTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const connectingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const outgoingTargetRef = useRef<{ targetRole: string; targetId: string; targetName: string } | null>(null);
+
+  const setCallSync = (updater: ActiveCallState | null | ((prev: ActiveCallState | null) => ActiveCallState | null)) => {
+    setCall((prev) => {
+      const next = typeof updater === 'function' ? (updater as (p: ActiveCallState | null) => ActiveCallState | null)(prev) : updater;
+      callRef.current = next;
+      return next;
+    });
+  };
 
   useEffect(() => {
     callRef.current = call;
@@ -128,9 +147,17 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
     }
   };
 
+  const clearConnectingTimeout = () => {
+    if (connectingTimeoutRef.current) {
+      clearTimeout(connectingTimeoutRef.current);
+      connectingTimeoutRef.current = null;
+    }
+  };
+
   const cleanupPeer = () => {
     stopRingTone();
     clearNoAnswerTimeout();
+    clearConnectingTimeout();
     try {
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((t) => {
@@ -165,8 +192,21 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
 
   const resetCall = () => {
     cleanupPeer();
+    callRef.current = null;
     setCall(null);
     setElapsedSec(0);
+  };
+
+  const startConnectingWatchdog = (callId: string) => {
+    clearConnectingTimeout();
+    connectingTimeoutRef.current = setTimeout(() => {
+      const cur = callRef.current;
+      if (cur && cur.callId === callId && cur.phase === 'CONNECTING') {
+        toast('Could not establish encrypted voice audio. Please try again.', 'error');
+        socketRef.current?.emit('call:end', { callId, reason: 'TIMEOUT' });
+        resetCall();
+      }
+    }, 20000);
   };
 
   const acquireMic = async (): Promise<MediaStream> => {
@@ -199,7 +239,10 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
   };
 
   const buildPeerConnection = (callId: string, iceServers: RTCIceServer[], stream: MediaStream) => {
-    const pc = new RTCPeerConnection({ iceServers: iceServers.length ? iceServers : DEFAULT_ICE_SERVERS });
+    const pc = new RTCPeerConnection({
+      iceServers: iceServers.length ? iceServers : DEFAULT_ICE_SERVERS,
+      iceCandidatePoolSize: 4,
+    });
     pc.onicecandidate = (ev) => {
       if (ev.candidate && socketRef.current) {
         socketRef.current.emit('call:ice', { callId, candidate: ev.candidate });
@@ -207,23 +250,28 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
     };
     pc.ontrack = (ev) => {
       const audioEl = remoteAudioRef.current;
-      if (audioEl && ev.streams?.[0]) {
-        audioEl.srcObject = ev.streams[0];
+      const remoteStream = ev.streams?.[0] || (ev.track ? new MediaStream([ev.track]) : null);
+      if (audioEl && remoteStream) {
+        audioEl.muted = false;
+        audioEl.volume = 1;
+        audioEl.srcObject = remoteStream;
         audioEl.play().catch(() => {});
       }
     };
-    pc.onconnectionstatechange = () => {
-      const st = pc.connectionState;
-      if (st === 'connected') {
+    const handleState = (st: string) => {
+      if (st === 'connected' || st === 'completed') {
         stopRingTone();
         clearNoAnswerTimeout();
-        setCall((prev) => (prev && prev.callId === callId ? { ...prev, phase: 'CONNECTED', startedAt: prev.startedAt || Date.now() } : prev));
+        clearConnectingTimeout();
+        setCallSync((prev) => (prev && prev.callId === callId ? { ...prev, phase: 'CONNECTED', startedAt: prev.startedAt || Date.now() } : prev));
       } else if (st === 'failed') {
         toast('Voice call connection failed. Please try again.', 'error');
         socketRef.current?.emit('call:end', { callId, reason: 'FAILED' });
         resetCall();
       }
     };
+    pc.onconnectionstatechange = () => handleState(pc.connectionState);
+    pc.oniceconnectionstatechange = () => handleState(pc.iceConnectionState);
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
     pcRef.current = pc;
     return pc;
@@ -249,9 +297,27 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
         return;
       }
       const s = socketRef.current;
-      if (!s || !s.connected) {
+      if (!s) {
         toast('Live call server is connecting. Please try again in a moment.', 'error');
         return;
+      }
+      if (!s.connected) {
+        const connected = await new Promise<boolean>((resolve) => {
+          const t = setTimeout(() => {
+            s.off('connect', onC);
+            resolve(s.connected);
+          }, 4000);
+          const onC = () => {
+            clearTimeout(t);
+            resolve(true);
+          };
+          s.once('connect', onC);
+          s.connect();
+        });
+        if (!connected) {
+          toast('Live call server is connecting. Please try again in a moment.', 'error');
+          return;
+        }
       }
       try {
         await acquireMic();
@@ -264,7 +330,7 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
         targetId: detail.targetId,
         targetName: detail.targetName,
       };
-      setCall({
+      setCallSync({
         callId: 'PENDING',
         direction: 'OUT',
         phase: 'CALLING',
@@ -299,7 +365,7 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
     if (!socket) return;
 
     const onRinging = (p: any) => {
-      setCall((prev) =>
+      setCallSync((prev) =>
         prev
           ? {
               ...prev,
@@ -318,7 +384,7 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
         socket.emit('call:reject', { callId: p.callId, reason: 'BUSY' });
         return;
       }
-      setCall({
+      setCallSync({
         callId: p.callId,
         direction: 'IN',
         phase: 'INCOMING',
@@ -336,7 +402,8 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
       if (!cur || cur.callId !== p.callId) return;
       stopRingTone();
       clearNoAnswerTimeout();
-      setCall((prev) => (prev ? { ...prev, phase: 'CONNECTING' } : prev));
+      setCallSync((prev) => (prev ? { ...prev, phase: 'CONNECTING' } : prev));
+      startConnectingWatchdog(p.callId);
       try {
         const stream = await acquireMic();
         const pc = buildPeerConnection(p.callId, cur.iceServers, stream);
@@ -469,7 +536,8 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
     if (remoteAudioRef.current) {
       remoteAudioRef.current.play().catch(() => {});
     }
-    setCall((prev) => (prev ? { ...prev, phase: 'CONNECTING' } : prev));
+    setCallSync((prev) => (prev ? { ...prev, phase: 'CONNECTING' } : prev));
+    startConnectingWatchdog(cur.callId);
     socketRef.current.emit('call:accept', { callId: cur.callId });
   };
 

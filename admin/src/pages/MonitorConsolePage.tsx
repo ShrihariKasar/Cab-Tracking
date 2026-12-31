@@ -1500,19 +1500,31 @@ export const MonitorConsolePage: React.FC = () => {
                       return (
                         <div key={key} style={{ ...s.panelBox, display: 'flex', flexDirection: 'column', gap: 7, padding: 13, minWidth: 0 }}>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, minWidth: 0 }}>
-                            <strong
-                              title={r.driverName}
-                              style={{
-                                fontSize: 14,
-                                color: r.driverName === 'Unassigned' ? '#64748b' : undefined,
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                minWidth: 0,
-                              }}
-                            >
-                              {r.driverName}
-                            </strong>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
+                              <strong
+                                title={r.driverName}
+                                style={{
+                                  fontSize: 14,
+                                  color: r.driverName === 'Unassigned' ? '#64748b' : undefined,
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  minWidth: 0,
+                                }}
+                              >
+                                {r.driverName}
+                              </strong>
+                              {r.driverId && r.driverName !== 'Unassigned' && (
+                                <VRCallButton
+                                  tokenKey="fp_admin_token"
+                                  targetRole="DRIVER"
+                                  targetId={r.driverId}
+                                  targetName={r.driverName}
+                                  title="VR Call Driver"
+                                  size={24}
+                                />
+                              )}
+                            </div>
                             <span style={{ ...s.badge, background: statusBg, color: statusFg, flexShrink: 0, fontSize: 10.5, padding: '2px 8px' }}>
                               {statusLabel}
                             </span>
@@ -3029,7 +3041,19 @@ export const MonitorConsolePage: React.FC = () => {
                             <div key={grp.driverId || grp.vehicleRegistration} style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 12, background: '#f8fafc' }}>
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
                                 <div>
-                                  <strong style={{ fontSize: 14, color: '#0f172a' }}>{grp.driverName}</strong>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                    <strong style={{ fontSize: 14, color: '#0f172a' }}>{grp.driverName}</strong>
+                                    {grp.driverId && (
+                                      <VRCallButton
+                                        tokenKey="fp_admin_token"
+                                        targetRole="DRIVER"
+                                        targetId={grp.driverId}
+                                        targetName={grp.driverName}
+                                        title="VR Call Driver"
+                                        size={26}
+                                      />
+                                    )}
+                                  </div>
                                   <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>
                                     <span style={{ fontFamily: 'monospace', fontWeight: 700, background: '#fef3c7', color: '#78350f', padding: '2px 6px', borderRadius: 5, marginRight: 6 }}>
                                       {grp.vehicleRegistration}
@@ -3224,8 +3248,18 @@ export const MonitorConsolePage: React.FC = () => {
                       return (
                         <div key={d.id} onClick={() => setSelectedDriverId(d.id)} style={{ ...s.panelBox, cursor: 'pointer', borderColor: selectedDriverId === d.id ? '#111' : '#e5e7eb' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                            <strong>{d.fullName}</strong>
-                            <span style={{ ...s.badge, background: d.rideStatus === 'RIDE_STARTED' ? '#dcfce7' : '#f1f5f9', color: d.rideStatus === 'RIDE_STARTED' ? '#15803d' : '#475569' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
+                              <strong style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{d.fullName}</strong>
+                              <VRCallButton
+                                tokenKey="fp_admin_token"
+                                targetRole="DRIVER"
+                                targetId={d.id}
+                                targetName={d.fullName}
+                                title="VR Call Driver"
+                                size={26}
+                              />
+                            </div>
+                            <span style={{ ...s.badge, background: d.rideStatus === 'RIDE_STARTED' ? '#dcfce7' : '#f1f5f9', color: d.rideStatus === 'RIDE_STARTED' ? '#15803d' : '#475569', flexShrink: 0 }}>
                               {d.rideStatus === 'RIDE_STARTED' ? 'Live' : 'Idle'}
                             </span>
                           </div>
@@ -3271,7 +3305,25 @@ export const MonitorConsolePage: React.FC = () => {
                     {selectedDriver && (
                       <div style={s.panelBox}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-                          <h3 style={{ margin: 0 }}>{selectedDriver.fullName}</h3>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                            <h3 style={{ margin: 0 }}>{selectedDriver.fullName}</h3>
+                            <VRCallButton
+                              tokenKey="fp_admin_token"
+                              targetRole="DRIVER"
+                              targetId={selectedDriver.id}
+                              targetName={selectedDriver.fullName}
+                              title="VR Call Driver (In-App)"
+                            />
+                            {selectedDriver.mobileNumber && (
+                              <a
+                                href={`tel:${String(selectedDriver.mobileNumber).replace(/[^\d+]/g, '')}`}
+                                style={{ ...s.btnLightSm, textDecoration: 'none', color: '#059669', borderColor: 'rgba(16,185,129,0.4)', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                                title="Call driver directly via phone dialer"
+                              >
+                                Call {selectedDriver.mobileNumber}
+                              </a>
+                            )}
+                          </div>
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             {([
                               { id: 'OVERVIEW' as const, label: 'Overview' },
@@ -3628,8 +3680,27 @@ export const MonitorConsolePage: React.FC = () => {
                       return (
                         <tr key={d.id}>
                           <td style={s.td}>
-                            <strong>{d.fullName}</strong>
-                            <div style={s.muted}>{d.mobileNumber}{d.email ? ` • ${d.email}` : ''}</div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <strong>{d.fullName}</strong>
+                              <VRCallButton
+                                tokenKey="fp_admin_token"
+                                targetRole="DRIVER"
+                                targetId={d.id}
+                                targetName={d.fullName}
+                                title="VR Call Driver (In-App)"
+                                size={26}
+                              />
+                            </div>
+                            <div style={s.muted}>
+                              <a
+                                href={`tel:${String(d.mobileNumber || '').replace(/[^\d+]/g, '')}`}
+                                style={{ color: '#059669', fontWeight: 600, textDecoration: 'none' }}
+                                title="Call driver directly via phone dialer"
+                              >
+                                {d.mobileNumber}
+                              </a>
+                              {d.email ? ` • ${d.email}` : ''}
+                            </div>
                           </td>
                           <td style={s.td}>
                             <div style={{ fontWeight: 700, fontSize: 12.5 }}>{d.vehicleRegistration || '—'}</div>
@@ -3694,8 +3765,27 @@ export const MonitorConsolePage: React.FC = () => {
                     <div key={d.id} style={s.panelBox}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 6 }}>
                         <div>
-                          <strong style={{ fontSize: 15 }}>{d.fullName}</strong>
-                          <div style={s.muted}>{d.mobileNumber}{d.email ? ` • ${d.email}` : ''}</div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <strong style={{ fontSize: 15 }}>{d.fullName}</strong>
+                            <VRCallButton
+                              tokenKey="fp_admin_token"
+                              targetRole="DRIVER"
+                              targetId={d.id}
+                              targetName={d.fullName}
+                              title="VR Call Driver (In-App)"
+                              size={26}
+                            />
+                          </div>
+                          <div style={s.muted}>
+                            <a
+                              href={`tel:${String(d.mobileNumber || '').replace(/[^\d+]/g, '')}`}
+                              style={{ color: '#059669', fontWeight: 600, textDecoration: 'none' }}
+                              title="Call driver directly via phone dialer"
+                            >
+                              {d.mobileNumber}
+                            </a>
+                            {d.email ? ` • ${d.email}` : ''}
+                          </div>
                         </div>
                         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                           <span style={{ ...s.badge, background: susp ? '#fee2e2' : '#dcfce7', color: susp ? '#b91c1c' : '#15803d' }}>{d.accountStatus}</span>
@@ -4230,7 +4320,35 @@ export const MonitorConsolePage: React.FC = () => {
                       <tr><td colSpan={5} style={{ ...s.td, ...s.muted }}>No scheduled rides yet.</td></tr>
                     ) : scheduledRides.map((sr) => (
                       <tr key={sr.id}>
-                        <td style={s.td}><strong>{sr.driverName}</strong><div style={s.muted}>{sr.vehicleRegistration || '—'}</div></td>
+                        <td style={s.td}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <strong>{sr.driverName}</strong>
+                            {sr.driverId && (
+                              <VRCallButton
+                                tokenKey="fp_admin_token"
+                                targetRole="DRIVER"
+                                targetId={sr.driverId}
+                                targetName={sr.driverName}
+                                title="VR Call Driver"
+                                size={26}
+                              />
+                            )}
+                          </div>
+                          <div style={s.muted}>
+                            {sr.vehicleRegistration || '—'}
+                            {sr.driverMobile ? (
+                              <>
+                                {' • '}
+                                <a
+                                  href={`tel:${String(sr.driverMobile).replace(/[^\d+]/g, '')}`}
+                                  style={{ color: '#059669', fontWeight: 600, textDecoration: 'none' }}
+                                >
+                                  {sr.driverMobile}
+                                </a>
+                              </>
+                            ) : null}
+                          </div>
+                        </td>
                         <td style={s.td}>{new Date(sr.scheduledAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
                         <td style={s.td}><strong>{sr.pickupAddress} → {sr.destinationAddress}</strong>{sr.stops?.length > 0 && <div style={s.muted}>Stops: {sr.stops.join(', ')}</div>}{sr.notes && <div style={s.muted}>{sr.notes}</div>}</td>
                         <td style={s.td}><span style={s.badge}>{sr.status}</span></td>
@@ -4295,7 +4413,19 @@ export const MonitorConsolePage: React.FC = () => {
                 {scheduledRides.map((sr) => (
                   <div key={sr.id} style={s.panelBox}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                      <strong style={{ fontSize: 14 }}>{sr.driverName}</strong>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <strong style={{ fontSize: 14 }}>{sr.driverName}</strong>
+                        {sr.driverId && (
+                          <VRCallButton
+                            tokenKey="fp_admin_token"
+                            targetRole="DRIVER"
+                            targetId={sr.driverId}
+                            targetName={sr.driverName}
+                            title="VR Call Driver"
+                            size={26}
+                          />
+                        )}
+                      </div>
                       <span style={s.badge}>{sr.status}</span>
                     </div>
                     <div style={s.muted}>{new Date(sr.scheduledAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} • {sr.vehicleRegistration || '—'}</div>
@@ -6047,6 +6177,24 @@ export const MonitorConsolePage: React.FC = () => {
                     <strong style={{ fontSize: 18, color: r.driverName === 'Unassigned' ? '#64748b' : undefined }}>
                       {r.driverName}
                     </strong>
+                    {r.driverId && r.driverName !== 'Unassigned' && (
+                      <VRCallButton
+                        tokenKey="fp_admin_token"
+                        targetRole="DRIVER"
+                        targetId={r.driverId}
+                        targetName={r.driverName}
+                        title="VR Call Driver (In-App)"
+                      />
+                    )}
+                    {r.mobileNumber && (
+                      <a
+                        href={`tel:${String(r.mobileNumber).replace(/[^\d+]/g, '')}`}
+                        style={{ ...s.btnLightSm, textDecoration: 'none', color: '#059669', borderColor: 'rgba(16,185,129,0.4)' }}
+                        title="Call driver directly via phone dialer"
+                      >
+                        Call {r.mobileNumber}
+                      </a>
+                    )}
                     <span style={{ ...s.badge, background: statusBg, color: statusFg }}>{statusLabel}</span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>

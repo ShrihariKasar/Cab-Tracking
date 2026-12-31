@@ -67,6 +67,55 @@ class DjangoCoreUnitTests(SimpleTestCase):
         self.assertIsInstance(data["iceServers"], list)
         self.assertTrue(any("stun.l.google.com" in str(s) for s in data["iceServers"]))
 
+    def test_vr_call_driver_to_employee_and_turn_ice(self):
+        from unittest.mock import patch
+        from core.views_dispatch import get_webrtc_ice_servers
+
+        ice = get_webrtc_ice_servers()
+        self.assertTrue(any("stun:" in str(s) for s in ice))
+        self.assertTrue(any("turn:" in str(s) for s in ice))
+
+        c = Client()
+        drv_tok = sign_token({"sub": "d-1", "role": "DRIVER", "mobileNumber": "+15550001111", "fullName": "Driver 1"})
+
+        def fake_fetch_allowed(sql, params=None):
+            if "FROM ride_requests" in sql and params == ["d-1", "d-1", "u-1"]:
+                self.assertIn("COMPLETED", sql)
+                return {"id": "rr-1"}
+            if "FROM customers" in sql:
+                return {"id": "u-1", "full_name": "Aarav Deshmukh"}
+            if "FROM drivers" in sql:
+                return {"full_name": "Rajesh Patil"}
+            return None
+
+        with patch("core.views_dispatch.fetch_one", side_effect=fake_fetch_allowed):
+            ok_resp = c.post(
+                "/api/dispatch/vr-call",
+                data=json.dumps({"targetRole": "CUSTOMER", "targetId": "u-1", "targetName": "Aarav"}),
+                content_type="application/json",
+                HTTP_AUTHORIZATION=f"Bearer {drv_tok}",
+            )
+        self.assertEqual(ok_resp.status_code, 200)
+        d = ok_resp.json()["data"]
+        self.assertEqual(d["mode"], "WEBRTC")
+        self.assertNotIn("mobileNumber", d)
+        self.assertTrue(any("turn:" in str(s) for s in d["iceServers"]))
+
+        with patch("core.views_dispatch.fetch_one", return_value=None):
+            deny_resp = c.post(
+                "/api/dispatch/vr-call",
+                data=json.dumps({"targetRole": "CUSTOMER", "targetId": "u-unrelated", "targetName": "Other"}),
+                content_type="application/json",
+                HTTP_AUTHORIZATION=f"Bearer {drv_tok}",
+            )
+        self.assertEqual(deny_resp.status_code, 403)
+
+        bridge = c.get("/vr-voice-bridge")
+        self.assertEqual(bridge.status_code, 200)
+        html = bridge.content.decode("utf-8")
+        self.assertIn("iceCandidatePoolSize", html)
+        self.assertIn("MediaStream([ev.track])", html)
+
     def test_ola_maps_polyline_route_and_autocomplete(self):
         from unittest.mock import MagicMock, patch
         from django.test import override_settings

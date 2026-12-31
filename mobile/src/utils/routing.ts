@@ -37,6 +37,65 @@ export function haversineMeters(a: LatLngPoint, b: LatLngPoint): number {
   return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
+export function pointToSegmentMeters(p: LatLngPoint, a: LatLngPoint, b: LatLngPoint): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const cosLat = Math.cos(toRad(p.latitude));
+  const ax = toRad(a.longitude - p.longitude) * cosLat * R;
+  const ay = toRad(a.latitude - p.latitude) * R;
+  const bx = toRad(b.longitude - p.longitude) * cosLat * R;
+  const by = toRad(b.latitude - p.latitude) * R;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(ax, ay);
+  const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq));
+  return Math.hypot(ax + t * dx, ay + t * dy);
+}
+
+export function minDistanceToPolylineMeters(
+  p: LatLngPoint,
+  polyline: LatLngPoint[]
+): { distanceMeters: number; closestIndex: number } {
+  if (polyline.length === 0) return { distanceMeters: 0, closestIndex: 0 };
+  if (polyline.length === 1) return { distanceMeters: haversineMeters(p, polyline[0]), closestIndex: 0 };
+  let bestDist = Infinity;
+  let bestIdx = 0;
+  for (let i = 0; i < polyline.length - 1; i++) {
+    const d = pointToSegmentMeters(p, polyline[i], polyline[i + 1]);
+    if (d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  return { distanceMeters: bestDist, closestIndex: bestIdx };
+}
+
+export function remainingPolylineMeters(
+  p: LatLngPoint,
+  polyline: LatLngPoint[],
+  closestIndex: number
+): number {
+  if (polyline.length === 0) return 0;
+  const startIdx = Math.max(0, Math.min(closestIndex, polyline.length - 1));
+  let total = haversineMeters(p, polyline[startIdx]);
+  for (let i = startIdx; i < polyline.length - 1; i++) {
+    total += haversineMeters(polyline[i], polyline[i + 1]);
+  }
+  return total;
+}
+
+export function computeBearingDeg(from: LatLngPoint, to: LatLngPoint): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const toDeg = (rad: number) => (rad * 180) / Math.PI;
+  const lat1 = toRad(from.latitude);
+  const lat2 = toRad(to.latitude);
+  const dLng = toRad(to.longitude - from.longitude);
+  const y = Math.sin(dLng) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
+}
+
 export function formatDistanceMeters(meters: number): string {
   const m = Math.max(0, Math.round(meters));
   if (m < 1000) {

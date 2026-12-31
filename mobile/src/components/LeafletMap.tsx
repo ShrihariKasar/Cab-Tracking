@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { WebView } from 'react-native-webview';
+import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { ENV } from '../config/env';
 import type { LatLngPoint } from '../utils/routing';
 
@@ -12,6 +12,9 @@ export interface LeafletMapProps {
   active?: boolean;
   offline?: boolean;
   recenterSignal?: number;
+  heading?: number | null;
+  navigationMode?: boolean;
+  onUserPan?: () => void;
 }
 
 export const LeafletMap: React.FC<LeafletMapProps> = ({
@@ -22,6 +25,9 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
   active = false,
   offline = false,
   recenterSignal = 0,
+  heading = null,
+  navigationMode = false,
+  onUserPan,
 }) => {
   const webRef = useRef<WebView | null>(null);
   const olaStyleUrl = `${ENV.SOCKET_URL.replace(/\/$/, '')}/api/places/ola-style.json`;
@@ -41,12 +47,20 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
     }
     .cab-dot.active { border-color: #10b981; box-shadow: 0 0 0 4px rgba(16,185,129,0.28), 0 4px 14px rgba(15,23,42,0.35); }
     .cab-dot.offline { border-color: #ef4444; }
+    .nav-arrow {
+      width: 42px; height: 42px; border-radius: 50%; background: #ffffff;
+      border: 3px solid #2563EB; box-shadow: 0 0 0 6px rgba(37,99,235,0.20), 0 6px 16px rgba(15,23,42,0.35);
+      display: flex; align-items: center; justify-content: center;
+      transition: transform 0.25s linear;
+    }
+    .nav-arrow.offline { border-color: #ef4444; box-shadow: 0 0 0 6px rgba(239,68,68,0.22), 0 6px 16px rgba(15,23,42,0.35); }
+    .nav-arrow svg { width: 22px; height: 22px; display: block; }
     .pin {
       color: #fff; padding: 4px 9px; border-radius: 999px; font-size: 10px; font-weight: 800;
       letter-spacing: 0.4px; border: 2px solid #fff; box-shadow: 0 3px 10px rgba(15,23,42,0.28); font-family: system-ui, sans-serif;
     }
     .pin.start { background: #10b981; color: #052e16; }
-    .pin.end { background: #0f172a; color: #fff; }
+    .pin.end { background: #dc2626; color: #fff; }
   </style>
 </head>
 <body>
@@ -57,7 +71,8 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
       container: 'map',
       style: ${JSON.stringify(olaStyleUrl)},
       center: [${vehicleCoord.longitude}, ${vehicleCoord.latitude}],
-      zoom: 15,
+      zoom: ${navigationMode ? 17 : 15},
+      pitch: ${navigationMode ? 45 : 0},
       attributionControl: true
     });
 
@@ -68,6 +83,14 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
     let startMarker = null;
     let destMarker = null;
     let lastBoundsKey = '';
+    let userPanned = false;
+
+    map.on('dragstart', function() {
+      userPanned = true;
+      try {
+        window.ReactNativeWebView && window.ReactNativeWebView.postMessage('USER_PANNED');
+      } catch (e) {}
+    });
 
     function syncRoute(pts) {
       pendingRoute = pts;
@@ -107,21 +130,29 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
       syncRoute(pendingRoute);
     });
 
-    function setCabClass(el, isActive, isOffline) {
+    function renderCabHtml(isActive, isOffline, navMode, headingDeg) {
+      if (navMode) {
+        const cls = isOffline ? 'nav-arrow offline' : 'nav-arrow';
+        const rot = 0; // map rotates in navigation mode so arrow points up along heading
+        return '<div class="' + cls + '" style="transform:rotate(' + rot + 'deg)"><svg viewBox="0 0 24 24" fill="none"><path d="M12 2L4.5 20.5L12 16.5L19.5 20.5L12 2Z" fill="' + (isOffline ? '#ef4444' : '#2563EB') + '"/></svg></div>';
+      }
       const cls = isOffline ? 'cab-dot offline' : (isActive ? 'cab-dot active' : 'cab-dot');
-      el.innerHTML = '<div class="' + cls + '">🚕</div>';
+      return '<div class="' + cls + '">🚕</div>';
     }
 
     window.updateMapState = function(payload) {
       if (!payload || !payload.vehicle) return;
       const v = payload.vehicle;
+      const navMode = Boolean(payload.navigationMode);
+      const hdg = typeof payload.heading === 'number' && isFinite(payload.heading) ? payload.heading : 0;
+
       if (cabMarker && cabEl) {
-        setCabClass(cabEl, payload.active, payload.offline);
+        cabEl.innerHTML = renderCabHtml(payload.active, payload.offline, navMode, hdg);
         cabMarker.setLngLat([v.longitude, v.latitude]);
       } else {
         cabEl = document.createElement('div');
-        setCabClass(cabEl, payload.active, payload.offline);
-        cabMarker = new maplibregl.Marker({ element: cabEl }).setLngLat([v.longitude, v.latitude]).addTo(map);
+        cabEl.innerHTML = renderCabHtml(payload.active, payload.offline, navMode, hdg);
+        cabMarker = new maplibregl.Marker({ element: cabEl, rotationAlignment: 'viewport' }).setLngLat([v.longitude, v.latitude]).addTo(map);
       }
 
       if (payload.start) {
@@ -139,7 +170,7 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
         if (destMarker) destMarker.setLngLat([payload.dest.longitude, payload.dest.latitude]);
         else {
           const el = document.createElement('div');
-          el.innerHTML = '<div class="pin end">END</div>';
+          el.innerHTML = '<div class="pin end">DROP</div>';
           destMarker = new maplibregl.Marker({ element: el }).setLngLat([payload.dest.longitude, payload.dest.latitude]).addTo(map);
         }
       } else if (destMarker) {
@@ -148,6 +179,19 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
 
       const pts = (payload.route || []).map(function(p) { return [p.longitude, p.latitude]; });
       syncRoute(pts);
+
+      if (navMode) {
+        if (!userPanned) {
+          map.easeTo({
+            center: [v.longitude, v.latitude],
+            zoom: 17,
+            pitch: 45,
+            bearing: hdg,
+            duration: 600
+          });
+        }
+        return;
+      }
 
       if (pts.length > 1) {
         const bKey = pts.length + ':' + pts[0][1].toFixed(3) + ',' + pts[pts.length - 1][1].toFixed(3);
@@ -166,8 +210,16 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
       }
     };
 
-    window.recenterCab = function(lat, lng) {
-      map.flyTo({ center: [lng, lat], zoom: 15, duration: 500 });
+    window.recenterCab = function(lat, lng, headingDeg, navMode) {
+      userPanned = false;
+      const hdg = typeof headingDeg === 'number' && isFinite(headingDeg) ? headingDeg : 0;
+      map.flyTo({
+        center: [lng, lat],
+        zoom: navMode ? 17 : 15,
+        pitch: navMode ? 45 : 0,
+        bearing: navMode ? hdg : 0,
+        duration: 500
+      });
     };
   </script>
 </body>
@@ -184,6 +236,8 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
       route: routeCoords,
       active,
       offline,
+      heading: heading != null && Number.isFinite(heading) ? heading : 0,
+      navigationMode,
     });
     webRef.current?.injectJavaScript(`window.updateMapState && window.updateMapState(${payload}); true;`);
   };
@@ -201,16 +255,25 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
     routeCoords,
     active,
     offline,
+    heading,
+    navigationMode,
   ]);
 
   useEffect(() => {
     if (recenterSignal > 0) {
+      const hdg = heading != null && Number.isFinite(heading) ? heading : 0;
       webRef.current?.injectJavaScript(
-        `window.recenterCab && window.recenterCab(${vehicleCoord.latitude}, ${vehicleCoord.longitude}); true;`
+        `window.recenterCab && window.recenterCab(${vehicleCoord.latitude}, ${vehicleCoord.longitude}, ${hdg}, ${navigationMode ? 'true' : 'false'}); true;`
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recenterSignal]);
+
+  const handleWebMessage = (evt: WebViewMessageEvent) => {
+    if (evt.nativeEvent?.data === 'USER_PANNED') {
+      onUserPan?.();
+    }
+  };
 
   return (
     <View style={styles.container}>
@@ -225,6 +288,7 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
         overScrollMode="never"
         allowsInlineMediaPlayback
         onLoadEnd={pushStateToWebView}
+        onMessage={handleWebMessage}
         style={styles.webview}
       />
     </View>

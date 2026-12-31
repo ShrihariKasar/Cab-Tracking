@@ -1345,6 +1345,18 @@ def get_webrtc_ice_servers() -> list[dict]:
             if turn_cred:
                 entry["credential"] = turn_cred
             servers.append(entry)
+    else:
+        # Free public TURN relay fallback for mobile carrier symmetric NAT (Jio/Airtel/Vi 4G/5G)
+        servers.append({
+            "urls": [
+                "turn:openrelay.metered.ca:80",
+                "turn:openrelay.metered.ca:443",
+                "turn:openrelay.metered.ca:443?transport=tcp",
+                "turns:openrelay.metered.ca:443?transport=tcp",
+            ],
+            "username": "openrelayproject",
+            "credential": "openrelayproject",
+        })
     return servers
 
 
@@ -1366,42 +1378,86 @@ def can_initiate_vr_call(
         if t_role != "DRIVER":
             return False, "Employees can only call their assigned driver", None, ""
         assigned = fetch_one(
-            "SELECT id FROM ride_requests WHERE customer_id = %s AND driver_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS') LIMIT 1",
-            [c_id, t_id],
+            """
+            SELECT id FROM ride_requests
+            WHERE customer_id = %s
+              AND (driver_id = %s OR last_driver_id = %s)
+              AND status IN ('ASSIGNED', 'IN_PROGRESS', 'COMPLETED')
+            LIMIT 1
+            """,
+            [c_id, t_id, t_id],
         )
         if not assigned:
-            assigned = fetch_one(
-                """
-                SELECT rb.id FROM ride_bookings rb
-                JOIN rides r ON r.id::text = rb.ride_id::text
-                WHERE rb.customer_id = %s AND r.driver_id = %s
-                  AND r.status IN ('RIDE_STARTED', 'ASSIGNED')
-                  AND rb.status NOT IN ('NOT_COMING', 'CANCELLED', 'RESCHEDULED_RELEASED')
-                LIMIT 1
-                """,
-                [c_id, t_id],
-            )
+            try:
+                assigned = fetch_one(
+                    """
+                    SELECT rb.id FROM ride_bookings rb
+                    JOIN rides r ON r.id::text = rb.ride_id::text
+                    WHERE rb.customer_id = %s AND r.driver_id = %s
+                      AND r.status IN ('RIDE_STARTED', 'ASSIGNED')
+                      AND rb.status NOT IN ('NOT_COMING', 'CANCELLED', 'RESCHEDULED_RELEASED')
+                    LIMIT 1
+                    """,
+                    [c_id, t_id],
+                )
+            except Exception:
+                assigned = None
+        if not assigned:
+            try:
+                assigned = fetch_one(
+                    """
+                    SELECT frm.id FROM fixed_route_members frm
+                    JOIN fixed_routes fr ON fr.id::text = frm.route_id::text
+                    WHERE frm.customer_id::text = %s AND fr.driver_id::text = %s
+                    LIMIT 1
+                    """,
+                    [c_id, t_id],
+                )
+            except Exception:
+                assigned = None
         if not assigned:
             return False, "Driver is not assigned to your active ride", None, ""
     elif c_role == "DRIVER":
         if t_role != "CUSTOMER":
             return False, "Drivers can only call their assigned passengers", None, ""
         assigned = fetch_one(
-            "SELECT id FROM ride_requests WHERE driver_id = %s AND customer_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS') LIMIT 1",
-            [c_id, t_id],
+            """
+            SELECT id FROM ride_requests
+            WHERE (driver_id = %s OR last_driver_id = %s)
+              AND customer_id = %s
+              AND status IN ('ASSIGNED', 'IN_PROGRESS', 'COMPLETED')
+            LIMIT 1
+            """,
+            [c_id, c_id, t_id],
         )
         if not assigned:
-            assigned = fetch_one(
-                """
-                SELECT rb.id FROM ride_bookings rb
-                JOIN rides r ON r.id::text = rb.ride_id::text
-                WHERE r.driver_id = %s AND rb.customer_id = %s
-                  AND r.status IN ('RIDE_STARTED', 'ASSIGNED')
-                  AND rb.status NOT IN ('NOT_COMING', 'CANCELLED', 'RESCHEDULED_RELEASED')
-                LIMIT 1
-                """,
-                [c_id, t_id],
-            )
+            try:
+                assigned = fetch_one(
+                    """
+                    SELECT rb.id FROM ride_bookings rb
+                    JOIN rides r ON r.id::text = rb.ride_id::text
+                    WHERE r.driver_id = %s AND rb.customer_id = %s
+                      AND r.status IN ('RIDE_STARTED', 'ASSIGNED')
+                      AND rb.status NOT IN ('NOT_COMING', 'CANCELLED', 'RESCHEDULED_RELEASED')
+                    LIMIT 1
+                    """,
+                    [c_id, t_id],
+                )
+            except Exception:
+                assigned = None
+        if not assigned:
+            try:
+                assigned = fetch_one(
+                    """
+                    SELECT frm.id FROM fixed_route_members frm
+                    JOIN fixed_routes fr ON fr.id::text = frm.route_id::text
+                    WHERE fr.driver_id::text = %s AND frm.customer_id::text = %s
+                    LIMIT 1
+                    """,
+                    [c_id, t_id],
+                )
+            except Exception:
+                assigned = None
         if not assigned:
             return False, "Passenger is not assigned to your active ride", None, ""
     elif c_role not in ("ADMIN", "MASTER_ADMIN"):

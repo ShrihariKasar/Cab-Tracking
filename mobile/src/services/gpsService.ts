@@ -159,6 +159,8 @@ class GpsService {
               longitude: pos.coords.longitude,
               accuracy: pos.coords.accuracy ?? 0,
               capturedAt: new Date(pos.timestamp).toISOString(),
+              heading: pos.coords.heading != null && pos.coords.heading >= 0 ? pos.coords.heading : null,
+              speed: pos.coords.speed != null && pos.coords.speed >= 0 ? pos.coords.speed : null,
             };
             this.state.lastCapturedLocation = pt;
             this.emit();
@@ -215,7 +217,7 @@ class GpsService {
           (pos) => {
             this.state.gpsEnabled = true;
             const now = Date.now();
-            if (now - this.lastEmitMs < 2000) return;
+            if (now - this.lastEmitMs < 1000) return;
             this.lastEmitMs = now;
 
             const pt: GpsPoint = {
@@ -223,8 +225,11 @@ class GpsService {
               longitude: pos.coords.longitude,
               accuracy: pos.coords.accuracy ?? 0,
               capturedAt: new Date(pos.timestamp).toISOString(),
+              heading: pos.coords.heading != null && pos.coords.heading >= 0 ? pos.coords.heading : null,
+              speed: pos.coords.speed != null && pos.coords.speed >= 0 ? pos.coords.speed : null,
             };
             this.state.lastCapturedLocation = pt;
+            this.emit();
             this.dispatchLocation(pt).catch(() => {});
           },
           () => {
@@ -234,11 +239,11 @@ class GpsService {
           },
           {
             enableHighAccuracy: true,
-            distanceFilter: 5,
-            interval: 2500,
-            fastestInterval: 1500,
+            distanceFilter: 2,
+            interval: 1500,
+            fastestInterval: 1000,
             showsBackgroundLocationIndicator: true,
-            forceRequestLocation: false,
+            forceRequestLocation: true,
           }
         );
       } catch {
@@ -246,6 +251,11 @@ class GpsService {
         this.emit();
       }
     };
+
+    // Immediately fetch and emit current position so live tracking starts within 1-2s
+    this.getCurrentPosition()
+      .then((pt) => this.dispatchLocation(pt))
+      .catch(() => {});
 
     const bgTask = async () => {
       await new Promise((resolve) => {
@@ -290,6 +300,8 @@ class GpsService {
       } else {
         startWatch();
       }
+    } else if (this.watchId === null) {
+      startWatch();
     }
   }
 

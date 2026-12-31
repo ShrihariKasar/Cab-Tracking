@@ -33,6 +33,18 @@ def _room_has_members(room: str) -> bool:
         return False
 
 
+def _is_sid_connected(sid: str | None) -> bool:
+    if not sid:
+        return False
+    try:
+        rooms_map = (getattr(sio.manager, "rooms", {}) or {}).get("/") or {}
+        if sid in (rooms_map.get(None) or {}):
+            return True
+        return any(sid in (members or {}) for members in rooms_map.values())
+    except Exception:
+        return False
+
+
 def _cleanup_call(call_id: str) -> dict | None:
     call = ACTIVE_CALLS.pop(call_id, None)
     if not call:
@@ -45,10 +57,18 @@ def _cleanup_call(call_id: str) -> dict | None:
 
 def _purge_stale_calls() -> None:
     now = time.time()
-    stale_ids = [
-        cid for cid, c in ACTIVE_CALLS.items()
-        if c.get("status") == "RINGING" and (now - float(c.get("createdAt") or 0)) > 60
-    ]
+    stale_ids: list[str] = []
+    for cid, c in list(ACTIVE_CALLS.items()):
+        age = now - float(c.get("createdAt") or 0)
+        status = c.get("status")
+        caller_ok = _is_sid_connected(c.get("callerSid"))
+        callee_ok = _is_sid_connected(c.get("calleeSid"))
+        if status == "RINGING" and (age > 45 or not caller_ok):
+            stale_ids.append(cid)
+        elif status == "CONNECTED" and (age > 14400 or not caller_ok or not callee_ok):
+            stale_ids.append(cid)
+        elif status not in ("RINGING", "CONNECTED") and age > 60:
+            stale_ids.append(cid)
     for cid in stale_ids:
         _cleanup_call(cid)
 
@@ -134,18 +154,23 @@ async def handle_call_invite(sid, data):
             pass
         await sio.emit(
             "call:unavailable",
-            {"reason": "OFFLINE", "targetName": target_name, "message": f"{target_name} is currently offline. A missed call alert has been sent."},
+            {"reason": "OFFLINE", "targetName": target_name, "message": f"{target_name} is not online in the FleetPulse app right now. A missed call alert has been sent."},
             to=sid,
         )
         return
 
-    if target_key in USER_ACTIVE_CALL:
-        await sio.emit(
-            "call:unavailable",
-            {"reason": "BUSY", "targetName": target_name, "message": f"{target_name} is currently on another call."},
-            to=sid,
-        )
-        return
+    existing_target_cid = USER_ACTIVE_CALL.get(target_key)
+    if existing_target_cid:
+        ec = ACTIVE_CALLS.get(existing_target_cid)
+        if not ec or not _is_sid_connected(ec.get("callerSid")) or (ec.get("status") == "CONNECTED" and not _is_sid_connected(ec.get("calleeSid"))):
+            _cleanup_call(existing_target_cid)
+        else:
+            await sio.emit(
+                "call:unavailable",
+                {"reason": "BUSY", "targetName": target_name, "message": f"{target_name} is currently on another call."},
+                to=sid,
+            )
+            return
 
     existing_caller = USER_ACTIVE_CALL.get(caller_key)
     if existing_caller:
@@ -284,6 +309,8 @@ async def handle_driver_location(sid, data):
     lat = data.get("latitude")
     lng = data.get("longitude")
     acc = data.get("accuracy", 0)
+    heading = data.get("heading")
+    speed = data.get("speed")
     captured = data.get("capturedAt") or datetime.now(timezone.utc).isoformat()
     if lat is None or lng is None:
         return
@@ -329,6 +356,8 @@ async def handle_driver_location(sid, data):
             "latitude": lat,
             "longitude": lng,
             "accuracy": acc,
+            "heading": heading,
+            "speed": speed,
             "capturedAt": captured,
             "lastSyncedAt": now_iso,
         },
@@ -336,5 +365,12 @@ async def handle_driver_location(sid, data):
     )
     await sio.emit(
         "dispatch:updated",
-        {"type": "GPS", "driverId": driver_id, "latitude": lat, "longitude": lng},
+        {
+            "type": "GPS",
+            "driverId": driver_id,
+            "latitude": lat,
+            "longitude": lng,
+            "heading": heading,
+            "speed": speed,
+        },
     )

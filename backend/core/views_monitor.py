@@ -159,7 +159,7 @@ def vr_voice_bridge(_request):
         } catch (e) {}
       }
 
-      function cleanup() {
+      function cleanup(preserveCallId) {
         try {
           if (localStream) {
             localStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
@@ -176,8 +176,12 @@ def vr_voice_bridge(_request):
           }
         } catch (e) {}
         pc = null;
-        pendingIce = [];
-        activeCallId = null;
+        if (preserveCallId) {
+          pendingIce = pendingIce.filter(function (it) { return it && it.callId === preserveCallId; });
+        } else {
+          pendingIce = [];
+        }
+        activeCallId = preserveCallId || null;
         try {
           if (remoteAudio) {
             remoteAudio.srcObject = null;
@@ -204,14 +208,24 @@ def vr_voice_bridge(_request):
 
       function flushPendingIce() {
         if (!pc || !pc.remoteDescription) return;
-        while (pendingIce.length > 0) {
-          var cand = pendingIce.shift();
-          pc.addIceCandidate(new RTCIceCandidate(cand)).catch(function () {});
+        var keep = [];
+        for (var i = 0; i < pendingIce.length; i++) {
+          var item = pendingIce[i];
+          if (!item || !item.candidate) continue;
+          if (item.callId && activeCallId && item.callId !== activeCallId) {
+            keep.push(item);
+            continue;
+          }
+          pc.addIceCandidate(new RTCIceCandidate(item.candidate)).catch(function () {});
         }
+        pendingIce = keep;
       }
 
       function createPeer(callId, iceServers) {
-        var peer = new RTCPeerConnection({ iceServers: iceServers || [] });
+        var peer = new RTCPeerConnection({
+          iceServers: iceServers || [],
+          iceCandidatePoolSize: 4
+        });
         peer.onicecandidate = function (ev) {
           if (ev.candidate) {
             post({ type: 'ICE', callId: callId, candidate: ev.candidate });
@@ -219,8 +233,11 @@ def vr_voice_bridge(_request):
         };
         peer.ontrack = function (ev) {
           try {
-            if (remoteAudio && ev.streams && ev.streams[0]) {
-              remoteAudio.srcObject = ev.streams[0];
+            var stream = (ev.streams && ev.streams[0]) || (ev.track ? new MediaStream([ev.track]) : null);
+            if (remoteAudio && stream) {
+              remoteAudio.muted = false;
+              remoteAudio.volume = 1.0;
+              remoteAudio.srcObject = stream;
               var p = remoteAudio.play();
               if (p && p.catch) p.catch(function () {});
             }
@@ -238,8 +255,7 @@ def vr_voice_bridge(_request):
       window.__fpRtcCommand = function (cmd) {
         if (!cmd || !cmd.type) return;
         if (cmd.type === 'START_CALLER') {
-          cleanup();
-          activeCallId = cmd.callId;
+          cleanup(cmd.callId);
           ensureMic().then(function (stream) {
             if (activeCallId !== cmd.callId) return;
             pc = createPeer(cmd.callId, cmd.iceServers);
@@ -255,8 +271,7 @@ def vr_voice_bridge(_request):
           return;
         }
         if (cmd.type === 'START_CALLEE') {
-          cleanup();
-          activeCallId = cmd.callId;
+          cleanup(cmd.callId);
           ensureMic().then(function (stream) {
             if (activeCallId !== cmd.callId) return;
             pc = createPeer(cmd.callId, cmd.iceServers);
@@ -286,7 +301,7 @@ def vr_voice_bridge(_request):
         if (cmd.type === 'REMOTE_ICE') {
           if (!cmd.candidate) return;
           if (!pc || !pc.remoteDescription) {
-            pendingIce.push(cmd.candidate);
+            pendingIce.push({ callId: cmd.callId || activeCallId, candidate: cmd.candidate });
             return;
           }
           pc.addIceCandidate(new RTCIceCandidate(cmd.candidate)).catch(function () {});

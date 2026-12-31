@@ -93,6 +93,19 @@ export const DriverDashboardScreen: React.FC = () => {
   const [heroRouteCoords, setHeroRouteCoords] = useState<LatLngPoint[]>([]);
   const [gpsSnap, setGpsSnap] = useState<GpsStatusSnapshot>(() => gpsService.getSnapshot());
   const mountedRef = useRef(true);
+  const autoGpsTriedRef = useRef(false);
+
+  const ensureDriverGps = useCallback(async () => {
+    if (!user?.id || gpsService.getSnapshot().trackingActive) return;
+    try {
+      const ok = await gpsService.checkAndRequestPermissions();
+      if (ok && user?.id) {
+        await gpsService.startRideTracking(user.id);
+      }
+    } catch {
+      // ignore if user declines or OS blocks
+    }
+  }, [user?.id]);
 
   const loadDispatch = useCallback(async () => {
     try {
@@ -136,6 +149,14 @@ export const DriverDashboardScreen: React.FC = () => {
       activeSock?.off?.('dispatch:updated', onDispatchUpdate);
     };
   }, [loadDispatch]);
+
+  useEffect(() => {
+    if (!user?.id || autoGpsTriedRef.current) return;
+    if (requests.some((r) => r.status === 'ASSIGNED' || r.status === 'IN_PROGRESS')) {
+      autoGpsTriedRef.current = true;
+      ensureDriverGps();
+    }
+  }, [user?.id, requests, ensureDriverGps]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -629,11 +650,25 @@ export const DriverDashboardScreen: React.FC = () => {
         vehicleCoord={mapVehicleCoord}
         startCoord={mapStartCoord}
         destCoord={mapDestCoord}
-        pickupLabel={requests[0]?.pickupAddress}
-        destLabel={requests[0]?.dropAddress}
+        pickupLabel={primaryStop?.pickupAddress || requests[0]?.pickupAddress}
+        destLabel={primaryStop?.dropAddress || requests[0]?.dropAddress}
         subtitle={`${vehiclePlate} · ${requests.length} active stop${requests.length === 1 ? '' : 's'} · ${filledSeats}/${totalSeats} seats`}
         active={gpsSnap.trackingActive || requests.some((r) => r.status === 'IN_PROGRESS')}
         offline={!gpsSnap.internetConnected}
+        heading={gpsSnap.lastCapturedLocation?.heading ?? null}
+        speedMps={gpsSnap.lastCapturedLocation?.speed ?? null}
+        gpsActive={gpsSnap.trackingActive}
+        onEnsureGps={ensureDriverGps}
+        onArrivedAction={
+          primaryStop?.id && primaryStop?.status === 'IN_PROGRESS'
+            ? () => updateTripStatus(primaryStop.id, 'COMPLETED')
+            : undefined
+        }
+        arrivedActionLabel={
+          primaryStop?.customerName
+            ? `Complete Drop · ${primaryStop.customerName}`
+            : 'Complete Stop / Drop Employee'
+        }
       />
     </View>
   );

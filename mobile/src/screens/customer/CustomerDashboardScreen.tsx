@@ -137,6 +137,13 @@ export const CustomerDashboardScreen: React.FC = () => {
   const [reschedNotes, setReschedNotes] = useState('');
   const [fullMapOpen, setFullMapOpen] = useState(false);
   const [heroRouteCoords, setHeroRouteCoords] = useState<LatLngPoint[]>([]);
+  const [liveDriverGps, setLiveDriverGps] = useState<{
+    driverId: string;
+    latitude: number;
+    longitude: number;
+    heading?: number | null;
+    speed?: number | null;
+  } | null>(null);
   const [availableSlots, setAvailableSlots] = useState<Array<{ id: string; label: string; slotTime: string; slotType: string }>>([]);
   const formatSlotTime = (hhmm: string) => {
     const [hStr, mStr] = String(hhmm || '09:00').split(':');
@@ -221,7 +228,22 @@ export const CustomerDashboardScreen: React.FC = () => {
     loadData();
     const id = setInterval(loadData, 6000);
     let activeSock: any = null;
-    const onDispatchUpdate = () => {
+    const onDispatchUpdate = (payload: any) => {
+      if (
+        payload?.type === 'GPS' &&
+        payload?.driverId &&
+        payload?.latitude != null &&
+        payload?.longitude != null
+      ) {
+        setLiveDriverGps({
+          driverId: String(payload.driverId),
+          latitude: Number(payload.latitude),
+          longitude: Number(payload.longitude),
+          heading: payload.heading != null ? Number(payload.heading) : null,
+          speed: payload.speed != null ? Number(payload.speed) : null,
+        });
+        return;
+      }
       loadData();
       notif.load();
     };
@@ -251,12 +273,17 @@ export const CustomerDashboardScreen: React.FC = () => {
   );
 
   const primaryRide = activeRequests.find((r) => r.status === 'IN_PROGRESS' || r.status === 'ASSIGNED') || activeRequests[0] || null;
-  const mapVehicleCoord =
-    primaryRide?.driverLat != null && primaryRide?.driverLng != null
-      ? { latitude: Number(primaryRide.driverLat), longitude: Number(primaryRide.driverLng) }
-      : primaryRide?.pickupLat != null && primaryRide?.pickupLng != null
-      ? { latitude: Number(primaryRide.pickupLat), longitude: Number(primaryRide.pickupLng) }
-      : PUNE_CENTER;
+  const matchedLiveGps =
+    liveDriverGps && primaryRide?.driverId && String(liveDriverGps.driverId) === String(primaryRide.driverId)
+      ? liveDriverGps
+      : null;
+  const mapVehicleCoord = matchedLiveGps
+    ? { latitude: matchedLiveGps.latitude, longitude: matchedLiveGps.longitude }
+    : primaryRide?.driverLat != null && primaryRide?.driverLng != null
+    ? { latitude: Number(primaryRide.driverLat), longitude: Number(primaryRide.driverLng) }
+    : primaryRide?.pickupLat != null && primaryRide?.pickupLng != null
+    ? { latitude: Number(primaryRide.pickupLat), longitude: Number(primaryRide.pickupLng) }
+    : PUNE_CENTER;
   const mapStartCoord =
     primaryRide?.pickupLat != null && primaryRide?.pickupLng != null
       ? { latitude: Number(primaryRide.pickupLat), longitude: Number(primaryRide.pickupLng) }
@@ -1619,6 +1646,9 @@ export const CustomerDashboardScreen: React.FC = () => {
             : 'Live Route Preview'
         }
         active={primaryRide?.status === 'IN_PROGRESS' || primaryRide?.status === 'ASSIGNED'}
+        heading={matchedLiveGps?.heading ?? null}
+        speedMps={matchedLiveGps?.speed ?? null}
+        gpsActive={Boolean(matchedLiveGps)}
       />
 
       <NotificationOverlay

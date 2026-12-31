@@ -8,6 +8,7 @@ interface VRCallButtonProps {
   targetId: string;
   targetName: string;
   title?: string;
+  size?: number;
 }
 
 export const VRCallButton: React.FC<VRCallButtonProps> = ({
@@ -16,8 +17,10 @@ export const VRCallButton: React.FC<VRCallButtonProps> = ({
   targetId,
   targetName,
   title = 'Free VR Voice Call (Number Hidden)',
+  size = 30,
 }) => {
-  const startCall = () => {
+  const startCall = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
     triggerVRCall({ tokenKey, targetRole, targetId, targetName });
   };
 
@@ -28,8 +31,8 @@ export const VRCallButton: React.FC<VRCallButtonProps> = ({
       title={title}
       aria-label={title}
       style={{
-        width: 30,
-        height: 30,
+        width: size,
+        height: size,
         borderRadius: 999,
         border: '1px solid rgba(16,185,129,0.4)',
         background: 'rgba(16,185,129,0.14)',
@@ -41,7 +44,7 @@ export const VRCallButton: React.FC<VRCallButtonProps> = ({
         flexShrink: 0,
       }}
     >
-      <Phone size={14} />
+      <Phone size={Math.max(12, Math.round(size * 0.46))} />
     </button>
   );
 };

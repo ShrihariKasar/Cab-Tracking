@@ -51,6 +51,16 @@ export const useVRCall = (): VRCallContextValue => useContext(VRCallContext);
 const DEFAULT_ICE_SERVERS = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] },
   { urls: ['stun:stun.cloudflare.com:3478'] },
+  {
+    urls: [
+      'turn:openrelay.metered.ca:80',
+      'turn:openrelay.metered.ca:443',
+      'turn:openrelay.metered.ca:443?transport=tcp',
+      'turns:openrelay.metered.ca:443?transport=tcp',
+    ],
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
 ];
 
 function fmtDuration(sec: number): string {
@@ -107,6 +117,15 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const engineReadyRef = useRef(false);
   const pendingCommandsRef = useRef<any[]>([]);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const connectingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const setCallSync = useCallback((updater: ActiveCallState | null | ((prev: ActiveCallState | null) => ActiveCallState | null)) => {
+    setCall((prev) => {
+      const next = typeof updater === 'function' ? (updater as (p: ActiveCallState | null) => ActiveCallState | null)(prev) : updater;
+      callRef.current = next;
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     callRef.current = call;
@@ -116,6 +135,13 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
       timeoutRef.current = null;
+    }
+  }, []);
+
+  const clearConnectingTimeout = useCallback(() => {
+    if (connectingTimeoutRef.current) {
+      clearTimeout(connectingTimeoutRef.current);
+      connectingTimeoutRef.current = null;
     }
   }, []);
 
@@ -131,6 +157,7 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const resetCall = useCallback(() => {
     stopVibrationSafe();
     clearNoAnswerTimeout();
+    clearConnectingTimeout();
     try {
       if (engineReadyRef.current && webViewRef.current) {
         webViewRef.current.injectJavaScript(`window.__fpRtcCommand && window.__fpRtcCommand({type:'HANGUP'}); true;`);
@@ -140,9 +167,25 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     engineReadyRef.current = false;
     pendingCommandsRef.current = [];
+    callRef.current = null;
     setCall(null);
     setElapsedSec(0);
-  }, [clearNoAnswerTimeout]);
+  }, [clearNoAnswerTimeout, clearConnectingTimeout]);
+
+  const startConnectingWatchdog = useCallback(
+    (callId: string) => {
+      clearConnectingTimeout();
+      connectingTimeoutRef.current = setTimeout(() => {
+        const cur = callRef.current;
+        if (cur && cur.callId === callId && cur.phase === 'CONNECTING') {
+          socketRef.current?.emit?.('call:end', { callId, reason: 'TIMEOUT' });
+          resetCall();
+          Alert.alert('VR Call Failed', 'Could not establish encrypted voice audio. Please check your internet and try again.');
+        }
+      }, 20000);
+    },
+    [clearConnectingTimeout, resetCall]
+  );
 
   useEffect(() => {
     if (call?.phase !== 'CONNECTED' || !call.startedAt) {
@@ -160,7 +203,7 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     let activeSock: any = null;
 
     const onRinging = (p: any) => {
-      setCall((prev) =>
+      setCallSync((prev) =>
         prev
           ? {
               ...prev,
@@ -178,7 +221,9 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         activeSock?.emit?.('call:reject', { callId: p.callId, reason: 'BUSY' });
         return;
       }
-      setCall({
+      engineReadyRef.current = false;
+      pendingCommandsRef.current = [];
+      setCallSync({
         callId: p.callId,
         direction: 'IN',
         phase: 'INCOMING',
@@ -187,7 +232,7 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         peerName: p.callerName || 'FleetPulse Contact',
         iceServers: Array.isArray(p.iceServers) && p.iceServers.length ? p.iceServers : DEFAULT_ICE_SERVERS,
         muted: false,
-        mountEngine: false,
+        mountEngine: true,
       });
       startIncomingVibrationSafe();
     };
@@ -196,7 +241,8 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const cur = callRef.current;
       if (!cur || cur.callId !== p.callId) return;
       clearNoAnswerTimeout();
-      setCall((prev) => (prev ? { ...prev, phase: 'CONNECTING', mountEngine: true } : prev));
+      setCallSync((prev) => (prev ? { ...prev, phase: 'CONNECTING', mountEngine: true } : prev));
+      startConnectingWatchdog(p.callId);
       sendToEngine({
         type: 'START_CALLER',
         callId: p.callId,
@@ -207,7 +253,7 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const onOffer = (p: any) => {
       const cur = callRef.current;
       if (!cur || cur.callId !== p.callId || !p.sdp) return;
-      setCall((prev) => (prev ? { ...prev, mountEngine: true } : prev));
+      setCallSync((prev) => (prev ? { ...prev, mountEngine: true } : prev));
       sendToEngine({
         type: 'START_CALLEE',
         callId: p.callId,
@@ -280,6 +326,7 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => {
       mounted = false;
       clearNoAnswerTimeout();
+      clearConnectingTimeout();
       stopVibrationSafe();
       if (activeSock) {
         activeSock.off('call:ringing', onRinging);
@@ -295,7 +342,7 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         activeSock.off('call:error', onError);
       }
     };
-  }, [clearNoAnswerTimeout, resetCall, sendToEngine]);
+  }, [clearNoAnswerTimeout, clearConnectingTimeout, resetCall, sendToEngine, setCallSync, startConnectingWatchdog]);
 
   const startVRCall = useCallback(
     async ({ targetRole, targetId, targetName }: StartVRCallArgs) => {
@@ -309,19 +356,16 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         Alert.alert('Microphone Required', 'Please allow microphone access to place free encrypted VR Voice Calls.');
         return;
       }
-      let sock = socketRef.current;
+      const sock = await socketManager.ensureConnected(6000);
+      socketRef.current = sock;
       if (!sock || !sock.connected) {
-        sock = await socketManager.connect();
-        socketRef.current = sock;
-      }
-      if (!sock || !sock.connected) {
-        Alert.alert('Connecting...', 'Live call server is connecting. Please try again in a moment.');
+        Alert.alert('Connection Issue', 'Unable to reach the live call server. Please check your internet and try again.');
         return;
       }
 
       engineReadyRef.current = false;
       pendingCommandsRef.current = [];
-      setCall({
+      setCallSync({
         callId: 'PENDING',
         direction: 'OUT',
         phase: 'CALLING',
@@ -345,7 +389,7 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }, 35000);
     },
-    [clearNoAnswerTimeout, resetCall]
+    [clearNoAnswerTimeout, resetCall, setCallSync]
   );
 
   const handleWebViewMessage = useCallback(
@@ -378,7 +422,8 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } else if (msg.type === 'STATE' || msg.type === 'ICE_STATE') {
         if (msg.state === 'connected' || msg.state === 'completed') {
           clearNoAnswerTimeout();
-          setCall((prev) =>
+          clearConnectingTimeout();
+          setCallSync((prev) =>
             prev && prev.callId === msg.callId
               ? { ...prev, phase: 'CONNECTED', startedAt: prev.startedAt || Date.now() }
               : prev
@@ -397,7 +442,7 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         Alert.alert('VR Call Error', msg.message || 'Unable to connect call audio.');
       }
     },
-    [clearNoAnswerTimeout, resetCall]
+    [clearNoAnswerTimeout, clearConnectingTimeout, resetCall, setCallSync]
   );
 
   const handleAccept = async () => {
@@ -411,9 +456,8 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       Alert.alert('Microphone Required', 'Please allow microphone access to answer VR Voice Calls.');
       return;
     }
-    engineReadyRef.current = false;
-    pendingCommandsRef.current = [];
-    setCall((prev) => (prev ? { ...prev, phase: 'CONNECTING', mountEngine: true } : prev));
+    setCallSync((prev) => (prev ? { ...prev, phase: 'CONNECTING', mountEngine: true } : prev));
+    startConnectingWatchdog(cur.callId);
     socketRef.current.emit('call:accept', { callId: cur.callId });
   };
 
@@ -466,9 +510,26 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             domStorageEnabled
             mediaPlaybackRequiresUserAction={false}
             allowsInlineMediaPlayback
+            mediaCapturePermissionGrantType="grant"
             originWhitelist={['*']}
             mixedContentMode="always"
             onMessage={handleWebViewMessage}
+            onError={() => {
+              const cur = callRef.current;
+              if (cur?.callId && cur.callId !== 'PENDING') {
+                socketRef.current?.emit?.('call:end', { callId: cur.callId, reason: 'ERROR' });
+              }
+              resetCall();
+              Alert.alert('VR Call Error', 'Unable to load VR Voice audio engine. Check your internet connection.');
+            }}
+            onHttpError={() => {
+              const cur = callRef.current;
+              if (cur?.callId && cur.callId !== 'PENDING') {
+                socketRef.current?.emit?.('call:end', { callId: cur.callId, reason: 'ERROR' });
+              }
+              resetCall();
+              Alert.alert('VR Call Error', 'Unable to load VR Voice audio engine. Check your internet connection.');
+            }}
           />
         </View>
       ) : null}
