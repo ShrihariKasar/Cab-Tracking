@@ -16,7 +16,7 @@ export const DashboardLayout: React.FC = () => {
   return (
     <div className="layout">
       <aside className="sidebar">
-        <h2>FleetPulse Admin</h2>
+        <h2>WAQT Ride Admin</h2>
         <div style={{ fontSize: 12, color: '#94a3b8', margin: '0 0 14px 8px' }}>Role: {role}</div>
         <NavLink to="/" end className="nav-link"><LayoutDashboard size={17} /> Overview</NavLink>
         <NavLink to="/live-map" className="nav-link"><Map size={17} /> Live Fleet Map</NavLink>

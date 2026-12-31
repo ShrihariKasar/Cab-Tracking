@@ -1100,8 +1100,12 @@ export const MonitorConsolePage: React.FC = () => {
       <div style={{ ...s.loginWrap, background: 'radial-gradient(circle at top right, rgba(16,185,129,0.12), transparent 45%), var(--fp-canvas, #f8fafc)' }}>
         <form onSubmit={handleLogin} className="fp-floating-card" style={s.loginCard}>
           <div style={{ textAlign: 'center', marginBottom: 18 }}>
-            <div style={{ width: 48, height: 48, borderRadius: 14, background: '#10B981', color: '#052E16', fontWeight: 900, fontSize: 17, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 8px 20px rgba(16,185,129,0.28)' }}>FP</div>
-            <h2 style={{ margin: '12px 0 4px', fontSize: 22, fontWeight: 800 }}>FleetPulse Admin</h2>
+            <img
+              src="/waqt-logo.png"
+              alt="WAQT Ride Logo"
+              style={{ width: 64, height: 64, borderRadius: '50%', objectFit: 'contain', background: '#fff', border: '2px solid #EAB308', boxShadow: '0 8px 20px rgba(234,179,8,0.22)' }}
+            />
+            <h2 style={{ margin: '12px 0 4px', fontSize: 22, fontWeight: 800 }}>WAQT Ride Admin</h2>
             <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>Sign in to open the Operations Console.</p>
           </div>
           <label style={s.lbl}>Admin Mobile</label>
@@ -1157,7 +1161,8 @@ export const MonitorConsolePage: React.FC = () => {
           >
             {sidebarOpen ? <X size={16} /> : <Menu size={16} />}
           </button>
-          <span style={{ fontWeight: 800, fontSize: 17 }}>FleetPulse</span>
+          <img src="/waqt-logo.png" alt="WAQT Ride" style={{ width: 30, height: 30, borderRadius: '50%', objectFit: 'contain', background: '#fff', border: '1.5px solid #EAB308', flexShrink: 0 }} />
+          <span style={{ fontWeight: 800, fontSize: 17 }}>WAQT Ride</span>
           <span className="fp-admin-title-sep" style={{ color: '#a1a1aa', fontSize: 13, borderLeft: '1px solid #3f3f46', paddingLeft: 12 }}>{activeTitle}</span>
         </div>
         <div className="fp-admin-header-actions">
@@ -1294,7 +1299,7 @@ export const MonitorConsolePage: React.FC = () => {
                     { value: 'ALL', label: 'All Admins & Companies' },
                     ...adminsList
                       .filter((a) => a.adminRole !== 'MASTER_ADMIN')
-                      .map((a) => ({ value: a.id, label: `${a.companyName || 'FleetPulse'} — ${a.fullName}` })),
+                      .map((a) => ({ value: a.id, label: `${a.companyName || 'WAQT Ride'} — ${a.fullName}` })),
                   ]}
                 />
                 <button type="button" style={s.btnLightSm} onClick={() => { setMasterScope('ALL'); switchNav('admins'); }}>
@@ -3251,7 +3256,7 @@ export const MonitorConsolePage: React.FC = () => {
             const companyAdmins = adminsList.filter((a) => a.adminRole !== 'MASTER_ADMIN');
             const totalRev = bookings.filter((b) => b.status !== 'NOT_COMING').reduce((acc, b) => acc + Number(b.fareAmount || seatFare), 0);
             const activeRidesCnt = rides.filter((r) => r.status === 'RIDE_STARTED').length;
-            const totalCompanies = Array.from(new Set(companyAdmins.map((a) => a.companyName || 'FleetPulse'))).length;
+            const totalCompanies = Array.from(new Set(companyAdmins.map((a) => a.companyName || 'WAQT Ride'))).length;
             return (
               <div className="fp-admin-page" style={{ ...s.page, maxWidth: 1280, margin: '0 auto', width: '100%' }}>
                 <div>
@@ -3278,8 +3283,8 @@ export const MonitorConsolePage: React.FC = () => {
                 ) : (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))', gap: 16 }}>
                     {companyAdmins.map((a) => {
-                      const cname = a.companyName || 'FleetPulse';
-                      const initials = cname.split(/\s+/).map((w: string) => w[0]).join('').slice(0, 2).toUpperCase() || 'FP';
+                      const cname = a.companyName || 'WAQT Ride';
+                      const initials = cname.split(/\s+/).map((w: string) => w[0]).join('').slice(0, 2).toUpperCase() || 'WR';
                       return (
                         <button
                           key={a.id}

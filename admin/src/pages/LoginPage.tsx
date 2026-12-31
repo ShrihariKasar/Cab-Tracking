@@ -30,7 +30,7 @@ export const LoginPage: React.FC = () => {
   return (
     <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <form onSubmit={handleSubmit} className="card" style={{ width: 380, display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <h2 style={{ margin: 0 }}>FleetPulse Admin Login</h2>
+        <h2 style={{ margin: 0 }}>WAQT Ride Admin Login</h2>
         {error && <div style={{ color: 'var(--danger)', fontSize: 13 }}>{error}</div>}
         <input className="input" type="email" placeholder="Admin Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         <input className="input" type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />

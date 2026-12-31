@@ -134,7 +134,7 @@ export const SosTrackPage: React.FC = () => {
   return (
     <div style={{ minHeight: '100vh', background: '#f8fafc', fontFamily: 'system-ui, sans-serif' }}>
       <header style={{ background: '#7f1d1d', color: '#fff', padding: '12px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-        <strong>FleetPulse SOS Live Tracker</strong>
+        <strong>WAQT Ride SOS Live Tracker</strong>
         <span style={{ fontSize: 12, background: offlineCache ? '#d97706' : 'rgba(255,255,255,0.18)', padding: '4px 10px', borderRadius: 999, fontWeight: 700 }}>
           {offlineCache ? 'Offline — Last Preserved Location' : 'Auto-refreshing every 4s'}
         </span>

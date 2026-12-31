@@ -92,7 +92,7 @@ async function ensureAudioPermission(): Promise<boolean> {
     if (has) return true;
     const res = await PermissionsAndroid.request(perm, {
       title: 'Microphone Permission',
-      message: 'FleetPulse needs microphone access for free encrypted in-app VR Voice Calls.',
+      message: 'WAQT Ride needs microphone access for free encrypted in-app VR Voice Calls.',
       buttonPositive: 'Allow',
       buttonNegative: 'Deny',
     });
@@ -224,7 +224,7 @@ export const VRCallProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         phase: 'INCOMING',
         peerRole: p.callerRole || 'USER',
         peerId: p.callerId || '',
-        peerName: p.callerName || 'FleetPulse Contact',
+        peerName: p.callerName || 'WAQT Ride Contact',
         iceServers: Array.isArray(p.iceServers) && p.iceServers.length ? p.iceServers : DEFAULT_ICE_SERVERS,
         muted: false,
         mountEngine: true,

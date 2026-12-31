@@ -70,10 +70,10 @@ export const LoginScreen: React.FC = () => {
               <Image
                 source={require('../assets/playstore-icon-512.png')}
                 style={styles.logoMark}
-                accessibilityLabel="FleetPulse Logo"
+                accessibilityLabel="WAQT Emobility Logo"
               />
             </View>
-            <Text style={styles.heroEyebrow}>FLEETPULSE MOBILITY</Text>
+            <Text style={styles.heroEyebrow}>WAQT RIDE</Text>
             <Text style={[styles.heroTitle, { fontSize: scaleFont(30) }]}>Welcome back</Text>
             <Text style={styles.heroSub}>Smart corporate commute, right on time</Text>
           </View>
@@ -218,12 +218,12 @@ export const LoginScreen: React.FC = () => {
                 <>
                   <Text style={styles.legalHeading}>1. Information We Collect</Text>
                   <Text style={styles.legalPara}>
-                    FleetPulse collects only the account, pickup/drop address, trip schedule, and live GPS location data required to operate corporate employee commute and fleet dispatch services.
+                    WAQT Ride collects only the account, pickup/drop address, trip schedule, and live GPS location data required to operate corporate employee commute and fleet dispatch services.
                   </Text>
 
                   <Text style={styles.legalHeading}>2. VR Call &amp; Phone Number Privacy</Text>
                   <Text style={styles.legalPara}>
-                    Passenger and driver personal mobile numbers are masked inside ride cards. Communication uses FleetPulse VR Call routing so personal contact numbers remain private.
+                    Passenger and driver personal mobile numbers are masked inside ride cards. Communication uses WAQT Ride VR Call routing so personal contact numbers remain private.
                   </Text>
 
                   <Text style={styles.legalHeading}>3. Live GPS Tracking</Text>
@@ -240,7 +240,7 @@ export const LoginScreen: React.FC = () => {
                 <>
                   <Text style={styles.legalHeading}>1. Authorized Corporate Use</Text>
                   <Text style={styles.legalPara}>
-                    FleetPulse accounts are provisioned exclusively by your organization administrator. Keep your login credentials confidential and do not share your account with others.
+                    WAQT Ride accounts are provisioned exclusively by your organization administrator. Keep your login credentials confidential and do not share your account with others.
                   </Text>
 
                   <Text style={styles.legalHeading}>2. Ride Booking &amp; Cutoff Rules</Text>
@@ -301,16 +301,18 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   logoBadge: {
-    width: 62,
-    height: 62,
-    borderRadius: 18,
-    backgroundColor: Theme.colors.accent,
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2,
+    borderColor: '#EAB308',
     padding: 3,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 8,
   },
-  logoMark: { width: 56, height: 56, borderRadius: 15 },
+  logoMark: { width: 68, height: 68, borderRadius: 34 },
   heroEyebrow: {
     fontSize: 11,
     fontWeight: '800',

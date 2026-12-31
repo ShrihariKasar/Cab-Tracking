@@ -255,9 +255,13 @@ export const DriverPortalPage: React.FC = () => {
       <div style={{ ...st.wrap, background: 'radial-gradient(circle at top right, rgba(16,185,129,0.12), transparent 45%), var(--fp-canvas, #f8fafc)' }}>
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="fp-floating-card" style={st.card}>
           <div style={{ textAlign: 'center', marginBottom: 22 }}>
-            <div style={st.logoBadge}>FP</div>
+            <img
+              src="/waqt-logo.png"
+              alt="WAQT Ride Logo"
+              style={{ width: 64, height: 64, borderRadius: '50%', objectFit: 'contain', background: '#fff', border: '2px solid #EAB308', boxShadow: '0 8px 20px rgba(234,179,8,0.22)' }}
+            />
             <h2 style={{ margin: '12px 0 4px', fontSize: 24, fontWeight: 800 }}>Driver Sign In</h2>
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--fp-muted, #64748b)' }}>FleetPulse Cockpit · Assigned Rides &amp; Stop Map</p>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--fp-muted, #64748b)' }}>WAQT Ride Cockpit · Assigned Rides &amp; Stop Map</p>
           </div>
           <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div>
@@ -304,8 +308,8 @@ export const DriverPortalPage: React.FC = () => {
           <button type="button" className="fp-menu-btn" onClick={() => setMobileNavOpen((v) => !v)} style={st.menuBtn} aria-label="Menu">
             {mobileNavOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
-          <span style={{ width: 28, height: 28, borderRadius: 8, background: '#10B981', color: '#052E16', fontWeight: 900, fontSize: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>FP</span>
-          <strong className="fp-heading" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 15 }}>Driver · {user?.fullName}</strong>
+          <img src="/waqt-logo.png" alt="WAQT Ride" style={{ width: 30, height: 30, borderRadius: '50%', objectFit: 'contain', background: '#fff', border: '1.5px solid #EAB308', flexShrink: 0 }} />
+          <strong className="fp-heading" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 15 }}>WAQT Ride · {user?.fullName}</strong>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <NotificationBell

@@ -1257,6 +1257,36 @@ export const CustomerDashboardScreen: React.FC = () => {
                       {reschedReqId === r.id && (
                         <View style={styles.reschedBox}>
                           <Text style={styles.reschedTitle}>Reschedule Ride (frees seat &amp; notifies Admin)</Text>
+                          {availableSlots.length > 0 && (
+                            <View style={{ marginBottom: 8 }}>
+                              <Text style={{ fontSize: 11, fontWeight: '700', color: '#92400E', marginBottom: 6 }}>
+                                Available Slots (tap to select):
+                              </Text>
+                              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                                {availableSlots.map((sl) => {
+                                  const sel = reschedTime === sl.slotTime;
+                                  return (
+                                    <TouchableOpacity
+                                      key={sl.id}
+                                      onPress={() => setReschedTime(sl.slotTime)}
+                                      style={{
+                                        paddingHorizontal: 10,
+                                        paddingVertical: 6,
+                                        borderRadius: 999,
+                                        borderWidth: 1,
+                                        borderColor: sel ? '#D97706' : '#FCD34D',
+                                        backgroundColor: sel ? '#D97706' : '#FFFFFF',
+                                      }}
+                                    >
+                                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: sel ? '#FFFFFF' : '#0F172A' }}>
+                                        {formatSlotTime(sl.slotTime)} · {sl.label}
+                                      </Text>
+                                    </TouchableOpacity>
+                                  );
+                                })}
+                              </View>
+                            </View>
+                          )}
                           <View style={styles.twoCol}>
                             <TextInput value={reschedDate} onChangeText={setReschedDate} placeholder="YYYY-MM-DD" style={[styles.input, styles.flex1]} />
                             <TextInput value={reschedTime} onChangeText={setReschedTime} placeholder="HH:MM" style={[styles.input, styles.flex1]} />

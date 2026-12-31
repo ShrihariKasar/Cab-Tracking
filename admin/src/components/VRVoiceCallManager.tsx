@@ -398,7 +398,7 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
         phase: 'INCOMING',
         peerRole: p.callerRole || 'USER',
         peerId: p.callerId || '',
-        peerName: p.callerName || 'FleetPulse Contact',
+        peerName: p.callerName || 'WAQT Ride Contact',
         iceServers: Array.isArray(p.iceServers) && p.iceServers.length ? p.iceServers : DEFAULT_ICE_SERVERS,
         muted: false,
       });

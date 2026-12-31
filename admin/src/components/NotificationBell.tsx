@@ -38,7 +38,7 @@ interface IncomingCard extends NotifItem {
   _expiresAt: number;
 }
 
-const DEFAULT_TITLE = 'FleetPulse — Live Mobility & Fleet Dispatch';
+const DEFAULT_TITLE = 'WAQT Ride — Live Mobility & Fleet Dispatch';
 
 function getNotifVisual(n: Pick<NotifItem, 'title' | 'message' | 'kind'>) {
   const hay = `${n.title} ${n.message}`.toLowerCase();
@@ -139,7 +139,7 @@ export const EnableWebAlertsBanner: React.FC = () => {
     setPerm(result);
     if (result === 'granted') {
       await showWebNotification(
-        'FleetPulse Alerts Enabled',
+        'WAQT Ride Alerts Enabled',
         'You will now receive instant ride alerts on this device.',
         'fp-alerts-enabled',
         window.location.pathname
