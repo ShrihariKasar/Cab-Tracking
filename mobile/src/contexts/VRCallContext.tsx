@@ -59,7 +59,11 @@ function fmtDuration(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+let vibrationActive = false;
+
 function stopVibrationSafe(): void {
+  if (!vibrationActive) return;
+  vibrationActive = false;
   try {
     if (Vibration && typeof Vibration.cancel === 'function') {
       Vibration.cancel();
@@ -72,10 +76,11 @@ function stopVibrationSafe(): void {
 function startIncomingVibrationSafe(): void {
   try {
     if (Vibration && typeof Vibration.vibrate === 'function') {
+      vibrationActive = true;
       Vibration.vibrate([0, 400, 200, 400], true);
     }
   } catch {
-    // ignore
+    vibrationActive = false;
   }
 }
 
