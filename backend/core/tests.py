@@ -73,7 +73,9 @@ class DjangoCoreUnitTests(SimpleTestCase):
 
         ice = get_webrtc_ice_servers()
         self.assertTrue(any("stun:" in str(s) for s in ice))
-        self.assertTrue(any("turn:" in str(s) for s in ice))
+        with patch.dict("os.environ", {"TURN_URL": "turn:standard.relay.metered.ca:443", "TURN_USERNAME": "u", "TURN_CREDENTIAL": "p"}):
+            ice_turn = get_webrtc_ice_servers()
+            self.assertTrue(any("turn:standard.relay.metered.ca:443" in str(s) for s in ice_turn))
 
         c = Client()
         drv_tok = sign_token({"sub": "d-1", "role": "DRIVER", "mobileNumber": "+15550001111", "fullName": "Driver 1"})
@@ -99,7 +101,7 @@ class DjangoCoreUnitTests(SimpleTestCase):
         d = ok_resp.json()["data"]
         self.assertEqual(d["mode"], "WEBRTC")
         self.assertNotIn("mobileNumber", d)
-        self.assertTrue(any("turn:" in str(s) for s in d["iceServers"]))
+        self.assertTrue(any("stun:" in str(s) for s in d["iceServers"]))
 
         with patch("core.views_dispatch.fetch_one", return_value=None):
             deny_resp = c.post(
@@ -187,7 +189,10 @@ class DjangoCoreUnitTests(SimpleTestCase):
             self.assertEqual(body["steps"][0]["maneuver"], "turn-right")
             self.assertTrue(mock_post.called)
 
-            with patch("core.services.place_search.requests.get", return_value=fake_auto_resp) as mock_get:
+            with (
+                patch("core.services.place_search.search_pune_curated", return_value=[]),
+                patch("core.services.place_search.requests.get", return_value=fake_auto_resp) as mock_get,
+            ):
                 sresp = c.get(
                     "/api/places/search?q=Hinjawadi",
                     HTTP_AUTHORIZATION=f"Bearer {tok}",

@@ -1465,18 +1465,6 @@ def get_webrtc_ice_servers() -> list[dict]:
             if turn_cred:
                 entry["credential"] = turn_cred
             servers.append(entry)
-    else:
-        # Free public TURN relay fallback for mobile carrier symmetric NAT (Jio/Airtel/Vi 4G/5G)
-        servers.append({
-            "urls": [
-                "turn:openrelay.metered.ca:80",
-                "turn:openrelay.metered.ca:443",
-                "turn:openrelay.metered.ca:443?transport=tcp",
-                "turns:openrelay.metered.ca:443?transport=tcp",
-            ],
-            "username": "openrelayproject",
-            "credential": "openrelayproject",
-        })
     return servers
 
 
