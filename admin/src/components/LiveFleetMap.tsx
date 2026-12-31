@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 interface DriverItem {
   id: string;
@@ -62,7 +62,16 @@ const PUNE_LOCALITY_COORDS: Array<[string, number, number]> = [
   ['airport', 18.5822, 73.9197],
 ];
 
-function resolveStopCoords(st: FleetPassengerStop): [number, number] | null {
+function getAuthToken(): string {
+  return (
+    localStorage.getItem('fp_admin_token') ||
+    localStorage.getItem('fp_driver_token') ||
+    localStorage.getItem('fp_cust_token') ||
+    ''
+  );
+}
+
+function resolveStopCoordsLocal(st: FleetPassengerStop): [number, number] | null {
   if (st.lat != null && st.lng != null && !Number.isNaN(Number(st.lat)) && !Number.isNaN(Number(st.lng))) {
     return [Number(st.lat), Number(st.lng)];
   }
@@ -73,7 +82,23 @@ function resolveStopCoords(st: FleetPassengerStop): [number, number] | null {
   return null;
 }
 
+function dedupeRouteWaypoints(pts: Array<{ lat: number; lng: number }>): Array<{ lat: number; lng: number }> {
+  const out: Array<{ lat: number; lng: number }> = [];
+  for (const pt of pts) {
+    if (out.length === 0) {
+      out.push(pt);
+      continue;
+    }
+    const prev = out[out.length - 1];
+    if (Math.abs(prev.lat - pt.lat) > 0.0002 || Math.abs(prev.lng - pt.lng) > 0.0002) {
+      out.push(pt);
+    }
+  }
+  return out;
+}
+
 const ROUTE_SRC_ID = 'fp-live-route';
+const ROUTE_CASING_ID = 'fp-live-route-casing';
 const ROUTE_LAYER_ID = 'fp-live-route-line';
 
 export const LiveFleetMap: React.FC<{
@@ -87,10 +112,17 @@ export const LiveFleetMap: React.FC<{
   const markersRef = useRef<Record<string, any>>({});
   const stopMarkersRef = useRef<any[]>([]);
   const pendingLineRef = useRef<[number, number][]>([]);
+  const lastRouteKeyRef = useRef<string>('');
+  const lastRoadCoordsRef = useRef<[number, number][]>([]);
+  const [routeSummary, setRouteSummary] = useState<{ totalKm: number; totalMin: number; provider: string } | null>(null);
 
   const syncRouteLine = (map: any, lngLatPts: [number, number][]) => {
     pendingLineRef.current = lngLatPts;
-    if (!map || !styleReadyRef.current) return;
+    if (!map) return;
+    if (!styleReadyRef.current && map.isStyleLoaded?.()) {
+      styleReadyRef.current = true;
+    }
+    if (!styleReadyRef.current) return;
     const geojson = {
       type: 'Feature',
       properties: {},
@@ -105,15 +137,25 @@ export const LiveFleetMap: React.FC<{
     } else {
       map.addSource(ROUTE_SRC_ID, { type: 'geojson', data: geojson });
       map.addLayer({
+        id: ROUTE_CASING_ID,
+        type: 'line',
+        source: ROUTE_SRC_ID,
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+          'line-color': '#1e3a8a',
+          'line-width': 8,
+          'line-opacity': 0.32,
+        },
+      });
+      map.addLayer({
         id: ROUTE_LAYER_ID,
         type: 'line',
         source: ROUTE_SRC_ID,
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
           'line-color': '#2563eb',
-          'line-width': 3.5,
-          'line-opacity': 0.82,
-          'line-dasharray': [2, 2],
+          'line-width': 5,
+          'line-opacity': 0.96,
         },
       });
     }
@@ -144,6 +186,8 @@ export const LiveFleetMap: React.FC<{
       stopMarkersRef.current.forEach((m: any) => m?.remove?.());
       markersRef.current = {};
       stopMarkersRef.current = [];
+      lastRouteKeyRef.current = '';
+      lastRoadCoordsRef.current = [];
       map.remove();
       mapRef.current = null;
     };
@@ -153,6 +197,8 @@ export const LiveFleetMap: React.FC<{
     const maplibregl = (window as any).maplibregl;
     const map = mapRef.current;
     if (!maplibregl || !map) return;
+
+    let cancelled = false;
 
     const activeIds = new Set<string>();
     drivers.forEach((d) => {
@@ -186,60 +232,151 @@ export const LiveFleetMap: React.FC<{
     stopMarkersRef.current.forEach((m) => m?.remove?.());
     stopMarkersRef.current = [];
 
-    const sel = drivers.find((d) => d.id === selectedDriverId);
-    const resolvedStops = stops
-      .map((st) => ({ st, coords: resolveStopCoords(st) }))
-      .filter((x): x is { st: FleetPassengerStop; coords: [number, number] } => x.coords !== null);
+    const drawStopsAndRoadRoute = async () => {
+      const tok = getAuthToken();
+      const sel = drivers.find((d) => d.id === selectedDriverId);
 
-    const routeLngLatPts: [number, number][] = [];
-    const coordUsage: Record<string, number> = {};
-    if (sel && sel.latitude != null && sel.longitude != null) {
-      const cLat = Number(sel.latitude);
-      const cLng = Number(sel.longitude);
-      routeLngLatPts.push([cLng, cLat]);
-      coordUsage[`${cLat.toFixed(3)},${cLng.toFixed(3)}`] = 1;
-    }
+      // Resolve stops (prefer exact coords, else local table, else Ola Maps search)
+      const resolvedStops: Array<{ st: FleetPassengerStop; coords: [number, number] }> = [];
+      for (const st of stops) {
+        let coords = resolveStopCoordsLocal(st);
+        if (!coords && st.label && tok) {
+          try {
+            const resp = await fetch(`/api/places/search?q=${encodeURIComponent(st.label)}`, {
+              headers: { Authorization: `Bearer ${tok}` },
+            });
+            if (resp.ok) {
+              const payload = await resp.json();
+              const first = (payload?.data || [])[0];
+              const fLat = first?.lat ?? first?.latitude;
+              const fLng = first?.lng ?? first?.longitude;
+              if (fLat != null && fLng != null) coords = [Number(fLat), Number(fLng)];
+            }
+          } catch {
+            // ignore
+          }
+        }
+        if (coords) resolvedStops.push({ st, coords });
+      }
+      if (cancelled) return;
 
-    let pickupIdx = 0;
-    let dropIdx = 0;
-    resolvedStops.forEach(({ st, coords }) => {
-      const [baseLat, baseLng] = coords;
-      const bucket = `${baseLat.toFixed(3)},${baseLng.toFixed(3)}`;
-      const seen = coordUsage[bucket] || 0;
-      coordUsage[bucket] = seen + 1;
-      const angle = seen * 2.2;
-      const offset = seen === 0 ? 0 : 0.00055 * Math.ceil(seen / 2);
-      const lat = baseLat + Math.cos(angle) * offset;
-      const lng = baseLng + Math.sin(angle) * offset;
-      routeLngLatPts.push([lng, lat]);
+      const rawWaypoints: Array<{ lat: number; lng: number }> = [];
+      const markerBoundsPts: [number, number][] = [];
+      const coordUsage: Record<string, number> = {};
 
-      const isPickup = st.kind === 'PICKUP';
-      const badgeTxt = st.badgeText || (isPickup ? `P${++pickupIdx}` : `D${++dropIdx}`);
-      const bg = isPickup ? '#10b981' : '#ef4444';
-      const el = document.createElement('div');
-      el.innerHTML = `<div style="background:${bg};color:#fff;min-width:28px;height:28px;padding:0 6px;border-radius:999px;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:800;box-shadow:0 2px 8px rgba(15,23,42,0.35);cursor:pointer">${badgeTxt}</div>`;
-      const seatStr = st.seats && st.seats.length > 0 ? ` • Seat ${st.seats.join(', ')}` : '';
-      const popupHtml = `<div style="font-size:12px;line-height:1.4"><b>${isPickup ? 'Pickup' : 'Drop'} (${badgeTxt})</b><br/>${
-        st.customerName
-      }${seatStr}<br/><span style="color:#475569">${st.label}</span></div>`;
-      const m = new maplibregl.Marker({ element: el })
-        .setLngLat([lng, lat])
-        .setPopup(new maplibregl.Popup({ offset: 16 }).setHTML(popupHtml))
-        .addTo(map);
-      stopMarkersRef.current.push(m);
-    });
+      if (sel && sel.latitude != null && sel.longitude != null) {
+        const cLat = Number(sel.latitude);
+        const cLng = Number(sel.longitude);
+        rawWaypoints.push({ lat: cLat, lng: cLng });
+        markerBoundsPts.push([cLng, cLat]);
+        coordUsage[`${cLat.toFixed(3)},${cLng.toFixed(3)}`] = 1;
+      }
 
-    syncRouteLine(map, routeLngLatPts);
+      let pickupIdx = 0;
+      let dropIdx = 0;
+      resolvedStops.forEach(({ st, coords }) => {
+        const [baseLat, baseLng] = coords;
+        // Send exact un-fanned coordinates to Ola Maps Directions
+        rawWaypoints.push({ lat: baseLat, lng: baseLng });
 
-    if (routeLngLatPts.length >= 2) {
-      const bounds = new maplibregl.LngLatBounds();
-      routeLngLatPts.forEach((pt) => bounds.extend(pt));
-      map.fitBounds(bounds, { padding: 48, maxZoom: 15, duration: 500 });
-    } else if (sel && sel.latitude != null && sel.longitude != null) {
-      map.flyTo({ center: [Number(sel.longitude), Number(sel.latitude)], zoom: 15, duration: 500 });
-      const mk = markersRef.current[sel.id];
-      if (mk && !mk.getPopup()?.isOpen?.()) mk.togglePopup();
-    }
+        // Only fan out the visual marker pin if overlapping another pin
+        const bucket = `${baseLat.toFixed(3)},${baseLng.toFixed(3)}`;
+        const seen = coordUsage[bucket] || 0;
+        coordUsage[bucket] = seen + 1;
+        const angle = seen * 2.2;
+        const offset = seen === 0 ? 0 : 0.00045 * Math.ceil(seen / 2);
+        const pinLat = baseLat + Math.cos(angle) * offset;
+        const pinLng = baseLng + Math.sin(angle) * offset;
+        markerBoundsPts.push([pinLng, pinLat]);
+
+        const isPickup = st.kind === 'PICKUP';
+        const badgeTxt = st.badgeText || (isPickup ? `P${++pickupIdx}` : `D${++dropIdx}`);
+        const bg = isPickup ? '#10b981' : '#ef4444';
+        const el = document.createElement('div');
+        el.innerHTML = `<div style="background:${bg};color:#fff;min-width:28px;height:28px;padding:0 6px;border-radius:999px;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:800;box-shadow:0 2px 8px rgba(15,23,42,0.35);cursor:pointer">${badgeTxt}</div>`;
+        const seatStr = st.seats && st.seats.length > 0 ? ` • Seat ${st.seats.join(', ')}` : '';
+        const popupHtml = `<div style="font-size:12px;line-height:1.4"><b>${isPickup ? 'Pickup' : 'Drop'} (${badgeTxt})</b><br/>${
+          st.customerName
+        }${seatStr}<br/><span style="color:#475569">${st.label}</span></div>`;
+        const m = new maplibregl.Marker({ element: el })
+          .setLngLat([pinLng, pinLat])
+          .setPopup(new maplibregl.Popup({ offset: 16 }).setHTML(popupHtml))
+          .addTo(map);
+        stopMarkersRef.current.push(m);
+      });
+
+      const waypoints = dedupeRouteWaypoints(rawWaypoints);
+      if (waypoints.length >= 2) {
+        const routeKey = waypoints.map((w) => `${w.lat.toFixed(4)},${w.lng.toFixed(4)}`).join('|');
+        if (routeKey === lastRouteKeyRef.current && lastRoadCoordsRef.current.length > 1) {
+          syncRouteLine(map, lastRoadCoordsRef.current);
+          return;
+        }
+        let roadLngLats: [number, number][] = [];
+        if (tok) {
+          try {
+            const resp = await fetch('/api/places/route', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${tok}`,
+              },
+              body: JSON.stringify({ points: waypoints }),
+            });
+            if (resp.ok) {
+              const payload = await resp.json();
+              const d = payload?.data;
+              if (Array.isArray(d?.coordinates) && d.coordinates.length > 1 && !cancelled) {
+                roadLngLats = d.coordinates.map((c: [number, number]) => [Number(c[1]), Number(c[0])] as [number, number]);
+                setRouteSummary({
+                  totalKm: Number(d.totalKm || 0),
+                  totalMin: Math.max(1, Number(d.totalMin || 1)),
+                  provider: String(d.provider || 'ola'),
+                });
+              }
+            }
+          } catch {
+            // ignore
+          }
+        }
+        if (cancelled) return;
+
+        if (roadLngLats.length > 1) {
+          lastRouteKeyRef.current = routeKey;
+          lastRoadCoordsRef.current = roadLngLats;
+          syncRouteLine(map, roadLngLats);
+          const bounds = new maplibregl.LngLatBounds();
+          roadLngLats.forEach((pt) => bounds.extend(pt));
+          markerBoundsPts.forEach((pt) => bounds.extend(pt));
+          map.fitBounds(bounds, { padding: 48, maxZoom: 15, duration: 500 });
+        } else {
+          lastRoadCoordsRef.current = [];
+          syncRouteLine(map, []);
+          setRouteSummary(null);
+          if (markerBoundsPts.length >= 2 && routeKey !== lastRouteKeyRef.current) {
+            lastRouteKeyRef.current = routeKey;
+            const bounds = new maplibregl.LngLatBounds();
+            markerBoundsPts.forEach((pt) => bounds.extend(pt));
+            map.fitBounds(bounds, { padding: 48, maxZoom: 15, duration: 500 });
+          }
+        }
+      } else {
+        lastRouteKeyRef.current = '';
+        lastRoadCoordsRef.current = [];
+        syncRouteLine(map, []);
+        setRouteSummary(null);
+        if (sel && sel.latitude != null && sel.longitude != null) {
+          map.flyTo({ center: [Number(sel.longitude), Number(sel.latitude)], zoom: 15, duration: 500 });
+          const mk = markersRef.current[sel.id];
+          if (mk && !mk.getPopup()?.isOpen?.()) mk.togglePopup();
+        }
+      }
+    };
+
+    drawStopsAndRoadRoute();
+    return () => {
+      cancelled = true;
+    };
   }, [drivers, selectedDriverId, stops]);
 
   return (
@@ -250,11 +387,11 @@ export const LiveFleetMap: React.FC<{
           position: 'absolute',
           right: 10,
           top: 10,
-          background: 'rgba(15,23,42,0.82)',
+          background: 'rgba(15,23,42,0.85)',
           color: '#fff',
           fontSize: 10.5,
           fontWeight: 700,
-          padding: '3px 9px',
+          padding: '4px 10px',
           borderRadius: 999,
           pointerEvents: 'none',
           letterSpacing: 0.3,
@@ -262,6 +399,31 @@ export const LiveFleetMap: React.FC<{
       >
         Ola Maps
       </div>
+      {routeSummary && (
+        <div
+          style={{
+            position: 'absolute',
+            left: 10,
+            bottom: 10,
+            background: 'rgba(15,23,42,0.9)',
+            color: '#fff',
+            fontSize: 11.5,
+            fontWeight: 700,
+            padding: '6px 12px',
+            borderRadius: 10,
+            pointerEvents: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            boxShadow: '0 4px 12px rgba(0,0,0,0.28)',
+          }}
+        >
+          <span style={{ color: '#34D399' }}>● Road Route</span>
+          <span>{routeSummary.totalKm} km</span>
+          <span>·</span>
+          <span>~{routeSummary.totalMin} min</span>
+        </div>
+      )}
     </div>
   );
 };

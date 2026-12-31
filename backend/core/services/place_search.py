@@ -99,6 +99,14 @@ def decode_polyline(encoded: str) -> list[list[float]]:
 
 
 def compute_route(points: list[tuple[float, float]]) -> dict | None:
+    # Deduplicate consecutive identical/near-identical waypoints (~11m) so Ola Maps Directions never fails
+    deduped: list[tuple[float, float]] = []
+    for lat, lng in points:
+        if not deduped:
+            deduped.append((lat, lng))
+        elif abs(deduped[-1][0] - lat) > 0.0001 or abs(deduped[-1][1] - lng) > 0.0001:
+            deduped.append((lat, lng))
+    points = deduped
     if len(points) < 2:
         return None
     key = "|".join(f"{lat:.4f},{lng:.4f}" for lat, lng in points)
@@ -135,6 +143,7 @@ def compute_route(points: list[tuple[float, float]]) -> dict | None:
                     coords = decode_polyline(poly) if isinstance(poly, str) else []
                     legs_raw = r0.get("legs") or []
                     legs = []
+                    steps = []
                     total_m = 0.0
                     total_s = 0.0
                     for i, lg in enumerate(legs_raw):
@@ -148,6 +157,22 @@ def compute_route(points: list[tuple[float, float]]) -> dict | None:
                             "km": round(dm / 1000.0, 1),
                             "min": max(1, round(ds / 60.0)),
                         })
+                        for st in (lg.get("steps") or []):
+                            instr = re.sub(r"<[^>]+>", "", str(st.get("instructions") or st.get("instruction") or "")).strip()
+                            man = str(st.get("maneuver") or "straight").strip().lower()
+                            sloc = st.get("start_location") or st.get("end_location") or {}
+                            s_dist = int(round(float(st.get("distance") or 0)))
+                            s_dur = int(round(float(st.get("duration") or 0)))
+                            if not instr:
+                                instr = man.replace("-", " ").replace("_", " ").title() or "Continue straight"
+                            steps.append({
+                                "instruction": instr,
+                                "maneuver": man,
+                                "distanceMeters": s_dist,
+                                "durationSeconds": s_dur,
+                                "lat": float(sloc["lat"]) if sloc.get("lat") is not None else None,
+                                "lng": float(sloc["lng"]) if sloc.get("lng") is not None else None,
+                            })
                     if len(coords) > 1:
                         out = {
                             "provider": "ola",
@@ -155,6 +180,7 @@ def compute_route(points: list[tuple[float, float]]) -> dict | None:
                             "totalKm": round(total_m / 1000.0, 1),
                             "totalMin": max(1, round(total_s / 60.0)),
                             "legs": legs,
+                            "steps": steps,
                         }
                         _ROUTE_CACHE[key] = (time.time(), out)
                         return out
@@ -165,7 +191,7 @@ def compute_route(points: list[tuple[float, float]]) -> dict | None:
     try:
         coords_str = ";".join(f"{lng},{lat}" for lat, lng in points)
         resp = requests.get(
-            f"https://router.project-osrm.org/route/v1/driving/{coords_str}?overview=full&geometries=geojson",
+            f"https://router.project-osrm.org/route/v1/driving/{coords_str}?overview=full&geometries=geojson&steps=true",
             headers={"User-Agent": "FleetPulseCabApp/1.0"},
             timeout=5.0,
         )
@@ -178,6 +204,38 @@ def compute_route(points: list[tuple[float, float]]) -> dict | None:
                 if len(raw_coords) > 1:
                     coords = [[float(c[1]), float(c[0])] for c in raw_coords]
                     legs_raw = r0.get("legs") or []
+                    steps = []
+                    for lg in legs_raw:
+                        for st in (lg.get("steps") or []):
+                            mv = st.get("maneuver") or {}
+                            mtype = str(mv.get("type") or "continue").lower()
+                            mmod = str(mv.get("modifier") or "").lower()
+                            road = str(st.get("name") or "").strip()
+                            if mtype == "arrive":
+                                instr = "Arrive at destination"
+                                man = "arrive"
+                            elif mtype == "depart":
+                                instr = f"Head {mmod or 'forward'}" + (f" on {road}" if road else "")
+                                man = "straight"
+                            elif mtype in ("roundabout", "rotary"):
+                                ex = mv.get("exit")
+                                instr = f"Take exit {ex} at roundabout" if ex else "Enter roundabout"
+                                if road:
+                                    instr += f" onto {road}"
+                                man = "roundabout"
+                            else:
+                                action = f"Turn {mmod}" if mmod else "Continue"
+                                instr = f"{action} onto {road}" if road else action
+                                man = f"turn-{mmod.replace(' ', '-')}" if mmod else "straight"
+                            loc = mv.get("location") or []
+                            steps.append({
+                                "instruction": instr,
+                                "maneuver": man,
+                                "distanceMeters": int(round(float(st.get("distance") or 0))),
+                                "durationSeconds": int(round(float(st.get("duration") or 0))),
+                                "lat": float(loc[1]) if len(loc) >= 2 else None,
+                                "lng": float(loc[0]) if len(loc) >= 2 else None,
+                            })
                     out = {
                         "provider": "osrm",
                         "coordinates": coords,
@@ -192,6 +250,7 @@ def compute_route(points: list[tuple[float, float]]) -> dict | None:
                             }
                             for i, lg in enumerate(legs_raw)
                         ],
+                        "steps": steps,
                     }
                     _ROUTE_CACHE[key] = (time.time(), out)
                     return out

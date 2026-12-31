@@ -89,7 +89,21 @@ class DjangoCoreUnitTests(SimpleTestCase):
             "routes": [
                 {
                     "overview_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
-                    "legs": [{"distance": 12400, "duration": 1500}],
+                    "legs": [
+                        {
+                            "distance": 12400,
+                            "duration": 1500,
+                            "steps": [
+                                {
+                                    "instructions": "Turn right onto Baner Road",
+                                    "maneuver": "turn-right",
+                                    "distance": 350,
+                                    "duration": 45,
+                                    "start_location": {"lat": 18.559, "lng": 73.7868},
+                                }
+                            ],
+                        }
+                    ],
                 }
             ]
         }
@@ -119,6 +133,9 @@ class DjangoCoreUnitTests(SimpleTestCase):
             self.assertEqual(body["totalKm"], 12.4)
             self.assertEqual(body["totalMin"], 25)
             self.assertEqual(len(body["legs"]), 1)
+            self.assertEqual(len(body["steps"]), 1)
+            self.assertEqual(body["steps"][0]["distanceMeters"], 350)
+            self.assertEqual(body["steps"][0]["maneuver"], "turn-right")
             self.assertTrue(mock_post.called)
 
             with patch("core.services.place_search.requests.get", return_value=fake_auto_resp) as mock_get:

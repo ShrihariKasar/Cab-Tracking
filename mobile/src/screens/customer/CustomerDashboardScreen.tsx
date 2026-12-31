@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '../../components/AppIcon';
 import { checkForAppUpdate } from '../../components/AppUpdateBanner';
+import { FullScreenNavMapModal } from '../../components/FullScreenNavMapModal';
 import { LeafletMap } from '../../components/LeafletMap';
 import {
   NotificationBellButton,
@@ -25,6 +26,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useVRCall } from '../../contexts/VRCallContext';
 import { api } from '../../services/api';
 import { socketManager } from '../../services/socket';
+import { fetchNavigationRoute, type LatLngPoint } from '../../utils/routing';
 
 type CustomerTab = 'RIDES' | 'SCHEDULE' | 'HISTORY' | 'PROFILE';
 type HistFilter = 'ALL' | 'COMPLETED' | 'PENDING' | 'ASSIGNED' | 'IN_PROGRESS' | 'CANCELLED' | 'NOT_COMING';
@@ -133,6 +135,8 @@ export const CustomerDashboardScreen: React.FC = () => {
   const [reschedDate, setReschedDate] = useState(getLocalTodayIso());
   const [reschedTime, setReschedTime] = useState('09:00');
   const [reschedNotes, setReschedNotes] = useState('');
+  const [fullMapOpen, setFullMapOpen] = useState(false);
+  const [heroRouteCoords, setHeroRouteCoords] = useState<LatLngPoint[]>([]);
   const [availableSlots, setAvailableSlots] = useState<Array<{ id: string; label: string; slotTime: string; slotType: string }>>([]);
   const formatSlotTime = (hhmm: string) => {
     const [hStr, mStr] = String(hhmm || '09:00').split(':');
@@ -261,6 +265,29 @@ export const CustomerDashboardScreen: React.FC = () => {
     primaryRide?.dropLat != null && primaryRide?.dropLng != null
       ? { latitude: Number(primaryRide.dropLat), longitude: Number(primaryRide.dropLng) }
       : null;
+
+  useEffect(() => {
+    let cancelled = false;
+    const origin = mapStartCoord || mapVehicleCoord;
+    if (!mapDestCoord) {
+      setHeroRouteCoords([]);
+      return;
+    }
+    fetchNavigationRoute([origin, mapDestCoord]).then((res) => {
+      if (!cancelled) setHeroRouteCoords(res.coordinates);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    mapStartCoord?.latitude != null ? mapStartCoord.latitude.toFixed(4) : '',
+    mapStartCoord?.longitude != null ? mapStartCoord.longitude.toFixed(4) : '',
+    mapDestCoord?.latitude != null ? mapDestCoord.latitude.toFixed(4) : '',
+    mapDestCoord?.longitude != null ? mapDestCoord.longitude.toFixed(4) : '',
+    mapVehicleCoord.latitude.toFixed(4),
+    mapVehicleCoord.longitude.toFixed(4),
+  ]);
 
   const weekDays = useMemo(() => getNext7Days(), []);
   const istNow = getIstParts(0);
@@ -965,8 +992,19 @@ export const CustomerDashboardScreen: React.FC = () => {
               vehicleCoord={mapVehicleCoord}
               startCoord={mapStartCoord}
               destCoord={mapDestCoord}
+              routeCoords={heroRouteCoords}
               active={primaryRide?.status === 'IN_PROGRESS' || primaryRide?.status === 'ASSIGNED'}
             />
+            <TouchableOpacity
+              activeOpacity={0.9}
+              onPress={() => setFullMapOpen(true)}
+              style={styles.mapTapOverlay}
+              accessibilityLabel="Open Full-Screen Live Map"
+            >
+              <View style={styles.expandMapPill}>
+                <Text style={styles.expandMapText}>⤢ Live Navigation Map</Text>
+              </View>
+            </TouchableOpacity>
             {renderFloatingHeader()}
           </View>
 
@@ -1566,6 +1604,23 @@ export const CustomerDashboardScreen: React.FC = () => {
         </View>
       )}
 
+      <FullScreenNavMapModal
+        visible={fullMapOpen}
+        onClose={() => setFullMapOpen(false)}
+        roleLabel="Live Ride Tracking"
+        vehicleCoord={mapVehicleCoord}
+        startCoord={mapStartCoord}
+        destCoord={mapDestCoord}
+        pickupLabel={primaryRide?.pickupAddress || pickupAddress}
+        destLabel={primaryRide?.dropAddress || dropAddress}
+        subtitle={
+          primaryRide?.driverName
+            ? `Driver: ${primaryRide.driverName} · ${primaryRide.vehicleRegistration || primaryRide.carType || 'Cab'}`
+            : 'Live Route Preview'
+        }
+        active={primaryRide?.status === 'IN_PROGRESS' || primaryRide?.status === 'ASSIGNED'}
+      />
+
       <NotificationOverlay
         visible={notif.open}
         items={notif.items}
@@ -1588,6 +1643,22 @@ const styles = StyleSheet.create({
 
   /* Map-First Header */
   mapHero: { height: 215, width: '100%', position: 'relative', backgroundColor: '#E2E8F0' },
+  mapTapOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'flex-end',
+    alignItems: 'flex-end',
+    paddingRight: 12,
+    paddingBottom: 34,
+  },
+  expandMapPill: {
+    backgroundColor: 'rgba(15,23,42,0.86)',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(16,185,129,0.55)',
+  },
+  expandMapText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800', letterSpacing: 0.2 },
   floatTopBar: {
     position: 'absolute',
     left: 12,

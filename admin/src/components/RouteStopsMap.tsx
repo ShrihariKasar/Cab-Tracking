@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { adminApi } from '../services/api';
 import { calcRouteEst } from './MobilityUI';
 
 export interface RouteMapStop {
@@ -11,23 +10,52 @@ export interface RouteMapStop {
 }
 
 const ROUTE_SRC_ID = 'fp-stops-route';
+const ROUTE_CASING_ID = 'fp-stops-route-casing';
 const ROUTE_LAYER_ID = 'fp-stops-route-line';
+
+function getAuthToken(): string {
+  return (
+    localStorage.getItem('fp_admin_token') ||
+    localStorage.getItem('fp_driver_token') ||
+    localStorage.getItem('fp_cust_token') ||
+    ''
+  );
+}
+
+function dedupeRouteWaypoints(pts: Array<{ lat: number; lng: number }>): Array<{ lat: number; lng: number }> {
+  const out: Array<{ lat: number; lng: number }> = [];
+  for (const pt of pts) {
+    if (out.length === 0) {
+      out.push(pt);
+      continue;
+    }
+    const prev = out[out.length - 1];
+    if (Math.abs(prev.lat - pt.lat) > 0.0002 || Math.abs(prev.lng - pt.lng) > 0.0002) {
+      out.push(pt);
+    }
+  }
+  return out;
+}
 
 export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | string }> = ({ stops, height = 520 }) => {
   const boxRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
   const styleReadyRef = useRef(false);
   const markersRef = useRef<any[]>([]);
-  const pendingLineRef = useRef<{ coords: [number, number][]; dashed: boolean }>({ coords: [], dashed: false });
+  const pendingLineRef = useRef<[number, number][]>([]);
   const [tripMetrics, setTripMetrics] = useState<{
     totalKm: number;
     totalMin: number;
     legs: Array<{ from: number; to: number; km: number; min: number }>;
   } | null>(null);
 
-  const syncRouteLine = (map: any, coords: [number, number][], dashed: boolean) => {
-    pendingLineRef.current = { coords, dashed };
-    if (!map || !styleReadyRef.current) return;
+  const syncRouteLine = (map: any, coords: [number, number][]) => {
+    pendingLineRef.current = coords;
+    if (!map) return;
+    if (!styleReadyRef.current && map.isStyleLoaded?.()) {
+      styleReadyRef.current = true;
+    }
+    if (!styleReadyRef.current) return;
     const geojson = {
       type: 'Feature',
       properties: {},
@@ -36,19 +64,28 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
     const existing = map.getSource(ROUTE_SRC_ID);
     if (existing) {
       existing.setData(geojson);
-      map.setPaintProperty(ROUTE_LAYER_ID, 'line-color', dashed ? '#2563eb' : '#10b981');
-      map.setPaintProperty(ROUTE_LAYER_ID, 'line-width', dashed ? 4 : 5);
     } else {
       map.addSource(ROUTE_SRC_ID, { type: 'geojson', data: geojson });
+      map.addLayer({
+        id: ROUTE_CASING_ID,
+        type: 'line',
+        source: ROUTE_SRC_ID,
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+          'line-color': '#064e3b',
+          'line-width': 8,
+          'line-opacity': 0.35,
+        },
+      });
       map.addLayer({
         id: ROUTE_LAYER_ID,
         type: 'line',
         source: ROUTE_SRC_ID,
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
-          'line-color': dashed ? '#2563eb' : '#10b981',
-          'line-width': dashed ? 4 : 5,
-          'line-opacity': 0.88,
+          'line-color': '#10b981',
+          'line-width': 5,
+          'line-opacity': 0.96,
         },
       });
     }
@@ -67,7 +104,7 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
     m.on('load', () => {
       styleReadyRef.current = true;
-      syncRouteLine(m, pendingLineRef.current.coords, pendingLineRef.current.dashed);
+      syncRouteLine(m, pendingLineRef.current);
       m.resize();
     });
     mapRef.current = m;
@@ -89,9 +126,10 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
     let cancelled = false;
     markersRef.current.forEach((mk) => mk?.remove?.());
     markersRef.current = [];
-    syncRouteLine(m, [], false);
+    syncRouteLine(m, []);
 
     const draw = async () => {
+      const tok = getAuthToken();
       const resolved: Array<RouteMapStop & { lat: number; lng: number }> = [];
       for (const st of stops) {
         if (st.lat != null && st.lng != null) {
@@ -99,14 +137,19 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
           continue;
         }
         const q = (st.label || '').trim();
-        if (!q) continue;
+        if (!q || !tok) continue;
         try {
-          const res = await adminApi.get('/places/search', { params: { q } });
-          const first = (res.data?.data || [])[0];
-          const fLat = first?.lat ?? first?.latitude;
-          const fLng = first?.lng ?? first?.longitude;
-          if (fLat != null && fLng != null) {
-            resolved.push({ ...st, lat: Number(fLat), lng: Number(fLng) });
+          const resp = await fetch(`/api/places/search?q=${encodeURIComponent(q)}`, {
+            headers: { Authorization: `Bearer ${tok}` },
+          });
+          if (resp.ok) {
+            const payload = await resp.json();
+            const first = (payload?.data || [])[0];
+            const fLat = first?.lat ?? first?.latitude;
+            const fLng = first?.lng ?? first?.longitude;
+            if (fLat != null && fLng != null) {
+              resolved.push({ ...st, lat: Number(fLat), lng: Number(fLng) });
+            }
           }
         } catch {
           // skip unresolvable stop
@@ -152,13 +195,9 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
         }
       });
 
-      if (routePts.length >= 2) {
+      const waypoints = dedupeRouteWaypoints(routePts.map((p) => ({ lat: p.lat, lng: p.lng })));
+      if (waypoints.length >= 2) {
         let drewRoute = false;
-        const tok =
-          localStorage.getItem('fp_admin_token') ||
-          localStorage.getItem('fp_driver_token') ||
-          localStorage.getItem('fp_cust_token') ||
-          '';
         if (tok) {
           try {
             const resp = await fetch('/api/places/route', {
@@ -167,14 +206,15 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
                 'Content-Type': 'application/json',
                 Authorization: `Bearer ${tok}`,
               },
-              body: JSON.stringify({ points: routePts.map((p) => ({ lat: p.lat, lng: p.lng })) }),
+              body: JSON.stringify({ points: waypoints }),
             });
             if (resp.ok) {
               const payload = await resp.json();
               const d = payload?.data;
               if (Array.isArray(d?.coordinates) && d.coordinates.length > 1 && !cancelled) {
-                const lngLats = d.coordinates.map((c: [number, number]) => [c[1], c[0]] as [number, number]);
-                syncRouteLine(m, lngLats, false);
+                const lngLats = d.coordinates.map((c: [number, number]) => [Number(c[1]), Number(c[0])] as [number, number]);
+                syncRouteLine(m, lngLats);
+                lngLats.forEach((pt: [number, number]) => bounds.extend(pt));
                 setTripMetrics({
                   totalKm: Number(d.totalKm || 0),
                   totalMin: Math.max(1, Number(d.totalMin || 1)),
@@ -188,11 +228,6 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
           }
         }
         if (!drewRoute && !cancelled) {
-          syncRouteLine(
-            m,
-            routePts.map((p) => [p.lng, p.lat] as [number, number]),
-            true
-          );
           const fallbackLegs: Array<{ from: number; to: number; km: number; min: number }> = [];
           let sumKm = 0;
           let sumMin = 0;
@@ -231,11 +266,11 @@ export const RouteStopsMap: React.FC<{ stops: RouteMapStop[]; height?: number | 
             position: 'absolute',
             right: 10,
             top: 10,
-            background: 'rgba(15,23,42,0.82)',
+            background: 'rgba(15,23,42,0.85)',
             color: '#fff',
             fontSize: 10.5,
             fontWeight: 700,
-            padding: '3px 9px',
+            padding: '4px 10px',
             borderRadius: 999,
             pointerEvents: 'none',
             letterSpacing: 0.3,

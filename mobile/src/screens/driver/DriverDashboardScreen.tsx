@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '../../components/AppIcon';
+import { FullScreenNavMapModal } from '../../components/FullScreenNavMapModal';
 import { LeafletMap } from '../../components/LeafletMap';
 import {
   NotificationBellButton,
@@ -24,6 +25,7 @@ import { useVRCall } from '../../contexts/VRCallContext';
 import { api } from '../../services/api';
 import { gpsService, type GpsStatusSnapshot } from '../../services/gpsService';
 import { socketManager } from '../../services/socket';
+import { fetchNavigationRoute, type LatLngPoint } from '../../utils/routing';
 
 const PUNE_CENTER = { latitude: 18.5204, longitude: 73.8567 };
 
@@ -87,6 +89,8 @@ export const DriverDashboardScreen: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [busyReqId, setBusyReqId] = useState<string | null>(null);
   const [otpInputs, setOtpInputs] = useState<Record<string, string>>({});
+  const [fullMapOpen, setFullMapOpen] = useState(false);
+  const [heroRouteCoords, setHeroRouteCoords] = useState<LatLngPoint[]>([]);
   const [gpsSnap, setGpsSnap] = useState<GpsStatusSnapshot>(() => gpsService.getSnapshot());
   const mountedRef = useRef(true);
 
@@ -267,6 +271,29 @@ export const DriverDashboardScreen: React.FC = () => {
       ? { latitude: Number(primaryStop.dropLat), longitude: Number(primaryStop.dropLng) }
       : null;
 
+  useEffect(() => {
+    let cancelled = false;
+    const origin = mapStartCoord || mapVehicleCoord;
+    if (!mapDestCoord) {
+      setHeroRouteCoords([]);
+      return;
+    }
+    fetchNavigationRoute([origin, mapDestCoord]).then((res) => {
+      if (!cancelled) setHeroRouteCoords(res.coordinates);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    mapStartCoord?.latitude != null ? mapStartCoord.latitude.toFixed(4) : '',
+    mapStartCoord?.longitude != null ? mapStartCoord.longitude.toFixed(4) : '',
+    mapDestCoord?.latitude != null ? mapDestCoord.latitude.toFixed(4) : '',
+    mapDestCoord?.longitude != null ? mapDestCoord.longitude.toFixed(4) : '',
+    mapVehicleCoord.latitude.toFixed(4),
+    mapVehicleCoord.longitude.toFixed(4),
+  ]);
+
   const pct = Math.min(100, Math.round((filledSeats / Math.max(1, totalSeats)) * 100));
   const vehiclePlate = driverInfo?.vehicleRegistration || user?.vehicle?.registrationNumber || 'UNASSIGNED';
   const vehicleLabel = `${driverInfo?.vehicleModel || user?.vehicle?.model || 'Fleet Vehicle'} · ${driverInfo?.carType || user?.vehicle?.carType || 'Sedan'}`;
@@ -284,9 +311,20 @@ export const DriverDashboardScreen: React.FC = () => {
             vehicleCoord={mapVehicleCoord}
             startCoord={mapStartCoord}
             destCoord={mapDestCoord}
+            routeCoords={heroRouteCoords}
             active={gpsSnap.trackingActive || requests.some((r) => r.status === 'IN_PROGRESS')}
             offline={!gpsSnap.internetConnected}
           />
+          <TouchableOpacity
+            activeOpacity={0.9}
+            onPress={() => setFullMapOpen(true)}
+            style={styles.mapTapOverlay}
+            accessibilityLabel="Open Full-Screen Driver Navigation"
+          >
+            <View style={styles.expandMapPill}>
+              <Text style={styles.expandMapText}>⤢ Start Navigation Map</Text>
+            </View>
+          </TouchableOpacity>
           <View style={[styles.floatingHeader, { top: Math.max(insets.top, 10) }]}>
             <View style={styles.brandChip}>
               <View style={styles.fpMark}>
@@ -583,6 +621,20 @@ export const DriverDashboardScreen: React.FC = () => {
         onMarkAllRead={notif.markAllRead}
         onMarkOneRead={notif.markOneRead}
       />
+
+      <FullScreenNavMapModal
+        visible={fullMapOpen}
+        onClose={() => setFullMapOpen(false)}
+        roleLabel="Driver Navigation"
+        vehicleCoord={mapVehicleCoord}
+        startCoord={mapStartCoord}
+        destCoord={mapDestCoord}
+        pickupLabel={requests[0]?.pickupAddress}
+        destLabel={requests[0]?.dropAddress}
+        subtitle={`${vehiclePlate} · ${requests.length} active stop${requests.length === 1 ? '' : 's'} · ${filledSeats}/${totalSeats} seats`}
+        active={gpsSnap.trackingActive || requests.some((r) => r.status === 'IN_PROGRESS')}
+        offline={!gpsSnap.internetConnected}
+      />
     </View>
   );
 };
@@ -592,6 +644,22 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   scrollContent: { paddingBottom: 28 },
   mapHero: { height: 230, width: '100%', backgroundColor: '#E2E8F0', position: 'relative' },
+  mapTapOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'flex-end',
+    alignItems: 'flex-end',
+    paddingRight: 12,
+    paddingBottom: 34,
+  },
+  expandMapPill: {
+    backgroundColor: 'rgba(15,23,42,0.86)',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(16,185,129,0.55)',
+  },
+  expandMapText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800', letterSpacing: 0.2 },
   floatingHeader: {
     position: 'absolute',
     left: 14,

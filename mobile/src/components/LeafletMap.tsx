@@ -71,6 +71,9 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
 
     function syncRoute(pts) {
       pendingRoute = pts;
+      if (!styleReady && map.isStyleLoaded && map.isStyleLoaded()) {
+        styleReady = true;
+      }
       if (!styleReady) return;
       const geojson = {
         type: 'Feature',
@@ -83,11 +86,18 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
       } else {
         map.addSource('fp-route', { type: 'geojson', data: geojson });
         map.addLayer({
+          id: 'fp-route-casing',
+          type: 'line',
+          source: 'fp-route',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#1e3a8a', 'line-width': 8, 'line-opacity': 0.35 }
+        });
+        map.addLayer({
           id: 'fp-route-line',
           type: 'line',
           source: 'fp-route',
           layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#10B981', 'line-width': 5, 'line-opacity': 0.95 }
+          paint: { 'line-color': '#2563EB', 'line-width': 5, 'line-opacity': 0.96 }
         });
       }
     }
