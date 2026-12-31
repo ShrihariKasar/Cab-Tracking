@@ -14,11 +14,12 @@ import {
 import { RouteMapStop, RouteStopsMap } from './RouteStopsMap';
 import { VRCallButton } from './VRCallButton';
 import { GuardBadge, needsNightGuard } from './MobilityUI';
-import { EmployeeAvatar } from './RidesStatusLegendModal';
+import { DriverAvatar, EmployeeAvatar } from './RidesStatusLegendModal';
 
 interface UberTripDetailsModalProps {
   detail: any;
   isMaster: boolean;
+  driverFailed?: boolean;
   copiedId: string | null;
   onCopy: (id: string) => void;
   onClose: () => void;
@@ -29,7 +30,9 @@ interface UberTripDetailsModalProps {
     vehicleReg: string,
     passengerCount: number,
     seatsNeeded: number,
-    requestIds?: string[]
+    requestIds?: string[],
+    defaultReason?: string,
+    itemsList?: Array<{ id: string; customerName: string; seatsRequested: number; assignedSeats?: string[]; status?: string }>
   ) => void;
 }
 
@@ -68,19 +71,10 @@ function diffMinutesFromTime(actualIso?: string | null, scheduledTimeOrIso?: str
   return Math.round((actual.getTime() - sched.getTime()) / 60000);
 }
 
-function initialsOf(name?: string): string {
-  return (name || 'DR')
-    .trim()
-    .split(/\s+/)
-    .map((w) => w[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase() || 'DR';
-}
-
 export const UberTripDetailsModal: React.FC<UberTripDetailsModalProps> = ({
   detail,
   isMaster,
+  driverFailed = false,
   copiedId,
   onCopy,
   onClose,
@@ -304,31 +298,7 @@ export const UberTripDetailsModal: React.FC<UberTripDetailsModalProps> = ({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: 1 }}>
-              {r.driverPhotoUrl ? (
-                <img
-                  src={r.driverPhotoUrl}
-                  alt={r.driverName}
-                  style={{ width: 44, height: 44, borderRadius: 999, objectFit: 'cover', border: '2px solid #10B981' }}
-                />
-              ) : (
-                <div
-                  style={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: 999,
-                    background: '#E2E8F0',
-                    color: '#0F172A',
-                    fontWeight: 800,
-                    fontSize: 15,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  {initialsOf(r.driverName)}
-                </div>
-              )}
+              <DriverAvatar name={r.driverName || 'Driver'} photoUrl={r.driverPhotoUrl} size={46} />
               <div style={{ minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <strong style={{ fontSize: 15, color: 'var(--fp-text, #0F172A)' }}>{r.driverName}</strong>
@@ -364,6 +334,22 @@ export const UberTripDetailsModal: React.FC<UberTripDetailsModalProps> = ({
                   {r.vehicleRegistration && (
                     <span className="fp-plate-badge" style={{ padding: '1px 6px', fontSize: 10.5 }}>
                       {r.vehicleRegistration}
+                    </span>
+                  )}
+                  {driverFailed && (
+                    <span
+                      style={{
+                        padding: '1px 7px',
+                        borderRadius: 999,
+                        background: '#FEE2E2',
+                        color: '#B91C1C',
+                        border: '1px solid #FCA5A5',
+                        fontSize: 10,
+                        fontWeight: 900,
+                        letterSpacing: '0.03em',
+                      }}
+                    >
+                      FAILED
                     </span>
                   )}
                 </div>
@@ -410,23 +396,30 @@ export const UberTripDetailsModal: React.FC<UberTripDetailsModalProps> = ({
                   Live Map
                 </button>
               )}
-              {r.status === 'RIDE_STARTED' && r.driverId && !isMaster && (
+              {r.status !== 'CANCELLED' && r.status !== 'RIDE_ENDED' && r.driverId && !isMaster && (
                 <button
                   type="button"
                   onClick={() => {
-                    const dispatchIds = items
-                      .filter((it: any) => it._source === 'DISPATCH' && it.id)
-                      .map((it: any) => it.id);
-                    const seatsNeeded = items
-                      .filter((it: any) => it._source === 'DISPATCH')
-                      .reduce((acc: number, it: any) => acc + Math.max(1, Number(it.seatsRequested || 1)), 0);
+                    const activeItems = items.filter(
+                      (it: any) => it._source === 'DISPATCH' && it.id && it.status !== 'CANCELLED' && it.status !== 'RIDE_ENDED'
+                    );
+                    const dispatchIds = activeItems.map((it: any) => it.id);
+                    const seatsNeeded = activeItems.reduce((acc: number, it: any) => acc + Math.max(1, Number(it.seatsRequested || 1)), 0);
                     onReassignDriver(
                       r.driverId,
                       r.driverName,
                       r.vehicleRegistration || '',
                       dispatchIds.length || items.length,
                       seatsNeeded || 1,
-                      dispatchIds.length > 0 ? dispatchIds : undefined
+                      dispatchIds.length > 0 ? dispatchIds : undefined,
+                      'Vehicle breakdown',
+                      activeItems.map((it: any) => ({
+                        id: it.id,
+                        customerName: it.customerName || 'Employee',
+                        seatsRequested: Math.max(1, Number(it.seatsRequested || 1)),
+                        assignedSeats: Array.isArray(it.occupiedSeats) ? it.occupiedSeats : [],
+                        status: it.rawStatus || it.status,
+                      }))
                     );
                   }}
                   style={{
@@ -444,7 +437,7 @@ export const UberTripDetailsModal: React.FC<UberTripDetailsModalProps> = ({
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  <ArrowRightLeft size={12} /> Reassign
+                  <ArrowRightLeft size={12} /> Reassign Car
                 </button>
               )}
             </div>
@@ -583,16 +576,60 @@ export const UberTripDetailsModal: React.FC<UberTripDetailsModalProps> = ({
                         </div>
                       </div>
                     </div>
-                    {it.customerId && (
-                      <VRCallButton
-                        tokenKey="fp_admin_token"
-                        targetRole="CUSTOMER"
-                        targetId={it.customerId}
-                        targetName={it.customerName || 'Employee'}
-                        title="VR Call Employee"
-                        size={28}
-                      />
-                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                      {!isCancel && !isDone && it._source === 'DISPATCH' && it.id && r.driverId && !isMaster && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onReassignDriver(
+                              r.driverId,
+                              r.driverName,
+                              r.vehicleRegistration || '',
+                              1,
+                              Math.max(1, Number(it.seatsRequested || 1)),
+                              [it.id],
+                              'Vehicle breakdown',
+                              [
+                                {
+                                  id: it.id,
+                                  customerName: it.customerName || 'Employee',
+                                  seatsRequested: Math.max(1, Number(it.seatsRequested || 1)),
+                                  assignedSeats: seats,
+                                  status: it.rawStatus || it.status,
+                                },
+                              ]
+                            )
+                          }
+                          title={`Move ${it.customerName || 'employee'} to another car`}
+                          style={{
+                            padding: '4px 8px',
+                            borderRadius: 8,
+                            border: '1px solid #FCD34D',
+                            background: '#FFFBEB',
+                            color: '#B45309',
+                            fontSize: 10.5,
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          <ArrowRightLeft size={11} /> Reassign
+                        </button>
+                      )}
+                      {it.customerId && (
+                        <VRCallButton
+                          tokenKey="fp_admin_token"
+                          targetRole="CUSTOMER"
+                          targetId={it.customerId}
+                          targetName={it.customerName || 'Employee'}
+                          title="VR Call Employee"
+                          size={28}
+                        />
+                      )}
+                    </div>
                   </div>
 
                   {/* Vertical Uber Pickup → Drop Timeline */}
@@ -710,7 +747,7 @@ export const UberTripDetailsModal: React.FC<UberTripDetailsModalProps> = ({
           }}
         >
           <div style={{ flex: 1, minHeight: 320 }}>
-            <RouteStopsMap stops={focusedMapStops} height="100%" />
+            <RouteStopsMap stops={focusedMapStops} height="100%" hideSummaryBar />
           </div>
 
           {/* Bottom Floating Route Replay Scrubber Bar (Uber Style!) */}

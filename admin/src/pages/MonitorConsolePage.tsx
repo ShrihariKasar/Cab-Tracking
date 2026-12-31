@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  ArrowRight,
   ArrowRightLeft,
   BarChart3,
   Calendar,
   CalendarClock,
   Car,
   Check,
+  ChevronDown,
+  ChevronRight,
   CreditCard,
   Download,
   Eye,
@@ -45,9 +48,11 @@ import { DateInputDMY } from '../components/DateInputDMY';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { NotificationBell, EnableWebAlertsBanner } from '../components/NotificationBell';
 import { VehicleSvg } from '../components/VehicleSvg';
-import { GuardBadge, StatusBadge, calcRouteEst, needsNightGuard } from '../components/MobilityUI';
-import { EmployeeAvatar, RidesStatusLegendModal } from '../components/RidesStatusLegendModal';
+import { GuardBadge, StatusBadge, calcRouteEst, formatWaqtCode, needsNightGuard } from '../components/MobilityUI';
+import { EmployeeAvatar, GuardAvatar, RidesStatusLegendModal } from '../components/RidesStatusLegendModal';
 import { UberTripDetailsModal } from '../components/UberTripDetailsModal';
+import { ClubPreviewData, ClubRoutePreviewModal } from '../components/ClubRoutePreviewModal';
+import { FixedRouteMapModal } from '../components/FixedRouteMapModal';
 import { SkeletonBlock, ThemeToggle, toast, useDebouncedValue } from '../components/AppControls';
 import { adminApi } from '../services/api';
 
@@ -153,8 +158,10 @@ export const MonitorConsolePage: React.FC = () => {
     passengerCount: number;
     seatsNeeded: number;
     requestIds?: string[];
+    availableItems?: Array<{ id: string; customerName: string; seatsRequested: number; assignedSeats?: string[]; status?: string }>;
     toDriverId: string;
     reason: string;
+    markFailed: boolean;
   } | null>(null);
   const [reassignBusy, setReassignBusy] = useState(false);
   const openReassignDriverModal = (
@@ -163,20 +170,25 @@ export const MonitorConsolePage: React.FC = () => {
     fromVehicleReg: string,
     passengerCount: number,
     seatsNeeded: number,
-    requestIds?: string[]
+    requestIds?: string[],
+    defaultReason = '',
+    itemsList?: Array<{ id: string; customerName: string; seatsRequested: number; assignedSeats?: string[]; status?: string }>
   ) => {
     const candidates = dispatchCars.filter((c) => c.driverId && c.driverId !== fromDriverId);
     const eligible = candidates.find((c) => Math.max(0, Number(c.totalSeats || 4) - Number(c.filledSeats || 0)) >= seatsNeeded);
     const fallbackDriver = drivers.find((d) => d.id && d.id !== fromDriverId && d.vehicleRegistration);
+    const resolvedIds = itemsList && itemsList.length > 0 ? itemsList.map((x) => x.id) : requestIds && requestIds.length > 0 ? requestIds : undefined;
     setReassignModal({
       fromDriverId,
       fromDriverName: fromDriverName || 'Driver',
       fromVehicleReg: fromVehicleReg || '—',
       passengerCount,
       seatsNeeded: Math.max(0, seatsNeeded),
-      requestIds: requestIds && requestIds.length > 0 ? requestIds : undefined,
+      requestIds: resolvedIds,
+      availableItems: itemsList && itemsList.length > 0 ? itemsList : undefined,
       toDriverId: eligible?.driverId || fallbackDriver?.id || '',
-      reason: '',
+      reason: defaultReason,
+      markFailed: defaultReason.toLowerCase().includes('breakdown') || defaultReason.toLowerCase().includes('fail'),
     });
   };
   const askConfirm = (title: string, description: string, onConfirm: () => Promise<void> | void, variant: 'danger' | 'warning' | 'primary' = 'danger', confirmLabel = 'Confirm') => {
@@ -502,6 +514,9 @@ export const MonitorConsolePage: React.FC = () => {
   const [moveTargetClubKey, setMoveTargetClubKey] = useState<string>('');
   const [draggingReqId, setDraggingReqId] = useState<string | null>(null);
   const [dragOverClubKey, setDragOverClubKey] = useState<string | null>(null);
+  const [expandedClubKeys, setExpandedClubKeys] = useState<Record<string, boolean>>({});
+  const [clubRoutePreview, setClubRoutePreview] = useState<{ club: ClubPreviewData; initialReqId?: string | null } | null>(null);
+  const [fixedRouteMapModal, setFixedRouteMapModal] = useState<any | null>(null);
   const [empMoveModal, setEmpMoveModal] = useState<{
     req: any;
     currentClubKey: string;
@@ -851,7 +866,7 @@ export const MonitorConsolePage: React.FC = () => {
       if (startDate && r.startTime && String(r.startTime).slice(0, 10) < startDate) return false;
       if (endDate && r.startTime && String(r.startTime).slice(0, 10) > endDate) return false;
       if (terms.length > 0) {
-        const hay = [r.driverName, r.customerName, r.mobileNumber, r.vehicleRegistration, r.vehicleModel, r.id, r.pickupAddress, r.destinationAddress, r.homeAddress, r.officeAddress]
+        const hay = [r.driverName, r.customerName, r.mobileNumber, r.vehicleRegistration, formatWaqtCode(r.vehicleRegistration), r.vehicleModel, r.id, r.pickupAddress, r.destinationAddress, r.homeAddress, r.officeAddress]
           .filter(Boolean)
           .join(' ')
           .toLowerCase();
@@ -1606,11 +1621,11 @@ export const MonitorConsolePage: React.FC = () => {
                                   color: '#475569',
                                 }}
                               >
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#059669' }}>
-                                  <ShieldCheck size={14} /> {guardCheckedCnt}
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#059669' }}>
+                                  <GuardAvatar status="CHECKED_IN" size={22} title="Guards Checked In" /> {guardCheckedCnt}
                                 </span>
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#D97706' }}>
-                                  <Shield size={14} /> {guardPendingCnt}
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#D97706' }}>
+                                  <GuardAvatar status="PENDING" size={22} title="Guards Pending" /> {guardPendingCnt}
                                 </span>
                               </span>
                             </div>
@@ -1681,7 +1696,7 @@ export const MonitorConsolePage: React.FC = () => {
                                 h = Math.imul(h, 16777619);
                               }
                               const uniqueRideId = `FP-${ymd}-${(h >>> 0).toString(36).toUpperCase().slice(0, 5).padStart(5, '0')}`;
-                              const cardCode = r.vehicleRegistration || uniqueRideId;
+                              const cardCode = r.vehicleRegistration ? formatWaqtCode(r.vehicleRegistration) : uniqueRideId;
                               const phoneColor = !r.driverId ? '#94A3B8' : r.driverInternetConnected !== false ? '#10B981' : '#EF4444';
                               const gpsColor = !r.driverId ? '#94A3B8' : r.driverLat != null || r.driverGpsEnabled ? '#10B981' : '#EF4444';
                               const activePaxCount = items.filter((it) => it.status !== 'CANCELLED').length;
@@ -1735,17 +1750,24 @@ export const MonitorConsolePage: React.FC = () => {
                                   </div>
 
                                   {/* Modern Compact Trip Card */}
+                                  {(() => {
+                                    const isFailedCard =
+                                      Boolean(r.driverId) &&
+                                      String(drivers.find((dr) => dr.id === r.driverId)?.availabilityStatus || '').toUpperCase() === 'UNAVAILABLE';
+                                    return (
                                   <div
                                     onClick={openDetails}
                                     style={{
                                       position: 'relative',
                                       flex: 1,
                                       minWidth: 0,
-                                      background: 'var(--fp-surface, #FFFFFF)',
-                                      border: `1.5px solid ${stMeta.border}`,
+                                      background: isFailedCard ? '#FEF2F2' : 'var(--fp-surface, #FFFFFF)',
+                                      border: isFailedCard ? '2px solid #EF4444' : `1.5px solid ${stMeta.border}`,
                                       borderRadius: 16,
                                       padding: '16px 13px 11px',
-                                      boxShadow: '0 6px 18px rgba(15,23,42,0.06)',
+                                      boxShadow: isFailedCard
+                                        ? '0 8px 22px rgba(239,68,68,0.16)'
+                                        : '0 6px 18px rgba(15,23,42,0.06)',
                                       cursor: 'pointer',
                                       display: 'flex',
                                       flexDirection: 'column',
@@ -1777,7 +1799,7 @@ export const MonitorConsolePage: React.FC = () => {
                                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, minWidth: 0 }}>
                                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
                                         <span
-                                          title={`Ride ID: ${uniqueRideId}`}
+                                          title={r.vehicleRegistration ? `${r.vehicleRegistration} · Ride ID: ${uniqueRideId}` : `Ride ID: ${uniqueRideId}`}
                                           style={{
                                             fontSize: 13,
                                             fontWeight: 800,
@@ -1790,6 +1812,23 @@ export const MonitorConsolePage: React.FC = () => {
                                         >
                                           {cardCode}
                                         </span>
+                                        {r.driverId && String(drivers.find((dr) => dr.id === r.driverId)?.availabilityStatus || '').toUpperCase() === 'UNAVAILABLE' && (
+                                          <span
+                                            title="Vehicle marked Failed / Out of Service"
+                                            style={{
+                                              fontSize: 9.5,
+                                              fontWeight: 900,
+                                              padding: '1px 6px',
+                                              borderRadius: 999,
+                                              background: '#FEE2E2',
+                                              color: '#B91C1C',
+                                              border: '1px solid #FCA5A5',
+                                              flexShrink: 0,
+                                            }}
+                                          >
+                                            FAILED
+                                          </span>
+                                        )}
                                         <span
                                           style={{
                                             fontSize: 11.5,
@@ -1831,53 +1870,127 @@ export const MonitorConsolePage: React.FC = () => {
                                       </button>
                                     </div>
 
-                                    {/* Actual Employee Person Avatars Row (Red ring + X for Cancelled / No Show!) */}
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', minHeight: 36 }}>
-                                      {items.map((it, idx) => {
-                                        const isCancelItem = it.status === 'CANCELLED';
-                                        const isDoneItem = it.status === 'RIDE_ENDED' || it.rawStatus === 'COMPLETED';
-                                        const isBoardedItem = Boolean(it.otpVerified) || it.rawStatus === 'IN_PROGRESS';
-                                        const empStatus = isCancelItem
-                                          ? it.rawStatus === 'NOT_COMING' || it.rawStatus === 'ABSENT_HIDDEN'
-                                            ? 'NOT_COMING'
-                                            : 'CANCELLED'
-                                          : isDoneItem
-                                          ? 'COMPLETED'
-                                          : isBoardedItem
-                                          ? 'IN_PROGRESS'
-                                          : 'ASSIGNED';
-                                        const seatsList = Array.isArray(it.occupiedSeats) ? it.occupiedSeats : [];
-                                        return (
-                                          <EmployeeAvatar
-                                            key={it.id || idx}
-                                            name={it.customerName || 'Employee'}
-                                            gender={it.customerGender}
-                                            status={empStatus}
-                                            seat={seatsList.join(', ')}
-                                            size={34}
-                                          />
-                                        );
-                                      })}
+                                    {/* Actual Employee Person Avatars Row + Inline Move/Reassign Arrow (`-->`) */}
+                                    {(() => {
+                                      const isCardFailed =
+                                        Boolean(r.driverId) &&
+                                        String(drivers.find((dr) => dr.id === r.driverId)?.availabilityStatus || '').toUpperCase() === 'UNAVAILABLE';
+                                      const cardActiveItems = items.filter(
+                                        (it) => it._source === 'DISPATCH' && it.id && it.status !== 'CANCELLED' && it.status !== 'RIDE_ENDED'
+                                      );
+                                      const driverActiveItems = r.driverId
+                                        ? dispatchRequests.filter(
+                                            (dr) => dr.driverId === r.driverId && (dr.status === 'ASSIGNED' || dr.status === 'IN_PROGRESS')
+                                          )
+                                        : [];
+                                      const reassignItems =
+                                        cardActiveItems.length > 0
+                                          ? cardActiveItems.map((it) => ({
+                                              id: it.id,
+                                              customerName: it.customerName || 'Employee',
+                                              seatsRequested: Math.max(1, Number(it.seatsRequested || 1)),
+                                              assignedSeats: Array.isArray(it.occupiedSeats) ? it.occupiedSeats : [],
+                                              status: it.rawStatus || it.status,
+                                            }))
+                                          : driverActiveItems.map((dr) => ({
+                                              id: dr.id,
+                                              customerName: dr.customerName || 'Employee',
+                                              seatsRequested: Math.max(1, Number(dr.seatsRequested || 1)),
+                                              assignedSeats: Array.isArray(dr.assignedSeats) ? dr.assignedSeats : [],
+                                              status: dr.status,
+                                            }));
+                                      const canMoveFromCard =
+                                        !isMaster &&
+                                        Boolean(r.driverId) &&
+                                        reassignItems.length > 0 &&
+                                        (isCardFailed || (r.status !== 'CANCELLED' && r.status !== 'RIDE_ENDED'));
 
-                                      {needsGuard && (
-                                        <span
-                                          title={guardCheckedIn ? 'Night Shift Guard Checked In' : 'Night Shift Guard Required (Pending)'}
-                                          style={{
-                                            width: 26,
-                                            height: 26,
-                                            borderRadius: 999,
-                                            background: guardCheckedIn ? '#DCFCE7' : '#FEF3C7',
-                                            color: guardCheckedIn ? '#059669' : '#D97706',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            marginLeft: 2,
-                                          }}
-                                        >
-                                          {guardCheckedIn ? <ShieldCheck size={14} /> : <Shield size={14} />}
-                                        </span>
-                                      )}
-                                    </div>
+                                      const triggerMove = (e: React.MouseEvent) => {
+                                        e.stopPropagation();
+                                        const seatsNeeded = reassignItems.reduce((acc, it) => acc + it.seatsRequested, 0);
+                                        openReassignDriverModal(
+                                          r.driverId,
+                                          r.driverName,
+                                          r.vehicleRegistration || '',
+                                          reassignItems.length,
+                                          seatsNeeded || 1,
+                                          reassignItems.map((it) => it.id),
+                                          'Vehicle breakdown',
+                                          reassignItems
+                                        );
+                                      };
+
+                                      return (
+                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 36 }}>
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
+                                            {items.map((it, idx) => {
+                                              const isCancelItem = it.status === 'CANCELLED';
+                                              const isDoneItem = it.status === 'RIDE_ENDED' || it.rawStatus === 'COMPLETED';
+                                              const isBoardedItem = Boolean(it.otpVerified) || it.rawStatus === 'IN_PROGRESS';
+                                              const empStatus = isCancelItem
+                                                ? it.rawStatus === 'NOT_COMING' || it.rawStatus === 'ABSENT_HIDDEN'
+                                                  ? 'NOT_COMING'
+                                                  : 'CANCELLED'
+                                                : isDoneItem
+                                                ? 'COMPLETED'
+                                                : isBoardedItem
+                                                ? 'IN_PROGRESS'
+                                                : 'ASSIGNED';
+                                              const seatsList = Array.isArray(it.occupiedSeats) ? it.occupiedSeats : [];
+                                              return (
+                                                <EmployeeAvatar
+                                                  key={it.id || idx}
+                                                  name={it.customerName || 'Employee'}
+                                                  gender={it.customerGender}
+                                                  status={empStatus}
+                                                  seat={seatsList.join(', ')}
+                                                  size={34}
+                                                />
+                                              );
+                                            })}
+
+                                            {needsGuard && (
+                                              <GuardAvatar
+                                                status={guardCheckedIn ? 'CHECKED_IN' : 'PENDING'}
+                                                size={32}
+                                              />
+                                            )}
+                                          </div>
+
+                                          {canMoveFromCard && (
+                                            <button
+                                              type="button"
+                                              onClick={triggerMove}
+                                              title={
+                                                isCardFailed
+                                                  ? `Car failed — Move ${reassignItems.length} active user(s) to nearest cab`
+                                                  : `Move ${reassignItems.length} user(s) to another car`
+                                              }
+                                              style={{
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: 4,
+                                                height: 30,
+                                                padding: '0 10px',
+                                                borderRadius: 999,
+                                                border: isCardFailed ? '1.5px solid #DC2626' : '1.5px solid #F59E0B',
+                                                background: isCardFailed ? '#FEE2E2' : '#FFFBEB',
+                                                color: isCardFailed ? '#B91C1C' : '#B45309',
+                                                fontSize: 11.5,
+                                                fontWeight: 800,
+                                                cursor: 'pointer',
+                                                whiteSpace: 'nowrap',
+                                                flexShrink: 0,
+                                                boxShadow: isCardFailed ? '0 2px 8px rgba(220,38,38,0.18)' : '0 2px 6px rgba(245,158,11,0.15)',
+                                              }}
+                                            >
+                                              <span>{isCardFailed ? `Move (${reassignItems.length})` : 'Move'}</span>
+                                              <ArrowRight size={14} strokeWidth={2.6} />
+                                            </button>
+                                          )}
+                                        </div>
+                                      );
+                                    })()}
 
                                     {/* Compact Footer: Driver Name + VR Call + Time */}
                                     <div
@@ -1912,6 +2025,8 @@ export const MonitorConsolePage: React.FC = () => {
                                       </span>
                                     </div>
                                   </div>
+                                    );
+                                  })()}
                                 </div>
                               );
                             })}
@@ -2370,273 +2485,419 @@ export const MonitorConsolePage: React.FC = () => {
                     </div>
                   </div>
                 ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', gap: 14 }}>
-                    {visibleClubs.map((club) => {
-                      const defaultCarId =
-                        clubAssignDraft[club.key] ||
-                        activeCars.find((c) => Number(c.totalSeats || 4) - Number(c.filledSeats || 0) >= club.seatsNeeded)?.driverId ||
-                        activeCars.find((c) => Number(c.filledSeats || 0) < Number(c.totalSeats || 4))?.driverId ||
-                        '';
-                      const selectedCar = activeCars.find((c) => c.driverId === defaultCarId) || null;
-                      const selectedFree = selectedCar
-                        ? Math.max(0, Number(selectedCar.totalSeats || 4) - Number(selectedCar.filledSeats || 0))
-                        : 0;
-                      const clubTripEst = calcRouteEst(club.pickupLat, club.pickupLng, club.dropLat, club.dropLng);
-                      const isDropTarget = dragOverClubKey === club.key;
-                      const clubReqIds = club.requests.map((r) => r.id);
-                      const allClubSelected = clubReqIds.length > 0 && clubReqIds.every((id) => activeSelectedIds.includes(id));
+                  <div style={{ ...s.tableWrap, flex: 'none', overflow: 'visible' }}>
+                    <table style={{ ...s.table, tableLayout: 'auto' }}>
+                      <thead>
+                        <tr>
+                          <th style={{ ...s.th, width: 58 }}>{!isMaster ? 'Sel' : ''}</th>
+                          <th style={s.th}>Club Route (Pickup → Drop)</th>
+                          <th style={s.th}>Employees &amp; Seats</th>
+                          <th style={s.th}>Est. Trip</th>
+                          {!isMaster && <th style={{ ...s.th, minWidth: 320 }}>Assign Vehicle</th>}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleClubs.map((club) => {
+                          const defaultCarId =
+                            clubAssignDraft[club.key] ||
+                            activeCars.find((c) => Number(c.totalSeats || 4) - Number(c.filledSeats || 0) >= club.seatsNeeded)?.driverId ||
+                            activeCars.find((c) => Number(c.filledSeats || 0) < Number(c.totalSeats || 4))?.driverId ||
+                            '';
+                          const selectedCar = activeCars.find((c) => c.driverId === defaultCarId) || null;
+                          const selectedFree = selectedCar
+                            ? Math.max(0, Number(selectedCar.totalSeats || 4) - Number(selectedCar.filledSeats || 0))
+                            : 0;
+                          const clubTripEst = calcRouteEst(club.pickupLat, club.pickupLng, club.dropLat, club.dropLng);
+                          const isDropTarget = dragOverClubKey === club.key;
+                          const clubReqIds = club.requests.map((r) => r.id);
+                          const allClubSelected = clubReqIds.length > 0 && clubReqIds.every((id) => activeSelectedIds.includes(id));
+                          const isExpanded = Boolean(expandedClubKeys[club.key]);
+                          const colCount = isMaster ? 4 : 5;
 
-                      return (
-                        <div
-                          key={club.key}
-                          onDragOver={(e) => {
-                            if (isMaster) return;
-                            e.preventDefault();
-                            if (dragOverClubKey !== club.key) setDragOverClubKey(club.key);
-                          }}
-                          onDragLeave={() => {
-                            if (dragOverClubKey === club.key) setDragOverClubKey(null);
-                          }}
-                          onDrop={(e) => {
-                            if (isMaster) return;
-                            e.preventDefault();
-                            setDragOverClubKey(null);
-                            const droppedId = e.dataTransfer.getData('text/plain') || draggingReqId;
-                            setDraggingReqId(null);
-                            if (!droppedId) return;
-                            const idsToMove = activeSelectedIds.includes(droppedId) ? activeSelectedIds : [droppedId];
-                            moveEmployeesToClub(idsToMove, club.key);
-                          }}
-                          style={{
-                            ...s.panelBox,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 12,
-                            border: isDropTarget ? '2px dashed #10b981' : undefined,
-                            background: isDropTarget ? 'rgba(16,185,129,0.06)' : undefined,
-                            transition: 'border-color 0.15s ease, background 0.15s ease',
-                          }}
-                        >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, paddingBottom: 10, borderBottom: '1px solid var(--fp-border, #e2e8f0)' }}>
-                            <div style={{ minWidth: 0, display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                              {!isMaster && club.requests.length > 0 && (
-                                <input
-                                  type="checkbox"
-                                  checked={allClubSelected}
-                                  title="Select all employees in this club"
-                                  onChange={() => {
-                                    if (allClubSelected) {
-                                      setSelectedClubReqIds((prev) => prev.filter((id) => !clubReqIds.includes(id)));
-                                    } else {
-                                      setSelectedClubReqIds((prev) => Array.from(new Set([...prev, ...clubReqIds])));
-                                    }
-                                  }}
-                                  style={{ marginTop: 4, width: 15, height: 15, accentColor: '#10b981', cursor: 'pointer' }}
-                                />
-                              )}
-                              <div style={{ minWidth: 0 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981', flexShrink: 0 }} />
-                                  <strong style={{ fontSize: 15 }}>{club.pickupArea}</strong>
-                                  {club.dropArea && (
-                                    <>
-                                      <span style={{ color: '#64748b', fontWeight: 700 }}>→</span>
-                                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#ef4444', flexShrink: 0 }} />
-                                      <strong style={{ fontSize: 15 }}>{club.dropArea}</strong>
-                                    </>
-                                  )}
-                                </div>
-                                <div style={{ ...s.muted, marginTop: 3 }}>
-                                  {club.isCustom ? 'Custom Club' : `Auto-Clubbed (≤ ${clubRadiusKm} km)`}
-                                  {clubTripEst ? ` · Est. ${clubTripEst.label}` : ''}
-                                  {!isMaster ? ' · Drag & drop or select to move' : ''}
-                                </div>
-                              </div>
-                            </div>
-                            <div style={{ display: 'flex', gap: 6, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                              <span style={{ ...s.badge, background: '#ede9fe', color: '#5b21b6' }}>
-                                {club.requests.length} {club.requests.length === 1 ? 'User' : 'Users'}
-                              </span>
-                              <span style={{ ...s.badge, background: '#fef3c7', color: '#b45309' }}>
-                                {club.seatsNeeded} {club.seatsNeeded === 1 ? 'Seat' : 'Seats'}
-                              </span>
-                            </div>
-                          </div>
-
-                          {club.requests.length === 0 ? (
-                            <div style={{ padding: '18px 12px', borderRadius: 12, border: '1px dashed #cbd5e1', textAlign: 'center', fontSize: 12.5, color: '#64748b' }}>
-                              Drop an employee here or select &amp; move employees into this club.
-                            </div>
-                          ) : (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                              {club.requests.map((r) => {
-                                const tripEst = calcRouteEst(r.pickupLat, r.pickupLng, r.dropLat, r.dropLng);
-                                const isChecked = activeSelectedIds.includes(r.id);
-                                const isDragging = draggingReqId === r.id;
-                                return (
-                                  <div
-                                    key={r.id}
-                                    draggable={!isMaster}
-                                    onClick={() => {
-                                      if (isMaster) return;
-                                      const otherClub = visibleClubs.find((cl) => cl.key !== club.key);
-                                      setEmpMoveModal({
-                                        req: r,
-                                        currentClubKey: club.key,
-                                        currentClubLabel: club.label,
-                                        targetClubKey: otherClub?.key || '__NEW_CLUB__',
-                                        targetDriverId: defaultCarId,
-                                      });
-                                    }}
-                                    onDragStart={(e) => {
-                                      setDraggingReqId(r.id);
-                                      e.dataTransfer.setData('text/plain', r.id);
-                                      e.dataTransfer.effectAllowed = 'move';
-                                    }}
-                                    onDragEnd={() => {
-                                      setDraggingReqId(null);
-                                      setDragOverClubKey(null);
-                                    }}
-                                    title={isMaster ? undefined : 'Click to Move / Assign Vehicle, or drag to another club'}
-                                    style={{
-                                      padding: '10px 12px',
-                                      borderRadius: 12,
-                                      border: isChecked ? '1.5px solid #10b981' : '1px solid var(--fp-border, #e2e8f0)',
-                                      background: isChecked ? 'rgba(16,185,129,0.08)' : 'var(--fp-surface-2, #f8fafc)',
-                                      display: 'flex',
-                                      justifyContent: 'space-between',
-                                      alignItems: 'center',
-                                      gap: 8,
-                                      cursor: isMaster ? 'default' : 'pointer',
-                                      opacity: isDragging ? 0.5 : 1,
-                                    }}
-                                  >
-                                    {!isMaster && (
-                                      <div
-                                        style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}
-                                        onClick={(e) => e.stopPropagation()}
-                                      >
-                                        <GripVertical size={15} color="#94a3b8" />
-                                        <input
-                                          type="checkbox"
-                                          checked={isChecked}
-                                          onChange={() => toggleSelectReq(r.id)}
-                                          aria-label={`Select ${r.customerName}`}
-                                          style={{ width: 15, height: 15, accentColor: '#10b981', cursor: 'pointer' }}
-                                        />
-                                      </div>
-                                    )}
-                                    <div style={{ minWidth: 0, flex: 1 }}>
-                                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                        <strong style={{ fontSize: 13.5 }}>{r.customerName}</strong>
-                                        <span style={{ fontSize: 11, fontWeight: 700, color: '#475569' }}>
-                                          {Number(r.seatsRequested || 1)} seat{Number(r.seatsRequested || 1) > 1 ? 's' : ''}
-                                        </span>
-                                        {r.requestType === 'SCHEDULED' && r.scheduledAt && (
-                                          <span style={{ fontSize: 10.5, fontWeight: 700, color: '#b45309', background: '#fef3c7', padding: '1px 6px', borderRadius: 999 }}>
-                                            {fmtDate(r.scheduledAt)} · {fmtTime(r.scheduledAt)}
-                                          </span>
-                                        )}
-                                        {tripEst && (
-                                          <span style={{ fontSize: 11, fontWeight: 700, color: '#2563EB' }}>
-                                            {tripEst.label}
-                                          </span>
-                                        )}
-                                        {needsNightGuard(r.customerGender, r.scheduledAt || r.createdAt) && <GuardBadge />}
-                                        <span onClick={(e) => e.stopPropagation()}>
-                                          <VRCallButton tokenKey="fp_admin_token" targetRole="CUSTOMER" targetId={r.customerId} targetName={r.customerName} />
-                                        </span>
-                                      </div>
-                                      <div style={{ ...s.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 2 }}>
-                                        {r.pickupAddress} → {r.dropAddress}
-                                      </div>
-                                    </div>
-                                    {!isMaster && (
-                                      <div style={{ display: 'flex', gap: 6, flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            const otherClub = visibleClubs.find((cl) => cl.key !== club.key);
-                                            setEmpMoveModal({
-                                              req: r,
-                                              currentClubKey: club.key,
-                                              currentClubLabel: club.label,
-                                              targetClubKey: otherClub?.key || '__NEW_CLUB__',
-                                              targetDriverId: defaultCarId,
-                                            });
-                                          }}
-                                          style={{ ...s.btnLightSm, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                                        >
-                                          <ArrowRightLeft size={12} /> Move
-                                        </button>
-                                        {selectedCar && (
-                                          <button
-                                            type="button"
-                                            disabled={selectedFree < Number(r.seatsRequested || 1)}
-                                            onClick={async () => {
-                                              try {
-                                                const res = await adminApi.post(`/dispatch/requests/${r.id}/assign`, { driverId: selectedCar.driverId });
-                                                const seats = (res.data?.data?.assignedSeats || []).join(', ');
-                                                toast(`Assigned to ${selectedCar.vehicleRegistration} (Seat ${seats})`);
-                                                loadAll();
-                                              } catch (err: any) {
-                                                toast(err?.response?.data?.message || 'Unable to assign car', 'error');
-                                              }
-                                            }}
-                                            style={{ ...s.btnLightSm, opacity: selectedFree < Number(r.seatsRequested || 1) ? 0.45 : 1 }}
-                                          >
-                                            Assign
-                                          </button>
-                                        )}
-                                      </div>
+                          return (
+                            <React.Fragment key={club.key}>
+                              <tr
+                                onClick={() =>
+                                  setExpandedClubKeys((prev) => ({
+                                    ...prev,
+                                    [club.key]: !prev[club.key],
+                                  }))
+                                }
+                                onDragOver={(e) => {
+                                  if (isMaster) return;
+                                  e.preventDefault();
+                                  if (dragOverClubKey !== club.key) setDragOverClubKey(club.key);
+                                }}
+                                onDragLeave={() => {
+                                  if (dragOverClubKey === club.key) setDragOverClubKey(null);
+                                }}
+                                onDrop={(e) => {
+                                  if (isMaster) return;
+                                  e.preventDefault();
+                                  setDragOverClubKey(null);
+                                  const droppedId = e.dataTransfer.getData('text/plain') || draggingReqId;
+                                  setDraggingReqId(null);
+                                  if (!droppedId) return;
+                                  const idsToMove = activeSelectedIds.includes(droppedId) ? activeSelectedIds : [droppedId];
+                                  moveEmployeesToClub(idsToMove, club.key);
+                                  setExpandedClubKeys((prev) => ({ ...prev, [club.key]: true }));
+                                }}
+                                style={{
+                                  cursor: 'pointer',
+                                  background: isDropTarget
+                                    ? 'rgba(16,185,129,0.12)'
+                                    : isExpanded
+                                    ? 'rgba(15,23,42,0.025)'
+                                    : undefined,
+                                  outline: isDropTarget ? '2px dashed #10b981' : undefined,
+                                  outlineOffset: isDropTarget ? -2 : undefined,
+                                }}
+                              >
+                                <td style={{ ...s.td, whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setExpandedClubKeys((prev) => ({
+                                          ...prev,
+                                          [club.key]: !prev[club.key],
+                                        }))
+                                      }
+                                      aria-label={isExpanded ? 'Collapse club details' : 'Expand club details'}
+                                      style={{
+                                        width: 24,
+                                        height: 24,
+                                        borderRadius: 7,
+                                        border: '1px solid var(--fp-border, #e2e8f0)',
+                                        background: isExpanded ? '#0f172a' : 'var(--fp-surface, #fff)',
+                                        color: isExpanded ? '#fff' : '#334155',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                                    </button>
+                                    {!isMaster && club.requests.length > 0 && (
+                                      <input
+                                        type="checkbox"
+                                        checked={allClubSelected}
+                                        title="Select all employees in this club"
+                                        onChange={() => {
+                                          if (allClubSelected) {
+                                            setSelectedClubReqIds((prev) => prev.filter((id) => !clubReqIds.includes(id)));
+                                          } else {
+                                            setSelectedClubReqIds((prev) => Array.from(new Set([...prev, ...clubReqIds])));
+                                          }
+                                        }}
+                                        style={{ width: 15, height: 15, accentColor: '#10b981', cursor: 'pointer' }}
+                                      />
                                     )}
                                   </div>
-                                );
-                              })}
-                            </div>
-                          )}
+                                </td>
 
-                          {!isMaster && club.requests.length > 0 && (
-                            <div style={{ marginTop: 'auto', paddingTop: 10, borderTop: '1px solid var(--fp-border, #e2e8f0)', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                              {activeCars.length === 0 ? (
-                                <span style={s.muted}>No vehicles available to assign.</span>
-                              ) : (
-                                <>
-                                  <SearchableSelect
-                                    value={defaultCarId}
-                                    onChange={(v) => setClubAssignDraft((prev) => ({ ...prev, [club.key]: v }))}
-                                    searchPlaceholder="Search vehicle, plate, or driver..."
-                                    style={{ flex: 1, minWidth: 200, height: 36, fontSize: 12.5 }}
-                                    options={activeCars.map((c) => {
-                                      const free = Math.max(0, Number(c.totalSeats || 4) - Number(c.filledSeats || 0));
-                                      return {
-                                        value: c.driverId,
-                                        label: `${c.vehicleModel || c.carType} • ${c.vehicleRegistration} (${c.driverName})`,
-                                        sublabel: `${c.carType || 'Sedan'} · ${free}/${c.totalSeats} seats free`,
-                                      };
-                                    })}
-                                  />
-                                  <button
-                                    type="button"
-                                    disabled={!defaultCarId || selectedFree === 0}
-                                    onClick={() =>
-                                      handleAssignClub(
-                                        club.key,
-                                        club.requests.map((r) => r.id),
-                                        club.seatsNeeded
-                                      )
-                                    }
-                                    style={{ ...s.btnGreen, height: 36, flexShrink: 0, opacity: !defaultCarId || selectedFree === 0 ? 0.45 : 1 }}
-                                  >
-                                    Assign Club ({club.requests.length})
-                                  </button>
-                                </>
+                                <td style={{ ...s.td, minWidth: 240 }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981', flexShrink: 0 }} />
+                                    <strong style={{ fontSize: 13.5, color: 'var(--fp-text, #0f172a)' }}>{club.pickupArea}</strong>
+                                    {club.dropArea && (
+                                      <>
+                                        <span style={{ color: '#64748b', fontWeight: 700 }}>→</span>
+                                        <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#ef4444', flexShrink: 0 }} />
+                                        <strong style={{ fontSize: 13.5, color: 'var(--fp-text, #0f172a)' }}>{club.dropArea}</strong>
+                                      </>
+                                    )}
+                                  </div>
+                                  <div style={{ ...s.muted, fontSize: 11.5, marginTop: 2 }}>
+                                    {club.isCustom ? 'Custom Club' : `Auto-Clubbed (≤ ${clubRadiusKm} km)`} ·{' '}
+                                    <span style={{ color: isExpanded ? '#059669' : '#2563eb', fontWeight: 600 }}>
+                                      {isExpanded ? 'Hide employees' : 'Click row to move / reclub'}
+                                    </span>
+                                  </div>
+                                </td>
+
+                                <td style={{ ...s.td, whiteSpace: 'nowrap' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center' }}>
+                                      {club.requests.slice(0, 4).map((r, i) => (
+                                        <div key={r.id} style={{ marginLeft: i > 0 ? -8 : 0, zIndex: 10 - i }}>
+                                          <EmployeeAvatar
+                                            name={r.customerName || 'Employee'}
+                                            gender={r.customerGender}
+                                            status="ASSIGNED"
+                                            size={28}
+                                          />
+                                        </div>
+                                      ))}
+                                      {club.requests.length > 4 && (
+                                        <span style={{ marginLeft: 4, fontSize: 11, fontWeight: 800, color: '#475569' }}>
+                                          +{club.requests.length - 4}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div style={{ display: 'flex', gap: 5 }}>
+                                      <span style={{ ...s.badge, background: '#ede9fe', color: '#5b21b6' }}>
+                                        {club.requests.length} {club.requests.length === 1 ? 'User' : 'Users'}
+                                      </span>
+                                      <span style={{ ...s.badge, background: '#fef3c7', color: '#b45309' }}>
+                                        {club.seatsNeeded} {club.seatsNeeded === 1 ? 'Seat' : 'Seats'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </td>
+
+                                <td style={{ ...s.td, whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
+                                  {clubTripEst || club.requests.length > 0 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setClubRoutePreview({ club })}
+                                      title="Click to preview all employees & route on Ola Maps"
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: 5,
+                                        padding: '5px 10px',
+                                        borderRadius: 999,
+                                        border: '1px solid rgba(37,99,235,0.28)',
+                                        background: 'rgba(37,99,235,0.08)',
+                                        color: '#1d4ed8',
+                                        fontSize: 12.5,
+                                        fontWeight: 800,
+                                        cursor: 'pointer',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                    >
+                                      <MapPin size={13} />
+                                      <span>{clubTripEst ? clubTripEst.label : 'Preview route'}</span>
+                                    </button>
+                                  ) : (
+                                    <span style={s.muted}>—</span>
+                                  )}
+                                </td>
+
+                                {!isMaster && (
+                                  <td style={s.td} onClick={(e) => e.stopPropagation()}>
+                                    {club.requests.length === 0 ? (
+                                      <span style={s.muted}>Drop employee here</span>
+                                    ) : activeCars.length === 0 ? (
+                                      <span style={s.muted}>No vehicles available</span>
+                                    ) : (
+                                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                                        <SearchableSelect
+                                          value={defaultCarId}
+                                          onChange={(v) => setClubAssignDraft((prev) => ({ ...prev, [club.key]: v }))}
+                                          searchPlaceholder="Search vehicle, plate, or driver..."
+                                          style={{ flex: 1, minWidth: 190, height: 34, fontSize: 12 }}
+                                          options={activeCars.map((c) => {
+                                            const free = Math.max(0, Number(c.totalSeats || 4) - Number(c.filledSeats || 0));
+                                            return {
+                                              value: c.driverId,
+                                              label: `${c.vehicleModel || c.carType} • ${c.vehicleRegistration} (${c.driverName})`,
+                                              sublabel: `${c.carType || 'Sedan'} · ${free}/${c.totalSeats} seats free`,
+                                            };
+                                          })}
+                                        />
+                                        <button
+                                          type="button"
+                                          disabled={!defaultCarId || selectedFree === 0}
+                                          onClick={() =>
+                                            handleAssignClub(
+                                              club.key,
+                                              club.requests.map((r) => r.id),
+                                              club.seatsNeeded
+                                            )
+                                          }
+                                          style={{ ...s.btnGreen, height: 34, padding: '0 11px', whiteSpace: 'nowrap', flexShrink: 0, opacity: !defaultCarId || selectedFree === 0 ? 0.45 : 1 }}
+                                        >
+                                          Assign ({club.requests.length})
+                                        </button>
+                                      </div>
+                                    )}
+                                  </td>
+                                )}
+                              </tr>
+
+                              {isExpanded && (
+                                <tr style={{ background: 'var(--fp-surface-2, #f8fafc)' }}>
+                                  <td colSpan={colCount} style={{ padding: '12px 16px 14px 44px', borderBottom: '1px solid var(--fp-border, #e2e8f0)' }}>
+                                    {club.requests.length === 0 ? (
+                                      <div style={{ padding: '14px 12px', borderRadius: 12, border: '1px dashed #cbd5e1', textAlign: 'center', fontSize: 12.5, color: '#64748b' }}>
+                                        Empty club — drag &amp; drop an employee row here or select employees and move them into this club.
+                                      </div>
+                                    ) : (
+                                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                        <div style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#64748b' }}>
+                                          Employees in Club ({club.requests.length}) — Drag to another club row or use Move / Reclub
+                                        </div>
+                                        {club.requests.map((r) => {
+                                          const tripEst = calcRouteEst(r.pickupLat, r.pickupLng, r.dropLat, r.dropLng);
+                                          const isChecked = activeSelectedIds.includes(r.id);
+                                          const isDragging = draggingReqId === r.id;
+                                          const otherClubs = visibleClubs.filter((cl) => cl.key !== club.key);
+                                          return (
+                                            <div
+                                              key={r.id}
+                                              draggable={!isMaster}
+                                              onDragStart={(e) => {
+                                                setDraggingReqId(r.id);
+                                                e.dataTransfer.setData('text/plain', r.id);
+                                                e.dataTransfer.effectAllowed = 'move';
+                                              }}
+                                              onDragEnd={() => {
+                                                setDraggingReqId(null);
+                                                setDragOverClubKey(null);
+                                              }}
+                                              style={{
+                                                padding: '9px 12px',
+                                                borderRadius: 12,
+                                                border: isChecked ? '1.5px solid #10b981' : '1px solid var(--fp-border, #e2e8f0)',
+                                                background: isChecked ? 'rgba(16,185,129,0.08)' : 'var(--fp-surface, #fff)',
+                                                display: 'flex',
+                                                justifyContent: 'space-between',
+                                                alignItems: 'center',
+                                                gap: 10,
+                                                flexWrap: 'wrap',
+                                                opacity: isDragging ? 0.5 : 1,
+                                              }}
+                                            >
+                                              <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 260, flex: 1 }}>
+                                                {!isMaster && (
+                                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                                                    <GripVertical size={15} color="#94a3b8" style={{ cursor: 'grab' }} />
+                                                    <input
+                                                      type="checkbox"
+                                                      checked={isChecked}
+                                                      onChange={() => toggleSelectReq(r.id)}
+                                                      aria-label={`Select ${r.customerName}`}
+                                                      style={{ width: 15, height: 15, accentColor: '#10b981', cursor: 'pointer' }}
+                                                    />
+                                                  </div>
+                                                )}
+                                                <EmployeeAvatar
+                                                  name={r.customerName || 'Employee'}
+                                                  gender={r.customerGender}
+                                                  status="ASSIGNED"
+                                                  size={32}
+                                                />
+                                                <div style={{ minWidth: 0, flex: 1 }}>
+                                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                                    <strong style={{ fontSize: 13.5 }}>{r.customerName}</strong>
+                                                    <span style={{ fontSize: 11, fontWeight: 700, color: '#475569' }}>
+                                                      {Number(r.seatsRequested || 1)} seat{Number(r.seatsRequested || 1) > 1 ? 's' : ''}
+                                                    </span>
+                                                    {r.requestType === 'SCHEDULED' && r.scheduledAt && (
+                                                      <span style={{ fontSize: 10.5, fontWeight: 700, color: '#b45309', background: '#fef3c7', padding: '1px 6px', borderRadius: 999 }}>
+                                                        {fmtDate(r.scheduledAt)} · {fmtTime(r.scheduledAt)}
+                                                      </span>
+                                                    )}
+                                                    {tripEst && (
+                                                      <button
+                                                        type="button"
+                                                        onClick={(e) => {
+                                                          e.stopPropagation();
+                                                          setClubRoutePreview({ club, initialReqId: r.id });
+                                                        }}
+                                                        title={`Preview ${r.customerName}'s route & ETA on Ola Maps`}
+                                                        style={{
+                                                          display: 'inline-flex',
+                                                          alignItems: 'center',
+                                                          gap: 4,
+                                                          padding: '1px 7px',
+                                                          borderRadius: 999,
+                                                          border: '1px solid rgba(37,99,235,0.26)',
+                                                          background: 'rgba(37,99,235,0.08)',
+                                                          color: '#2563EB',
+                                                          fontSize: 11,
+                                                          fontWeight: 700,
+                                                          cursor: 'pointer',
+                                                        }}
+                                                      >
+                                                        <MapPin size={11} />
+                                                        {tripEst.label}
+                                                      </button>
+                                                    )}
+                                                    {needsNightGuard(r.customerGender, r.scheduledAt || r.createdAt) && <GuardBadge />}
+                                                    <VRCallButton tokenKey="fp_admin_token" targetRole="CUSTOMER" targetId={r.customerId} targetName={r.customerName} size={24} />
+                                                  </div>
+                                                  <div style={{ ...s.muted, marginTop: 2 }}>
+                                                    {r.pickupAddress} → {r.dropAddress}
+                                                  </div>
+                                                </div>
+                                              </div>
+
+                                              {!isMaster && (
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                                  <SearchableSelect
+                                                    value=""
+                                                    placeholder="Reclub to..."
+                                                    searchPlaceholder="Search club..."
+                                                    style={{ width: 195, height: 32, fontSize: 12 }}
+                                                    onChange={(targetKey) => {
+                                                      if (!targetKey) return;
+                                                      moveEmployeesToClub([r.id], targetKey);
+                                                      if (targetKey !== '__NEW_CLUB__') {
+                                                        setExpandedClubKeys((prev) => ({ ...prev, [targetKey]: true }));
+                                                      }
+                                                    }}
+                                                    options={[
+                                                      ...otherClubs.map((cl) => ({
+                                                        value: cl.key,
+                                                        label: `${cl.pickupArea}${cl.dropArea ? ` → ${cl.dropArea}` : ''}`,
+                                                        sublabel: `${cl.requests.length} user(s)`,
+                                                      })),
+                                                      { value: '__NEW_CLUB__', label: '+ New Custom Club' },
+                                                    ]}
+                                                  />
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                      setEmpMoveModal({
+                                                        req: r,
+                                                        currentClubKey: club.key,
+                                                        currentClubLabel: club.label,
+                                                        targetClubKey: otherClubs[0]?.key || '__NEW_CLUB__',
+                                                        targetDriverId: defaultCarId,
+                                                      });
+                                                    }}
+                                                    style={{ ...s.btnLightSm, height: 32, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                                                  >
+                                                    <ArrowRightLeft size={12} /> Move
+                                                  </button>
+                                                  {selectedCar && (
+                                                    <button
+                                                      type="button"
+                                                      disabled={selectedFree < Number(r.seatsRequested || 1)}
+                                                      onClick={async () => {
+                                                        try {
+                                                          const res = await adminApi.post(`/dispatch/requests/${r.id}/assign`, { driverId: selectedCar.driverId });
+                                                          const seats = (res.data?.data?.assignedSeats || []).join(', ');
+                                                          toast(`Assigned to ${selectedCar.vehicleRegistration} (Seat ${seats})`);
+                                                          loadAll();
+                                                        } catch (err: any) {
+                                                          toast(err?.response?.data?.message || 'Unable to assign car', 'error');
+                                                        }
+                                                      }}
+                                                      style={{ ...s.btnLightSm, height: 32, opacity: selectedFree < Number(r.seatsRequested || 1) ? 0.45 : 1 }}
+                                                    >
+                                                      Assign
+                                                    </button>
+                                                  )}
+                                                </div>
+                                              )}
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </td>
+                                </tr>
                               )}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
+                            </React.Fragment>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 )}
                 {showAdminRideModal && (
@@ -3249,47 +3510,76 @@ export const MonitorConsolePage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="fp-kpi-grid" style={s.kpiGrid}>
+                <div
+                  className="fp-kpi-grid"
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+                    gap: 8,
+                  }}
+                >
                   {([
                     { label: 'Online Drivers', value: onlineDrvCount, color: '#16a34a', onClick: () => switchNav('map') },
                     { label: 'Active Vehicles', value: `${activeVehCount} / ${totalVehCount}`, color: '#0284c7', onClick: () => switchNav('vehicles') },
-                    { label: "Today's Active Rides", value: activeRidesCount, color: '#16a34a', onClick: () => { setStateFilter('RIDE_STARTED'); switchNav('explorer'); } },
-                    { label: "Today's Pending", value: pendingDispatchReqs.length, color: '#d97706', onClick: () => switchNav('dispatch') },
-                    { label: "Today's Completed", value: completedRidesCount, color: '#0f172a', onClick: () => { setStateFilter('RIDE_ENDED'); switchNav('explorer'); } },
-                    { label: "Today's Cancelled", value: cancelledBookingsCount, color: '#dc2626', onClick: () => { setStateFilter('CANCELLED'); switchNav('explorer'); } },
-                    { label: "Today's Revenue", value: `₹${todayRevenue.toFixed(2)}`, color: '#16a34a', onClick: () => switchNav('payments') },
+                    { label: 'Active Rides', value: activeRidesCount, color: '#16a34a', onClick: () => { setStateFilter('RIDE_STARTED'); switchNav('explorer'); } },
+                    { label: 'Pending', value: pendingDispatchReqs.length, color: '#d97706', onClick: () => switchNav('dispatch') },
+                    { label: 'Completed', value: completedRidesCount, color: '#0f172a', onClick: () => { setStateFilter('RIDE_ENDED'); switchNav('explorer'); } },
+                    { label: 'Cancelled', value: cancelledBookingsCount, color: '#dc2626', onClick: () => { setStateFilter('CANCELLED'); switchNav('explorer'); } },
+                    { label: 'Revenue', value: `₹${todayRevenue.toFixed(0)}`, color: '#16a34a', onClick: () => switchNav('payments') },
                   ]).map((card) => (
                     <button
                       key={card.label}
                       type="button"
                       onClick={card.onClick}
-                      style={{ ...s.kpiCard, textAlign: 'left', cursor: 'pointer', width: '100%', transition: 'transform 150ms ease, box-shadow 150ms ease' }}
+                      style={{
+                        ...s.kpiCard,
+                        padding: '10px 12px',
+                        borderRadius: 12,
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        width: '100%',
+                        minWidth: 0,
+                        transition: 'transform 150ms ease, box-shadow 150ms ease',
+                      }}
                     >
-                      <div style={s.lbl}>{card.label}</div>
-                      <div style={{ fontSize: 24, fontWeight: 800, marginTop: 6, color: card.color }}>{card.value}</div>
+                      <div style={{ ...s.lbl, fontSize: 10, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {card.label}
+                      </div>
+                      <div style={{ fontSize: 19, fontWeight: 800, marginTop: 3, color: card.color, whiteSpace: 'nowrap' }}>
+                        {card.value}
+                      </div>
                     </button>
                   ))}
                 </div>
 
-                {/* Primary Operational Row: Active Rides (Drivers & Passengers) + Recent Seat Bookings */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 16 }}>
-                  <div style={s.panelBox}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 8, flexWrap: 'wrap' }}>
+                {/* Primary Operational Row: Fits neatly in one screen with internal scroll per card */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 14, alignItems: 'stretch' }}>
+                  <div
+                    style={{
+                      ...s.panelBox,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      height: 'clamp(320px, calc(100vh - 265px), 520px)',
+                      padding: 14,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
                       <div>
-                        <h3 style={{ margin: 0, fontSize: 15 }}>Active Rides — Drivers &amp; Passengers ({activeRideGroups.length})</h3>
-                        <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>Vehicles currently assigned or on trip</div>
+                        <h3 style={{ margin: 0, fontSize: 14.5 }}>Active Rides — Drivers &amp; Passengers ({activeRideGroups.length})</h3>
+                        <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 1 }}>Vehicles currently assigned or on trip</div>
                       </div>
                       <button type="button" style={s.btnLightSm} onClick={() => { setStateFilter('RIDE_STARTED'); switchNav('explorer'); }}>
                         View All Rides
                       </button>
                     </div>
+                    <div style={{ flex: 1, overflowY: 'auto', paddingRight: 4 }}>
                     {activeRideGroups.length === 0 ? (
                       <div style={{ padding: '18px 0', color: '#64748b', fontSize: 13 }}>
                         No active rides right now. Assign a vehicle from <strong>Ride Requests &amp; Assign</strong> to see live driver &amp; passenger details here.
                       </div>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                        {activeRideGroups.slice(0, 6).map((grp) => {
+                        {activeRideGroups.map((grp) => {
                           const filled = grp.passengers.reduce((acc, p) => acc + Math.max(1, (p.assignedSeats || []).length), 0);
                           return (
                             <div key={grp.driverId || grp.vehicleRegistration} style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 12, background: '#f8fafc' }}>
@@ -3333,7 +3623,15 @@ export const MonitorConsolePage: React.FC = () => {
                                             grp.vehicleRegistration || '',
                                             grp.passengers.length,
                                             needed,
-                                            reqIds.length > 0 ? reqIds : undefined
+                                            reqIds.length > 0 ? reqIds : undefined,
+                                            'Vehicle breakdown',
+                                            grp.passengers.map((p: any) => ({
+                                              id: p.id,
+                                              customerName: p.customerName || 'Employee',
+                                              seatsRequested: Math.max(1, Number(p.seatsRequested || 1)),
+                                              assignedSeats: Array.isArray(p.assignedSeats) ? p.assignedSeats : [],
+                                              status: p.status,
+                                            }))
                                           );
                                         }}
                                       >
@@ -3374,13 +3672,22 @@ export const MonitorConsolePage: React.FC = () => {
                         })}
                       </div>
                     )}
+                    </div>
                   </div>
 
-                  <div style={s.panelBox}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 8 }}>
+                  <div
+                    style={{
+                      ...s.panelBox,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      height: 'clamp(320px, calc(100vh - 265px), 520px)',
+                      padding: 14,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8, flexShrink: 0 }}>
                       <div>
-                        <h3 style={{ margin: 0, fontSize: 15 }}>Recent Seat Bookings ({recentSeatBookings.length})</h3>
-                        <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>Latest passenger requests &amp; seat assignments</div>
+                        <h3 style={{ margin: 0, fontSize: 14.5 }}>Recent Seat Bookings ({recentSeatBookings.length})</h3>
+                        <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 1 }}>Latest passenger requests &amp; seat assignments</div>
                       </div>
                       {recentSeatBookings.length > 0 && (
                         <button type="button" style={s.btnLightSm} onClick={() => switchNav('dispatch')}>
@@ -3388,14 +3695,16 @@ export const MonitorConsolePage: React.FC = () => {
                         </button>
                       )}
                     </div>
+                    <div style={{ flex: 1, overflowY: 'auto', paddingRight: 4 }}>
                     {recentSeatBookings.length === 0 ? (
                       <div style={{ padding: '18px 0', color: '#64748b', fontSize: 13 }}>No seat bookings recorded yet.</div>
                     ) : (
-                      recentSeatBookings.slice(0, 6).map((b) => {
+                      recentSeatBookings.map((b) => {
                         const isCancel = b.status === 'CANCELLED' || b.status === 'NOT_COMING';
                         const isPending = b.status === 'PENDING' || b.status === 'DELAYED';
+                        const displayStatus = b.status === 'NOT_COMING' ? 'NO SHOW' : String(b.status).replace('_', ' ');
                         return (
-                          <div key={b.id} style={{ padding: '10px 0', borderBottom: '1px solid #f1f5f9', fontSize: 13 }}>
+                          <div key={b.id} style={{ padding: '9px 0', borderBottom: '1px solid #f1f5f9', fontSize: 13 }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                               <strong style={{ fontSize: 13, color: '#0f172a' }}>
                                 {b.customerName}
@@ -3404,7 +3713,7 @@ export const MonitorConsolePage: React.FC = () => {
                                 </span>
                               </strong>
                               <span style={{ ...s.badge, background: isCancel ? '#fee2e2' : isPending ? '#fef3c7' : '#dcfce7', color: isCancel ? '#b91c1c' : isPending ? '#92400e' : '#15803d' }}>
-                                {String(b.status).replace('_', ' ')}
+                                {displayStatus}
                               </span>
                             </div>
                             <div style={{ fontSize: 12, color: '#475569', marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -3418,6 +3727,7 @@ export const MonitorConsolePage: React.FC = () => {
                         );
                       })
                     )}
+                    </div>
                   </div>
                 </div>
 
@@ -3461,7 +3771,7 @@ export const MonitorConsolePage: React.FC = () => {
               <div className="fp-admin-page" style={s.page}>
                 <div className="fp-kpi-grid" style={s.kpiGrid}>
                   <div style={s.kpiCard}><div style={s.lbl}>Total Fleet</div><div style={{ fontSize: 22, fontWeight: 800 }}>{drivers.length}</div></div>
-                  <div style={s.kpiCard}><div style={s.lbl}>On Live Ride</div><div style={{ fontSize: 22, fontWeight: 800, color: '#16a34a' }}>{liveDrivers.length}</div></div>
+                  <div style={s.kpiCard}><div style={s.lbl}>Live Ride</div><div style={{ fontSize: 22, fontWeight: 800, color: '#16a34a' }}>{liveDrivers.length}</div></div>
                   <div style={s.kpiCard}><div style={s.lbl}>GPS Active</div><div style={{ fontSize: 22, fontWeight: 800, color: '#0369a1' }}>{gpsDrivers.length}</div></div>
                   <div style={s.kpiCard}><div style={s.lbl}>Idle</div><div style={{ fontSize: 22, fontWeight: 800, color: '#64748b' }}>{idleDrivers.length}</div></div>
                 </div>
@@ -3499,8 +3809,9 @@ export const MonitorConsolePage: React.FC = () => {
                     {visibleDrivers.map((d) => {
                       const occCnt = Array.isArray(d.occupiedSeats) ? d.occupiedSeats.length : 0;
                       const totSeats = Number(d.totalSeats || 4);
+                      const isFailedDrv = String(d.availabilityStatus || '').toUpperCase() === 'UNAVAILABLE';
                       return (
-                        <div key={d.id} onClick={() => setSelectedDriverId(d.id)} style={{ ...s.panelBox, cursor: 'pointer', borderColor: selectedDriverId === d.id ? '#111' : '#e5e7eb' }}>
+                        <div key={d.id} onClick={() => setSelectedDriverId(d.id)} style={{ ...s.panelBox, cursor: 'pointer', borderColor: selectedDriverId === d.id ? '#111' : isFailedDrv ? '#FCA5A5' : '#e5e7eb', background: isFailedDrv ? '#FFFBFB' : undefined }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
                               <strong style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{d.fullName}</strong>
@@ -3513,8 +3824,17 @@ export const MonitorConsolePage: React.FC = () => {
                                 size={26}
                               />
                             </div>
-                            <span style={{ ...s.badge, background: d.rideStatus === 'RIDE_STARTED' ? '#dcfce7' : '#f1f5f9', color: d.rideStatus === 'RIDE_STARTED' ? '#15803d' : '#475569', flexShrink: 0 }}>
-                              {d.rideStatus === 'RIDE_STARTED' ? 'Live' : 'Idle'}
+                            <span
+                              style={{
+                                ...s.badge,
+                                background: isFailedDrv ? '#FEE2E2' : d.rideStatus === 'RIDE_STARTED' ? '#dcfce7' : '#f1f5f9',
+                                color: isFailedDrv ? '#B91C1C' : d.rideStatus === 'RIDE_STARTED' ? '#15803d' : '#475569',
+                                border: isFailedDrv ? '1px solid #FCA5A5' : undefined,
+                                flexShrink: 0,
+                                fontWeight: 800,
+                              }}
+                            >
+                              {isFailedDrv ? 'FAILED' : d.rideStatus === 'RIDE_STARTED' ? 'Live' : 'Idle'}
                             </span>
                           </div>
                           <div style={s.muted}>{d.vehicleRegistration || 'No Vehicle'} • {d.carType || 'Sedan'} • Seats: {occCnt}/{totSeats} filled</div>
@@ -3533,6 +3853,7 @@ export const MonitorConsolePage: React.FC = () => {
                       const selStops = [
                         ...selDispatch.map((dr, idx) => ({
                           id: `${dr.id}-p`,
+                          pairId: dr.id,
                           kind: 'PICKUP' as const,
                           badgeText: `P${idx + 1}`,
                           customerName: dr.customerName || 'Passenger',
@@ -3544,6 +3865,7 @@ export const MonitorConsolePage: React.FC = () => {
                         })),
                         ...selDispatch.map((dr, idx) => ({
                           id: `${dr.id}-d`,
+                          pairId: dr.id,
                           kind: 'DROP' as const,
                           badgeText: `D${idx + 1}`,
                           customerName: dr.customerName || 'Passenger',
@@ -3554,13 +3876,60 @@ export const MonitorConsolePage: React.FC = () => {
                           status: dr.status,
                         })),
                       ];
-                      return <LiveFleetMap drivers={visibleDrivers} selectedDriverId={selectedDriverId} stops={selStops} />;
+                      return (
+                        <LiveFleetMap
+                          drivers={visibleDrivers}
+                          selectedDriverId={selectedDriverId}
+                          stops={selStops}
+                          onSelectDriver={(id) => setSelectedDriverId(id)}
+                        />
+                      );
                     })()}
                     {selectedDriver && (
                       <div style={s.panelBox}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                             <h3 style={{ margin: 0 }}>{selectedDriver.fullName}</h3>
+                            {String(selectedDriver.availabilityStatus || '').toUpperCase() === 'UNAVAILABLE' && (
+                              <>
+                                <span
+                                  style={{
+                                    padding: '3px 9px',
+                                    borderRadius: 999,
+                                    background: '#FEE2E2',
+                                    color: '#B91C1C',
+                                    border: '1px solid #FCA5A5',
+                                    fontSize: 11,
+                                    fontWeight: 900,
+                                  }}
+                                >
+                                  FAILED / OUT OF SERVICE
+                                </span>
+                                {!isMaster && (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      try {
+                                        await adminApi.patch(`/drivers/${selectedDriver.id}`, { availabilityStatus: 'AVAILABLE' });
+                                        toast(`${selectedDriver.fullName} marked Back Online (Available)`);
+                                        loadAll();
+                                      } catch (err: any) {
+                                        toast(err?.response?.data?.message || 'Unable to update vehicle status', 'error');
+                                      }
+                                    }}
+                                    style={{
+                                      ...s.btnLightSm,
+                                      borderColor: '#6EE7B7',
+                                      background: '#ECFDF5',
+                                      color: '#047857',
+                                      fontWeight: 800,
+                                    }}
+                                  >
+                                    Mark Fixed / Online
+                                  </button>
+                                )}
+                              </>
+                            )}
                             <VRCallButton
                               tokenKey="fp_admin_token"
                               targetRole="DRIVER"
@@ -3623,7 +3992,112 @@ export const MonitorConsolePage: React.FC = () => {
                                 <div><div style={s.lbl}>Office Address</div><span>{selectedDriver.officeAddress || '—'}</span></div>
                               </div>
                               <div style={{ paddingTop: 10, borderTop: '1px solid #f1f5f9' }}>
-                                <div style={{ ...s.lbl, marginBottom: 8 }}>In Car Now &amp; Passenger Stops ({totalPassengers})</div>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                                  <div style={{ ...s.lbl, marginBottom: 0 }}>In Car Now &amp; Passenger Stops ({totalPassengers})</div>
+                                  {!isMaster && dispatchInCar.length > 0 && (() => {
+                                    const seatsNeededAll = dispatchInCar.reduce(
+                                      (acc, dr) => acc + Math.max(1, Number(dr.seatsRequested || 1)),
+                                      0
+                                    );
+                                    const refLat = selectedDriver.latitude ?? dispatchInCar[0]?.pickupLat ?? null;
+                                    const refLng = selectedDriver.longitude ?? dispatchInCar[0]?.pickupLng ?? null;
+                                    const nearestCab = (dispatchCars.length > 0 ? dispatchCars : [])
+                                      .filter((c) => {
+                                        if (!c.driverId || c.driverId === selectedDriver.id || !c.vehicleId) return false;
+                                        if (String(c.availabilityStatus || '').toUpperCase() === 'UNAVAILABLE') return false;
+                                        const free = Math.max(0, Number(c.totalSeats || 4) - Number(c.filledSeats || 0));
+                                        return free >= seatsNeededAll;
+                                      })
+                                      .map((c) => ({
+                                        ...c,
+                                        free: Math.max(0, Number(c.totalSeats || 4) - Number(c.filledSeats || 0)),
+                                        dist: calcRouteEst(refLat, refLng, c.latitude ?? null, c.longitude ?? null),
+                                      }))
+                                      .sort((a, b) => (a.dist?.km ?? 9999) - (b.dist?.km ?? 9999))[0];
+                                    return (
+                                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                        {nearestCab && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              askConfirm(
+                                                'Assign All to Nearest Cab',
+                                                `Move all ${dispatchInCar.length} user(s) (${seatsNeededAll} seat(s)) from ${selectedDriver.fullName} to nearest cab ${formatWaqtCode(nearestCab.vehicleRegistration, 'CAB')} (${nearestCab.driverName}${nearestCab.dist ? `, ${nearestCab.dist.label} away` : ''}), mark previous car as FAILED, and notify the new driver immediately?`,
+                                                async () => {
+                                                  const res = await adminApi.post('/dispatch/reassign-driver', {
+                                                    fromDriverId: selectedDriver.id,
+                                                    toDriverId: nearestCab.driverId,
+                                                    requestIds: dispatchInCar.map((dr) => dr.id),
+                                                    reason: 'Vehicle breakdown',
+                                                    markFailed: true,
+                                                  });
+                                                  const d = res.data?.data || {};
+                                                  toast(`Assigned all to nearest cab ${formatWaqtCode(d.newVehicleRegistration, 'CAB')} (${d.newDriverName}) — driver notified!`);
+                                                  loadAll();
+                                                },
+                                                'warning',
+                                                `Assign All to ${formatWaqtCode(nearestCab.vehicleRegistration, 'CAB')}`
+                                              );
+                                            }}
+                                            style={{
+                                              padding: '5px 10px',
+                                              borderRadius: 9,
+                                              border: '1px solid #10B981',
+                                              background: '#059669',
+                                              color: '#FFFFFF',
+                                              fontSize: 11.5,
+                                              fontWeight: 800,
+                                              cursor: 'pointer',
+                                              display: 'inline-flex',
+                                              alignItems: 'center',
+                                              gap: 5,
+                                            }}
+                                            title={`Nearest cab: ${nearestCab.driverName} (${nearestCab.free} free seats${nearestCab.dist ? `, ${nearestCab.dist.label} away` : ''})`}
+                                          >
+                                            ⚡ Assign All to Nearest ({formatWaqtCode(nearestCab.vehicleRegistration, 'CAB')}
+                                            {nearestCab.dist ? ` · ${nearestCab.dist.km.toFixed(1)} km` : ''})
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            openReassignDriverModal(
+                                              selectedDriver.id,
+                                              selectedDriver.fullName,
+                                              selectedDriver.vehicleRegistration || '',
+                                              dispatchInCar.length,
+                                              seatsNeededAll,
+                                              dispatchInCar.map((dr) => dr.id),
+                                              'Vehicle breakdown',
+                                              dispatchInCar.map((dr) => ({
+                                                id: dr.id,
+                                                customerName: dr.customerName || 'Employee',
+                                                seatsRequested: Math.max(1, Number(dr.seatsRequested || 1)),
+                                                assignedSeats: Array.isArray(dr.assignedSeats) ? dr.assignedSeats : [],
+                                                status: dr.status,
+                                              }))
+                                            );
+                                          }}
+                                          style={{
+                                            padding: '5px 10px',
+                                            borderRadius: 9,
+                                            border: '1px solid #FCA5A5',
+                                            background: '#FEF2F2',
+                                            color: '#B91C1C',
+                                            fontSize: 11.5,
+                                            fontWeight: 800,
+                                            cursor: 'pointer',
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: 5,
+                                          }}
+                                        >
+                                          <ArrowRightLeft size={12} /> Car Failed / Reassign ({dispatchInCar.length})
+                                        </button>
+                                      </div>
+                                    );
+                                  })()}
+                                </div>
                                 {totalPassengers === 0 ? (
                                   <div style={s.muted}>No passengers currently assigned to this vehicle.</div>
                                 ) : (
@@ -3645,9 +4119,51 @@ export const MonitorConsolePage: React.FC = () => {
                                               <span style={s.muted}>{fmtDate(dr.scheduledAt)} · {fmtTime(dr.scheduledAt)}</span>
                                             )}
                                           </div>
-                                          <span style={{ ...s.badge, background: dr.status === 'IN_PROGRESS' ? '#dcfce7' : '#dbeafe', color: dr.status === 'IN_PROGRESS' ? '#15803d' : '#1d4ed8' }}>
-                                            {dr.status === 'IN_PROGRESS' ? 'On Trip' : 'Assigned'}
-                                          </span>
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                            {!isMaster && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  openReassignDriverModal(
+                                                    selectedDriver.id,
+                                                    selectedDriver.fullName,
+                                                    selectedDriver.vehicleRegistration || '',
+                                                    1,
+                                                    Math.max(1, Number(dr.seatsRequested || 1)),
+                                                    [dr.id],
+                                                    'Vehicle breakdown',
+                                                    [
+                                                      {
+                                                        id: dr.id,
+                                                        customerName: dr.customerName || 'Employee',
+                                                        seatsRequested: Math.max(1, Number(dr.seatsRequested || 1)),
+                                                        assignedSeats: Array.isArray(dr.assignedSeats) ? dr.assignedSeats : [],
+                                                        status: dr.status,
+                                                      },
+                                                    ]
+                                                  )
+                                                }
+                                                style={{
+                                                  padding: '3px 8px',
+                                                  borderRadius: 8,
+                                                  border: '1px solid #FCD34D',
+                                                  background: '#FFFBEB',
+                                                  color: '#B45309',
+                                                  fontSize: 10.5,
+                                                  fontWeight: 800,
+                                                  cursor: 'pointer',
+                                                  display: 'inline-flex',
+                                                  alignItems: 'center',
+                                                  gap: 4,
+                                                }}
+                                              >
+                                                <ArrowRightLeft size={10} /> Reassign
+                                              </button>
+                                            )}
+                                            <span style={{ ...s.badge, background: dr.status === 'IN_PROGRESS' ? '#dcfce7' : '#dbeafe', color: dr.status === 'IN_PROGRESS' ? '#15803d' : '#1d4ed8' }}>
+                                              {dr.status === 'IN_PROGRESS' ? 'On Trip' : 'Assigned'}
+                                            </span>
+                                          </div>
                                         </div>
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingLeft: 2 }}>
                                           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
@@ -5023,7 +5539,25 @@ export const MonitorConsolePage: React.FC = () => {
                       <div>
                         <strong style={{ fontSize: 15 }}>{fr.routeName}</strong> • <span style={s.muted}>{fr.driverName} ({fr.vehicleRegistration || '—'}) • {fr.departureTime || 'Scheduled'}</span>
                       </div>
-                      <button type="button" style={s.btnLightSm} onClick={() => askConfirm('Delete Fixed Route', 'Do you really want to delete this fixed route?', async () => { await adminApi.delete(`/admin/fixed-routes/${fr.id}`); loadAll(); }, 'danger', 'Delete Route')}>Delete Route</button>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => setFixedRouteMapModal(fr)}
+                          style={{
+                            ...s.btnLightSm,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            color: '#1d4ed8',
+                            borderColor: 'rgba(37,99,235,0.35)',
+                            background: 'rgba(37,99,235,0.08)',
+                            fontWeight: 800,
+                          }}
+                        >
+                          <MapPin size={13} /> Show Map
+                        </button>
+                        <button type="button" style={s.btnLightSm} onClick={() => askConfirm('Delete Fixed Route', 'Do you really want to delete this fixed route?', async () => { await adminApi.delete(`/admin/fixed-routes/${fr.id}`); loadAll(); }, 'danger', 'Delete Route')}>Delete Route</button>
+                      </div>
                     </div>
                     <div style={{ fontSize: 12, color: '#475569', margin: '8px 0' }}>
                       {(fr.stops || []).map((st: any) => `${st.stopOrder}. ${st.stopName}`).join(' → ')}
@@ -5672,32 +6206,32 @@ export const MonitorConsolePage: React.FC = () => {
               toast(`Exported ${filteredLogs.length} notification log(s) with all fields`);
             };
             return (
-              <div className="fp-admin-page" style={{ ...s.page, overflowY: 'auto' }}>
+              <div className="fp-admin-page" style={{ ...s.page, gap: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                   <div>
-                    <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>Notification &amp; Activity Logs</h2>
-                    <div style={{ ...s.muted, marginTop: 3 }}>Complete history of ride requests, boarding OTP verifications, reschedules, cancellations, and alerts.</div>
+                    <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>Notification &amp; Activity Logs</h2>
+                    <div style={{ ...s.muted, marginTop: 2 }}>Complete history of ride requests, boarding OTP verifications, reschedules, cancellations, and alerts.</div>
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button type="button" onClick={loadAll} style={{ ...s.btnLight, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 13px', fontSize: 13 }}>
+                    <button type="button" onClick={loadAll} style={{ ...s.btnLight, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', fontSize: 12.5 }}>
                       <RotateCcw size={14} /> Refresh
                     </button>
-                    <button type="button" onClick={exportLogsCsv} style={{ ...s.btnDark, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', fontSize: 13 }}>
+                    <button type="button" onClick={exportLogsCsv} style={{ ...s.btnDark, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 13px', fontSize: 12.5 }}>
                       <Download size={14} /> Download Logs CSV ({filteredLogs.length})
                     </button>
                   </div>
                 </div>
 
-                <div className="fp-kpi-grid" style={s.kpiGrid}>
-                  <div style={s.kpiCard}><div style={s.lbl}>Total Logs</div><div style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>{notifLogs.length}</div></div>
-                  <div style={s.kpiCard}><div style={s.lbl}>Unread</div><div style={{ fontSize: 22, fontWeight: 800, marginTop: 4, color: '#0284c7' }}>{notifLogs.filter((n) => !n.isRead).length}</div></div>
-                  <div style={s.kpiCard}><div style={s.lbl}>Boarded / Success</div><div style={{ fontSize: 22, fontWeight: 800, marginTop: 4, color: '#16a34a' }}>{notifLogs.filter((n) => n.kind === 'success').length}</div></div>
-                  <div style={s.kpiCard}><div style={s.lbl}>Warnings / Cancellations</div><div style={{ fontSize: 22, fontWeight: 800, marginTop: 4, color: '#d97706' }}>{notifLogs.filter((n) => n.kind === 'warning' || n.kind === 'error').length}</div></div>
+                <div className="fp-kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
+                  <div style={{ ...s.kpiCard, padding: '10px 14px', borderRadius: 12 }}><div style={{ ...s.lbl, fontSize: 10.5 }}>Total Logs</div><div style={{ fontSize: 20, fontWeight: 800, marginTop: 2 }}>{notifLogs.length}</div></div>
+                  <div style={{ ...s.kpiCard, padding: '10px 14px', borderRadius: 12 }}><div style={{ ...s.lbl, fontSize: 10.5 }}>Unread</div><div style={{ fontSize: 20, fontWeight: 800, marginTop: 2, color: '#0284c7' }}>{notifLogs.filter((n) => !n.isRead).length}</div></div>
+                  <div style={{ ...s.kpiCard, padding: '10px 14px', borderRadius: 12 }}><div style={{ ...s.lbl, fontSize: 10.5 }}>Boarded / Success</div><div style={{ fontSize: 20, fontWeight: 800, marginTop: 2, color: '#16a34a' }}>{notifLogs.filter((n) => n.kind === 'success').length}</div></div>
+                  <div style={{ ...s.kpiCard, padding: '10px 14px', borderRadius: 12 }}><div style={{ ...s.lbl, fontSize: 10.5 }}>Warnings / Cancellations</div><div style={{ fontSize: 20, fontWeight: 800, marginTop: 2, color: '#d97706' }}>{notifLogs.filter((n) => n.kind === 'warning' || n.kind === 'error').length}</div></div>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                   <input
-                    style={{ ...s.inp, maxWidth: 360, flex: 1 }}
+                    style={{ ...s.inp, maxWidth: 340, flex: 1, height: 36, padding: '6px 11px', fontSize: 12.5 }}
                     value={logSearch}
                     onChange={(e) => setLogSearch(e.target.value)}
                     placeholder="Search notification title, passenger, driver, ride ID..."
@@ -5715,9 +6249,9 @@ export const MonitorConsolePage: React.FC = () => {
                         type="button"
                         onClick={() => setLogKindFilter(f.k)}
                         style={{
-                          padding: '7px 12px',
+                          padding: '6px 11px',
                           borderRadius: 999,
-                          fontSize: 12,
+                          fontSize: 11.5,
                           fontWeight: 700,
                           cursor: 'pointer',
                           border: '1px solid ' + (logKindFilter === f.k ? '#0f172a' : '#cbd5e1'),
@@ -5731,9 +6265,9 @@ export const MonitorConsolePage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="fp-desktop-table" style={{ ...s.tableWrap, flex: 'none', overflowX: 'auto', overflowY: 'visible' }}>
+                <div className="fp-desktop-table" style={{ ...s.tableWrap, flex: 'none', maxHeight: 'clamp(280px, calc(100vh - 285px), 620px)', overflowX: 'auto', overflowY: 'auto' }}>
                   <table style={s.table}>
-                    <thead>
+                    <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: 'var(--fp-surface-2, #f8fafc)' }}>
                       <tr>
                         <th style={s.th}>Date &amp; Time</th>
                         <th style={s.th}>Type</th>
@@ -5788,25 +6322,27 @@ export const MonitorConsolePage: React.FC = () => {
           })()}
 
           {activeNav === 'complaints' && (
-            <div className="fp-admin-page" style={s.page}>
-              <h3 style={{ margin: 0, fontSize: 16 }}>User &amp; Driver Complaints ({complaints.length})</h3>
-              <div className="fp-desktop-table" style={s.tableWrap}>
-                <table style={s.table}>
-                  <thead><tr><th style={s.th}>Reporter</th><th style={s.th}>Category</th><th style={s.th}>Issue</th><th style={s.th}>Status</th><th style={s.th}>Action</th></tr></thead>
-                  <tbody>
-                    {complaints.length === 0 ? (
-                      <tr><td colSpan={5} style={{ ...s.td, ...s.muted }}>No complaints submitted yet.</td></tr>
-                    ) : complaints.map((c) => (
-                      <tr key={c.id}>
-                        <td style={s.td}><strong>{c.reporterName}</strong><div style={s.muted}>{c.reporterRole} • {c.reporterMobile}</div></td>
-                        <td style={s.td}>{c.category}</td>
-                        <td style={s.td}><strong>{c.subject}</strong><div style={{ ...s.muted, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{c.description}</div></td>
-                        <td style={s.td}><span style={{ ...s.badge, background: c.status === 'RESOLVED' ? '#dcfce7' : '#fef3c7', color: c.status === 'RESOLVED' ? '#15803d' : '#92400e' }}>{c.status}</span></td>
-                        <td style={s.td}>{c.status !== 'RESOLVED' ? <button type="button" style={s.btnLightSm} onClick={async () => { await adminApi.patch(`/admin/complaints/${c.id}`, { status: 'RESOLVED' }); loadAll(); }}>Resolve</button> : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            <div className="fp-admin-page" style={{ ...s.page, gap: 12 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <h3 style={{ margin: 0, fontSize: 15.5 }}>User &amp; Driver Complaints ({complaints.length})</h3>
+                <div className="fp-desktop-table" style={{ ...s.tableWrap, flex: 'none', maxHeight: 'clamp(200px, calc(46vh - 68px), 340px)', overflowX: 'auto', overflowY: 'auto' }}>
+                  <table style={s.table}>
+                    <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: 'var(--fp-surface-2, #f8fafc)' }}><tr><th style={s.th}>Reporter</th><th style={s.th}>Category</th><th style={s.th}>Issue</th><th style={s.th}>Status</th><th style={s.th}>Action</th></tr></thead>
+                    <tbody>
+                      {complaints.length === 0 ? (
+                        <tr><td colSpan={5} style={{ ...s.td, ...s.muted }}>No complaints submitted yet.</td></tr>
+                      ) : complaints.map((c) => (
+                        <tr key={c.id}>
+                          <td style={s.td}><strong>{c.reporterName}</strong><div style={s.muted}>{c.reporterRole} • {c.reporterMobile}</div></td>
+                          <td style={s.td}>{c.category}</td>
+                          <td style={s.td}><strong>{c.subject}</strong><div style={{ ...s.muted, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{c.description}</div></td>
+                          <td style={s.td}><span style={{ ...s.badge, background: c.status === 'RESOLVED' ? '#dcfce7' : '#fef3c7', color: c.status === 'RESOLVED' ? '#15803d' : '#92400e' }}>{c.status}</span></td>
+                          <td style={s.td}>{c.status !== 'RESOLVED' ? <button type="button" style={s.btnLightSm} onClick={async () => { await adminApi.patch(`/admin/complaints/${c.id}`, { status: 'RESOLVED' }); loadAll(); }}>Resolve</button> : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
               <div className="fp-mobile-cards">
                 {complaints.map((c) => (
@@ -5824,22 +6360,26 @@ export const MonitorConsolePage: React.FC = () => {
                 ))}
               </div>
 
-              <h3 style={{ margin: '8px 0 0', fontSize: 16 }}>Seat Switch Requests ({switches.length})</h3>
-              <div className="fp-desktop-table" style={s.tableWrap}>
-                <table style={s.table}>
-                  <thead><tr><th style={s.th}>Employee</th><th style={s.th}>Driver</th><th style={s.th}>Switch &amp; Reason</th><th style={s.th}>Status</th><th style={s.th}>Action</th></tr></thead>
-                  <tbody>
-                    {switches.map((sw) => (
-                      <tr key={sw.id}>
-                        <td style={s.td}>{sw.customerName}</td>
-                        <td style={s.td}>{sw.driverName}</td>
-                        <td style={s.td}>{sw.fromSeat} → {sw.toSeat}: {sw.reason}</td>
-                        <td style={s.td}>{sw.status}</td>
-                        <td style={s.td}>{sw.status === 'PENDING' ? <><button type="button" style={s.btnLightSm} onClick={() => resolveSwitch(sw.id, 'APPROVED')}>Approve</button> <button type="button" style={s.btnLightSm} onClick={() => resolveSwitch(sw.id, 'REJECTED')}>Reject</button></> : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <h3 style={{ margin: '4px 0 0', fontSize: 15.5 }}>Seat Switch Requests ({switches.length})</h3>
+                <div className="fp-desktop-table" style={{ ...s.tableWrap, flex: 'none', maxHeight: 'clamp(160px, calc(38vh - 64px), 280px)', overflowX: 'auto', overflowY: 'auto' }}>
+                  <table style={s.table}>
+                    <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: 'var(--fp-surface-2, #f8fafc)' }}><tr><th style={s.th}>Employee</th><th style={s.th}>Driver</th><th style={s.th}>Switch &amp; Reason</th><th style={s.th}>Status</th><th style={s.th}>Action</th></tr></thead>
+                    <tbody>
+                      {switches.length === 0 ? (
+                        <tr><td colSpan={5} style={{ ...s.td, ...s.muted, textAlign: 'center', padding: 20 }}>No seat switch requests yet.</td></tr>
+                      ) : switches.map((sw) => (
+                        <tr key={sw.id}>
+                          <td style={s.td}>{sw.customerName}</td>
+                          <td style={s.td}>{sw.driverName}</td>
+                          <td style={s.td}>{sw.fromSeat} → {sw.toSeat}: {sw.reason}</td>
+                          <td style={s.td}>{sw.status}</td>
+                          <td style={s.td}>{sw.status === 'PENDING' ? <><button type="button" style={s.btnLightSm} onClick={() => resolveSwitch(sw.id, 'APPROVED')}>Approve</button> <button type="button" style={s.btnLightSm} onClick={() => resolveSwitch(sw.id, 'REJECTED')}>Reject</button></> : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
 
@@ -6409,6 +6949,10 @@ export const MonitorConsolePage: React.FC = () => {
         <UberTripDetailsModal
           detail={viewRideDetail}
           isMaster={isMaster}
+          driverFailed={
+            Boolean(viewRideDetail?.r?.driverId) &&
+            String(drivers.find((dr) => dr.id === viewRideDetail.r.driverId)?.availabilityStatus || '').toUpperCase() === 'UNAVAILABLE'
+          }
           copiedId={copiedId}
           onCopy={(id) => {
             navigator.clipboard?.writeText(id);
@@ -6429,6 +6973,50 @@ export const MonitorConsolePage: React.FC = () => {
         open={showRidesLegend}
         onClose={() => setShowRidesLegend(false)}
       />
+
+      {fixedRouteMapModal && (
+        <FixedRouteMapModal
+          route={fixedRouteMapModal}
+          driver={
+            drivers.find(
+              (d) =>
+                (fixedRouteMapModal.driverId && d.id === fixedRouteMapModal.driverId) ||
+                (fixedRouteMapModal.vehicleRegistration && d.vehicleRegistration === fixedRouteMapModal.vehicleRegistration) ||
+                (fixedRouteMapModal.driverName && d.fullName === fixedRouteMapModal.driverName)
+            ) || null
+          }
+          onClose={() => setFixedRouteMapModal(null)}
+        />
+      )}
+
+      {clubRoutePreview && (
+        <ClubRoutePreviewModal
+          club={clubRoutePreview.club}
+          cars={drivers
+            .filter((d) => d.vehicleRegistration && d.latitude != null && d.longitude != null)
+            .map((d) => {
+              const dc = dispatchCars.find((c) => c.driverId === d.id);
+              return {
+                driverId: d.id,
+                driverName: d.fullName || dc?.driverName || 'Driver',
+                mobileNumber: d.mobileNumber || dc?.mobileNumber || null,
+                vehicleRegistration: d.vehicleRegistration || dc?.vehicleRegistration || null,
+                vehicleModel: d.vehicleModel || dc?.vehicleModel || null,
+                carType: d.carType || dc?.carType || 'Sedan',
+                totalSeats: Number(dc?.totalSeats ?? d.totalSeats ?? 4),
+                filledSeats: Number(dc?.filledSeats ?? 0),
+                lat: Number(d.latitude),
+                lng: Number(d.longitude),
+                isBusy: d.rideStatus === 'RIDE_STARTED' || d.availabilityStatus === 'ON_RIDE',
+                isOffline: d.internetConnected === false,
+                isFailed: String(d.availabilityStatus || '').toUpperCase() === 'UNAVAILABLE',
+                photoUrl: d.photoUrl || null,
+              };
+            })}
+          initialReqId={clubRoutePreview.initialReqId}
+          onClose={() => setClubRoutePreview(null)}
+        />
+      )}
 
       <ConfirmModal
         open={!!confirmDlg}
@@ -6451,7 +7039,7 @@ export const MonitorConsolePage: React.FC = () => {
       />
 
       {reassignModal && (() => {
-        const carList = dispatchCars.length > 0
+        const carList = (dispatchCars.length > 0
           ? dispatchCars
           : drivers
               .filter((d) => Boolean(d.vehicleRegistration))
@@ -6463,27 +7051,127 @@ export const MonitorConsolePage: React.FC = () => {
                 carType: d.carType || 'Sedan',
                 totalSeats: Number(d.totalSeats || 4),
                 filledSeats: 0,
-              }));
-        const targetOptions = carList
-          .filter((c) => c.driverId && c.driverId !== reassignModal.fromDriverId)
+                availabilityStatus: d.availabilityStatus,
+                latitude: d.latitude,
+                longitude: d.longitude,
+              }))) as any[];
+        const availItems = reassignModal.availableItems || [];
+        const checkedIds = reassignModal.requestIds || [];
+        const activeSeatsNeeded =
+          availItems.length > 0
+            ? availItems
+                .filter((it) => checkedIds.includes(it.id))
+                .reduce((acc, it) => acc + Math.max(1, Number(it.seatsRequested || 1)), 0)
+            : reassignModal.seatsNeeded;
+        const activePaxCount = availItems.length > 0 ? checkedIds.length : reassignModal.passengerCount;
+
+        // Compute distance from failed car's live GPS (or first employee pickup) to rank replacement cars NEAREST first
+        const fromDriverObj = drivers.find((d) => d.id === reassignModal.fromDriverId);
+        const firstCheckedReq = availItems.length > 0 ? dispatchRequests.find((dr) => dr.id === checkedIds[0]) : null;
+        const refLat = fromDriverObj?.latitude ?? firstCheckedReq?.pickupLat ?? null;
+        const refLng = fromDriverObj?.longitude ?? firstCheckedReq?.pickupLng ?? null;
+
+        const enrichedCandidates = carList
+          .filter((c) => c.driverId && c.driverId !== reassignModal.fromDriverId && (c.vehicleId || c.vehicleRegistration))
           .map((c) => {
-            const total = Number(c.totalSeats || 4);
+            const drvFallback = drivers.find((d) => d.id === c.driverId);
+            const total = Number(c.totalSeats || drvFallback?.totalSeats || 4);
             const filled = Number(c.filledSeats || 0);
             const free = Math.max(0, total - filled);
+            const cLat = c.latitude ?? drvFallback?.latitude ?? null;
+            const cLng = c.longitude ?? drvFallback?.longitude ?? null;
+            const isFailedCand = String(c.availabilityStatus || drvFallback?.availabilityStatus || '').toUpperCase() === 'UNAVAILABLE';
+            const dist = calcRouteEst(refLat, refLng, cLat, cLng);
+            const waqt = formatWaqtCode(c.vehicleRegistration, 'CAB');
+            const enoughSeats = activeSeatsNeeded <= 0 || free >= activeSeatsNeeded;
             return {
-              value: c.driverId,
-              label: `${c.driverName} • ${c.vehicleRegistration || 'Vehicle'} (${c.carType || 'Sedan'})`,
-              sublabel: `${free}/${total} seats free`,
-              disabled: reassignModal.seatsNeeded > 0 && free < reassignModal.seatsNeeded,
+              ...c,
+              total,
+              filled,
+              free,
+              dist,
+              waqt,
+              isFailedCand,
+              enoughSeats,
             };
+          })
+          .sort((a, b) => {
+            if (a.isFailedCand !== b.isFailedCand) return a.isFailedCand ? 1 : -1;
+            if (a.enoughSeats !== b.enoughSeats) return a.enoughSeats ? -1 : 1;
+            return (a.dist?.km ?? 9999) - (b.dist?.km ?? 9999);
           });
+
+        const nearestEligible = enrichedCandidates.find((c) => !c.isFailedCand && c.enoughSeats) || null;
+        const nearestForAllSeats =
+          enrichedCandidates.find((c) => {
+            const allSeats = availItems.length > 0
+              ? availItems.reduce((acc, it) => acc + Math.max(1, Number(it.seatsRequested || 1)), 0)
+              : reassignModal.seatsNeeded;
+            return !c.isFailedCand && c.free >= allSeats;
+          }) || null;
+
+        const targetOptions = enrichedCandidates.map((c) => {
+          const isNearest = nearestEligible && c.driverId === nearestEligible.driverId;
+          const distLabel = c.dist ? ` · ${c.dist.km.toFixed(1)} km (~${c.dist.mins} min away)` : '';
+          const statusTag = c.isFailedCand ? ' · FAILED' : isNearest ? ' · ★ NEAREST' : '';
+          return {
+            value: c.driverId,
+            label: `${c.waqt} • ${c.driverName} (${c.vehicleRegistration || c.carType || 'Sedan'})${isNearest ? ' ★ Nearest' : ''}`,
+            sublabel: `${c.free}/${c.total} seats free${distLabel}${statusTag}`,
+            disabled: c.isFailedCand || !c.enoughSeats,
+          };
+        });
+        const isFromFailed =
+          String(fromDriverObj?.availabilityStatus || '').toUpperCase() === 'UNAVAILABLE' ||
+          Boolean(reassignModal.markFailed);
+        const validSelectedTarget = targetOptions.some((o) => o.value === reassignModal.toDriverId && !o.disabled)
+          ? reassignModal.toDriverId
+          : nearestEligible?.driverId || '';
         const REASSIGN_REASONS = ['Vehicle breakdown', 'Driver delay', 'Driver unavailable', 'Route adjustment'];
+        const submitReassign = async (overrideDriverId?: string, overrideAllIds?: string[], overrideMarkFailed?: boolean) => {
+          const targetId = overrideDriverId || validSelectedTarget;
+          const sendIds = overrideAllIds || reassignModal.requestIds;
+          if (!overrideAllIds && availItems.length > 0 && checkedIds.length === 0) {
+            toast('Please select at least one employee to reassign', 'error');
+            return;
+          }
+          if (!targetId) {
+            toast('Please select a new car / driver', 'error');
+            return;
+          }
+          setReassignBusy(true);
+          try {
+            const res = await adminApi.post('/dispatch/reassign-driver', {
+              fromDriverId: reassignModal.fromDriverId,
+              toDriverId: targetId,
+              requestIds: sendIds,
+              reason: reassignModal.reason.trim() || 'Vehicle breakdown',
+              markFailed: overrideMarkFailed ?? reassignModal.markFailed,
+            });
+            const d = res.data?.data || {};
+            const notifyNote = d.newDriverNotified ? ' · Driver notified!' : '';
+            const msg =
+              d.remainingCount > 0
+                ? `Moved ${d.reassignedCount} user(s) to ${formatWaqtCode(d.newVehicleRegistration, 'CAB')} (${d.newDriverName})${notifyNote}`
+                : `All ${d.reassignedCount || ''} user(s) assigned to ${formatWaqtCode(d.newVehicleRegistration, 'CAB')} (${d.newDriverName})${notifyNote}`;
+            toast(msg);
+            setReassignModal(null);
+            setViewRideDetail(null);
+            loadAll();
+          } catch (err: any) {
+            toast(err?.response?.data?.message || 'Unable to reassign ride', 'error');
+          } finally {
+            setReassignBusy(false);
+          }
+        };
         return (
           <div style={{ ...s.modalBackdrop, zIndex: 2200 }} onClick={() => !reassignBusy && setReassignModal(null)}>
             <form
               style={{
                 width: '100%',
-                maxWidth: 480,
+                maxWidth: 500,
+                maxHeight: '90vh',
+                overflowY: 'auto',
                 background: 'var(--fp-surface, #fff)',
                 borderRadius: 20,
                 padding: 22,
@@ -6493,37 +7181,16 @@ export const MonitorConsolePage: React.FC = () => {
                 gap: 14,
               }}
               onClick={(e) => e.stopPropagation()}
-              onSubmit={async (e) => {
+              onSubmit={(e) => {
                 e.preventDefault();
-                if (!reassignModal.toDriverId) {
-                  toast('Please select a new driver', 'error');
-                  return;
-                }
-                setReassignBusy(true);
-                try {
-                  const res = await adminApi.post('/dispatch/reassign-driver', {
-                    fromDriverId: reassignModal.fromDriverId,
-                    toDriverId: reassignModal.toDriverId,
-                    requestIds: reassignModal.requestIds,
-                    reason: reassignModal.reason.trim() || undefined,
-                  });
-                  const d = res.data?.data || {};
-                  toast(`Ride reassigned to ${d.newDriverName || 'new driver'} (${d.newVehicleRegistration || 'Vehicle'})`);
-                  setReassignModal(null);
-                  setViewRideDetail(null);
-                  loadAll();
-                } catch (err: any) {
-                  toast(err?.response?.data?.message || 'Unable to reassign ride', 'error');
-                } finally {
-                  setReassignBusy(false);
-                }
+                submitReassign();
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                 <div>
-                  <strong style={{ fontSize: 17 }}>Reassign Ride to Another Driver</strong>
+                  <strong style={{ fontSize: 17 }}>Reassign Users to Another Car</strong>
                   <div style={{ ...s.muted, marginTop: 3 }}>
-                    Move active passengers &amp; live ride to a new driver and notify everyone instantly.
+                    Sorted nearest-first — notifies the new driver &amp; all employees instantly.
                   </div>
                 </div>
                 <button
@@ -6536,38 +7203,216 @@ export const MonitorConsolePage: React.FC = () => {
                 </button>
               </div>
 
-              <div style={{ padding: '10px 12px', borderRadius: 12, background: '#fffbeb', border: '1px solid #fde68a', fontSize: 12.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <div>
-                  <div style={{ fontSize: 10.5, fontWeight: 800, color: '#92400e', textTransform: 'uppercase' }}>Current Driver</div>
-                  <div style={{ fontWeight: 800, color: '#0f172a', marginTop: 2 }}>{reassignModal.fromDriverName}</div>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <span style={{ padding: '2px 8px', borderRadius: 6, background: '#fef3c7', color: '#78350f', fontWeight: 800, fontSize: 11.5, fontFamily: 'monospace' }}>
-                    {reassignModal.fromVehicleReg}
-                  </span>
-                  <div style={{ fontSize: 11, color: '#92400e', marginTop: 3, fontWeight: 700 }}>
-                    {reassignModal.passengerCount} ride(s) · {reassignModal.seatsNeeded} seat(s)
-                  </div>
-                </div>
-              </div>
-
+              {/* Select Replacement Car & Driver Dropdown (pre-selected with nearest!) */}
               <div>
-                <label style={s.lbl}>Select New Driver &amp; Vehicle <span style={{ color: '#dc2626' }}>*</span></label>
+                <label style={s.lbl}>Select Replacement Car &amp; Driver <span style={{ color: '#dc2626' }}>*</span></label>
                 {targetOptions.length === 0 ? (
                   <div style={{ ...s.muted, padding: '8px 0' }}>No other drivers with an assigned vehicle are available.</div>
                 ) : (
                   <SearchableSelect
-                    value={reassignModal.toDriverId}
+                    value={validSelectedTarget}
                     onChange={(v) => setReassignModal((m) => (m ? { ...m, toDriverId: v } : m))}
-                    placeholder="Choose new driver..."
-                    searchPlaceholder="Search driver name, plate, or vehicle..."
+                    placeholder="Choose replacement car..."
+                    searchPlaceholder="Search WAQT code, driver name, or plate..."
                     options={targetOptions}
                   />
                 )}
               </div>
 
+              {/* Dynamic Selected / Nearest Cab Banner (updates as dropdown changes!) */}
+              {(() => {
+                const bannerCab =
+                  enrichedCandidates.find((c) => c.driverId === validSelectedTarget) || nearestForAllSeats;
+                if (!bannerCab) return null;
+                const isBannerNearest =
+                  Boolean(nearestForAllSeats) && bannerCab.driverId === nearestForAllSeats?.driverId;
+                return (
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 12,
+                      background: isBannerNearest ? '#ECFDF5' : '#EFF6FF',
+                      border: isBannerNearest ? '1.5px solid #10B981' : '1.5px solid #3B82F6',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: 900,
+                          color: isBannerNearest ? '#047857' : '#1D4ED8',
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.03em',
+                        }}
+                      >
+                        {isBannerNearest ? '★ Nearest Available Cab' : 'Selected Replacement Cab'}
+                      </div>
+                      <div style={{ fontSize: 13, fontWeight: 800, color: '#0F172A', marginTop: 2 }}>
+                        <span style={{ fontFamily: 'monospace', color: isBannerNearest ? '#059669' : '#2563EB' }}>
+                          {bannerCab.waqt}
+                        </span>{' '}
+                        · {bannerCab.driverName}
+                      </div>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: isBannerNearest ? '#065F46' : '#1E40AF', marginTop: 1 }}>
+                        {bannerCab.dist ? `${bannerCab.dist.km.toFixed(1)} km away (~${bannerCab.dist.mins} min) · ` : ''}
+                        {bannerCab.free}/{bannerCab.total} seats free
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={reassignBusy || !bannerCab.enoughSeats}
+                      onClick={() =>
+                        submitReassign(
+                          bannerCab.driverId,
+                          availItems.length > 0 ? availItems.map((it) => it.id) : reassignModal.requestIds,
+                          true
+                        )
+                      }
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: 10,
+                        border: 'none',
+                        background: isBannerNearest ? '#059669' : '#2563EB',
+                        color: '#FFFFFF',
+                        fontSize: 12,
+                        fontWeight: 800,
+                        cursor: bannerCab.enoughSeats ? 'pointer' : 'not-allowed',
+                        opacity: bannerCab.enoughSeats ? 1 : 0.5,
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {isBannerNearest ? '⚡ Assign All to Nearest' : `⚡ Assign All to ${bannerCab.waqt}`}
+                    </button>
+                  </div>
+                );
+              })()}
+
+              <div
+                style={{
+                  padding: '11px 13px',
+                  borderRadius: 12,
+                  background: isFromFailed ? '#FEF2F2' : '#FFFBEB',
+                  border: isFromFailed ? '1.5px solid #FCA5A5' : '1px solid #FDE68A',
+                  fontSize: 12.5,
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                }}
+              >
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{ fontSize: 10.5, fontWeight: 900, color: isFromFailed ? '#B91C1C' : '#92400E', textTransform: 'uppercase' }}>
+                      {isFromFailed ? 'Failed Vehicle / Driver' : 'Previous Car / Driver'}
+                    </span>
+                    {isFromFailed && (
+                      <span style={{ padding: '1px 6px', borderRadius: 999, background: '#DC2626', color: '#FFFFFF', fontSize: 9.5, fontWeight: 900 }}>
+                        FAILED
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontWeight: 800, color: '#0F172A', marginTop: 3 }}>{reassignModal.fromDriverName}</div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <span
+                    style={{
+                      padding: '2px 8px',
+                      borderRadius: 6,
+                      background: isFromFailed ? '#FEE2E2' : '#FEF3C7',
+                      color: isFromFailed ? '#B91C1C' : '#78350F',
+                      border: isFromFailed ? '1px solid #FCA5A5' : undefined,
+                      fontWeight: 900,
+                      fontSize: 11.5,
+                      fontFamily: 'monospace',
+                    }}
+                  >
+                    {formatWaqtCode(reassignModal.fromVehicleReg, reassignModal.fromVehicleReg)}
+                  </span>
+                  <div style={{ fontSize: 11, color: isFromFailed ? '#B91C1C' : '#92400E', marginTop: 3, fontWeight: 700 }}>
+                    {activePaxCount} selected · {activeSeatsNeeded} seat(s) needed
+                  </div>
+                </div>
+              </div>
+
+              {availItems.length > 0 && (
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <label style={{ ...s.lbl, marginBottom: 0 }}>
+                      Employees to Move ({checkedIds.length}/{availItems.length})
+                    </label>
+                    {availItems.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const allChecked = checkedIds.length === availItems.length;
+                          setReassignModal((m) =>
+                            m ? { ...m, requestIds: allChecked ? [] : availItems.map((it) => it.id) } : m
+                          );
+                        }}
+                        style={{ background: 'none', border: 'none', color: '#2563eb', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        {checkedIds.length === availItems.length ? 'Clear all' : 'Select all'}
+                      </button>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 150, overflowY: 'auto' }}>
+                    {availItems.map((it) => {
+                      const isSel = checkedIds.includes(it.id);
+                      return (
+                        <label
+                          key={it.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            padding: '7px 10px',
+                            borderRadius: 10,
+                            border: isSel ? '1.5px solid #d97706' : '1px solid var(--fp-border, #e2e8f0)',
+                            background: isSel ? '#fffbeb' : 'var(--fp-surface-2, #f8fafc)',
+                            cursor: 'pointer',
+                            fontSize: 12.5,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <input
+                              type="checkbox"
+                              checked={isSel}
+                              onChange={() => {
+                                setReassignModal((m) => {
+                                  if (!m) return m;
+                                  const cur = m.requestIds || [];
+                                  const next = cur.includes(it.id) ? cur.filter((x) => x !== it.id) : [...cur, it.id];
+                                  return { ...m, requestIds: next };
+                                });
+                              }}
+                              style={{ width: 15, height: 15, accentColor: '#d97706' }}
+                            />
+                            <strong>{it.customerName}</strong>
+                            {it.assignedSeats && it.assignedSeats.length > 0 && (
+                              <span style={{ fontSize: 10.5, fontWeight: 700, color: '#5b21b6', background: '#ede9fe', padding: '1px 6px', borderRadius: 6 }}>
+                                Seat {it.assignedSeats.join(', ')}
+                              </span>
+                            )}
+                          </div>
+                          <span style={{ fontSize: 11, color: '#64748b', fontWeight: 700 }}>
+                            {it.seatsRequested} seat{it.seatsRequested > 1 ? 's' : ''}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div>
-                <label style={s.lbl}>Reason (Optional)</label>
+                <label style={s.lbl}>Reason</label>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
                   {REASSIGN_REASONS.map((preset) => {
                     const active = reassignModal.reason === preset;
@@ -6575,7 +7420,17 @@ export const MonitorConsolePage: React.FC = () => {
                       <button
                         key={preset}
                         type="button"
-                        onClick={() => setReassignModal((m) => (m ? { ...m, reason: active ? '' : preset } : m))}
+                        onClick={() =>
+                          setReassignModal((m) =>
+                            m
+                              ? {
+                                  ...m,
+                                  reason: active ? '' : preset,
+                                  markFailed: !active && preset === 'Vehicle breakdown' ? true : m.markFailed,
+                                }
+                              : m
+                          )
+                        }
                         style={{
                           padding: '4px 10px',
                           borderRadius: 999,
@@ -6600,16 +7455,40 @@ export const MonitorConsolePage: React.FC = () => {
                 />
               </div>
 
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '9px 11px',
+                  borderRadius: 10,
+                  background: reassignModal.markFailed ? '#fef2f2' : 'var(--fp-surface-2, #f8fafc)',
+                  border: reassignModal.markFailed ? '1px solid #fecaca' : '1px solid var(--fp-border, #e2e8f0)',
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  color: reassignModal.markFailed ? '#b91c1c' : '#334155',
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={reassignModal.markFailed}
+                  onChange={(e) => setReassignModal((m) => (m ? { ...m, markFailed: e.target.checked } : m))}
+                  style={{ width: 15, height: 15, accentColor: '#dc2626' }}
+                />
+                Mark previous car as Failed / Out of Service (Unavailable)
+              </label>
+
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
                 <button type="button" style={s.btnLight} disabled={reassignBusy} onClick={() => setReassignModal(null)}>
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={reassignBusy || !reassignModal.toDriverId}
-                  style={{ ...s.btnDark, background: '#d97706', display: 'inline-flex', alignItems: 'center', gap: 6, opacity: !reassignModal.toDriverId ? 0.5 : 1 }}
+                  disabled={reassignBusy || !validSelectedTarget || (availItems.length > 0 && checkedIds.length === 0)}
+                  style={{ ...s.btnDark, background: '#d97706', display: 'inline-flex', alignItems: 'center', gap: 6, opacity: !validSelectedTarget || (availItems.length > 0 && checkedIds.length === 0) ? 0.5 : 1 }}
                 >
-                  <ArrowRightLeft size={14} /> {reassignBusy ? 'Reassigning...' : 'Confirm Reassign'}
+                  <ArrowRightLeft size={14} /> {reassignBusy ? 'Reassigning...' : `Confirm Reassign (${activePaxCount})`}
                 </button>
               </div>
             </form>

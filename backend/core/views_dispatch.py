@@ -471,6 +471,7 @@ def dispatch_requests(request):
             cars = fetch_all(
                 """
                 SELECT d.id::text AS "driverId", d.full_name AS "driverName", d.mobile_number AS "driverMobile",
+                       d.availability_status AS "availabilityStatus", d.internet_connected AS "internetConnected",
                        v.id::text AS "vehicleId", v.registration_number AS "vehicleRegistration",
                        v.model AS "vehicleModel", COALESCE(v.car_type, 'Sedan') AS "carType",
                        COALESCE(v.total_seats, 4) AS "totalSeats",
@@ -1220,6 +1221,7 @@ def reassign_driver_ride(request):
     to_driver_id = (body.get("toDriverId") or "").strip()
     req_ids = body.get("requestIds")
     reason = (body.get("reason") or "").strip()
+    mark_failed = bool(body.get("markFailed"))
 
     if not from_driver_id or not to_driver_id:
         return JsonResponse({"success": False, "message": "fromDriverId and toDriverId are required"}, status=400)
@@ -1228,7 +1230,7 @@ def reassign_driver_ride(request):
 
     old_drv = fetch_one(
         """
-        SELECT d.id::text, d.full_name, v.registration_number
+        SELECT d.id::text, d.full_name, v.id::text AS vehicle_id, v.registration_number
         FROM drivers d
         LEFT JOIN vehicles v ON v.driver_id = d.id
         WHERE d.id = %s
@@ -1254,9 +1256,10 @@ def reassign_driver_ride(request):
 
     if isinstance(req_ids, list) and len(req_ids) > 0:
         clean_ids = [str(rid).strip() for rid in req_ids if str(rid).strip()]
+        placeholders = ", ".join(["%s"] * len(clean_ids))
         target_reqs = fetch_all(
-            "SELECT * FROM ride_requests WHERE driver_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS') AND id = ANY(%s)",
-            [from_driver_id, clean_ids],
+            f"SELECT * FROM ride_requests WHERE driver_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS') AND id IN ({placeholders})",
+            [from_driver_id, *clean_ids],
         )
     else:
         target_reqs = fetch_all(
@@ -1319,7 +1322,32 @@ def reassign_driver_ride(request):
             emp_msg += f" · Reason: {reason}"
         create_notification("CUSTOMER", rr["customer_id"], "Driver Reassigned", emp_msg, "warning")
 
-    if active_ride:
+    # Sync occupied_seats on both old and new vehicles (so seat counts stay accurate immediately)
+    remaining_old_reqs = fetch_all(
+        "SELECT assigned_seats FROM ride_requests WHERE driver_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS')",
+        [from_driver_id],
+    )
+    old_used: list[str] = []
+    for o in remaining_old_reqs:
+        old_used.extend(_parse_seats(o.get("assigned_seats")))
+    if old_drv and old_drv.get("vehicle_id"):
+        execute("UPDATE vehicles SET occupied_seats = %s WHERE id = %s", [json.dumps(old_used), old_drv["vehicle_id"]])
+        if old_drv.get("registration_number"):
+            execute("UPDATE fleet_vehicles SET occupied_seats = %s WHERE registration_number = %s", [json.dumps(old_used), old_drv["registration_number"]])
+
+    new_all_reqs = fetch_all(
+        "SELECT assigned_seats FROM ride_requests WHERE driver_id = %s AND status IN ('ASSIGNED', 'IN_PROGRESS')",
+        [to_driver_id],
+    )
+    new_used: list[str] = []
+    for o in new_all_reqs:
+        new_used.extend(_parse_seats(o.get("assigned_seats")))
+    execute("UPDATE vehicles SET occupied_seats = %s WHERE id = %s", [json.dumps(new_used), new_drv["vehicle_id"]])
+    if new_drv.get("registration_number"):
+        execute("UPDATE fleet_vehicles SET occupied_seats = %s WHERE registration_number = %s", [json.dumps(new_used), new_drv["registration_number"]])
+
+    # Only move or close the active `rides` row when no passengers remain on the old driver
+    if active_ride and len(remaining_old_reqs) == 0:
         new_drv_active = fetch_one(
             "SELECT id::text FROM rides WHERE driver_id = %s AND status = 'RIDE_STARTED' LIMIT 1",
             [to_driver_id],
@@ -1331,17 +1359,37 @@ def reassign_driver_ride(request):
             )
         else:
             execute(
-                "UPDATE rides SET status = 'RIDE_ENDED', end_time = NOW() WHERE id = %s",
-                [active_ride["id"]],
+                "UPDATE rides SET status = 'RIDE_ENDED', end_time = %s WHERE id = %s",
+                [now_iso, active_ride["id"]],
+            )
+    elif active_ride and len(remaining_old_reqs) > 0:
+        # Partial split: ensure the new driver also has an active ride record if needed
+        new_drv_active = fetch_one(
+            "SELECT id::text FROM rides WHERE driver_id = %s AND status = 'RIDE_STARTED' LIMIT 1",
+            [to_driver_id],
+        )
+        if not new_drv_active:
+            execute(
+                "INSERT INTO rides (id, driver_id, vehicle_id, status, start_time) VALUES (%s, %s, %s, 'RIDE_STARTED', %s)",
+                [str(uuid.uuid4()), to_driver_id, new_drv["vehicle_id"], now_iso],
             )
 
+    if mark_failed:
+        execute("UPDATE drivers SET availability_status = 'UNAVAILABLE' WHERE id = %s", [from_driver_id])
+    elif len(remaining_old_reqs) == 0:
+        execute("UPDATE drivers SET availability_status = 'AVAILABLE' WHERE id = %s", [from_driver_id])
+
+    execute("UPDATE drivers SET availability_status = 'ON_RIDE' WHERE id = %s", [to_driver_id])
+
     count = len(target_reqs)
+    remaining_count = len(remaining_old_reqs)
     reason_suffix = f" · Reason: {reason}" if reason else ""
+    fail_suffix = " (Previous vehicle marked Out of Service)" if mark_failed else ""
     create_notification(
         "DRIVER",
         from_driver_id,
-        "Ride Reassigned by Admin",
-        f"{count} employee ride(s) reassigned to {new_drv['full_name']} ({new_reg}).{reason_suffix}",
+        "Vehicle Breakdown — Ride Reassigned" if mark_failed else "Ride Reassigned by Admin",
+        f"{count} employee ride(s) reassigned to {new_drv['full_name']} ({new_reg}).{reason_suffix}{fail_suffix}",
         "warning",
     )
     create_notification(
@@ -1353,12 +1401,38 @@ def reassign_driver_ride(request):
     )
     create_notification(
         "ADMIN",
-        None,
-        "Ride Reassigned",
-        f"{count} employee ride(s) moved from {old_name} → {new_drv['full_name']} ({new_reg}).{reason_suffix}",
-        "info",
+        "ALL",
+        "Car Failed — Users Reassigned" if mark_failed else "Ride Reassigned",
+        f"{count} employee ride(s) moved from {old_name} → {new_drv['full_name']} ({new_reg}).{reason_suffix}{fail_suffix}",
+        "warning" if mark_failed else "info",
     )
-    _emit_dispatch_update("REASSIGNED", {"fromDriverId": from_driver_id, "toDriverId": to_driver_id, "reassignedCount": count})
+    try:
+        from asgiref.sync import async_to_sync
+        from .socket_gateway import sio
+
+        async_to_sync(sio.emit)(
+            "dispatch:assigned",
+            {
+                "driverId": to_driver_id,
+                "fromDriverId": from_driver_id,
+                "fromDriverName": old_name,
+                "vehicleRegistration": new_reg,
+                "reassignedCount": count,
+                "reason": reason or ("Vehicle breakdown" if mark_failed else "Reassigned by admin"),
+                "requiresAccept": True,
+                "createdAt": now_iso,
+            },
+            room=f"driver:{to_driver_id}",
+        )
+    except Exception:
+        pass
+    _emit_dispatch_update("REASSIGNED", {
+        "fromDriverId": from_driver_id,
+        "toDriverId": to_driver_id,
+        "reassignedCount": count,
+        "remainingCount": remaining_count,
+        "markFailed": mark_failed,
+    })
     return JsonResponse({
         "success": True,
         "data": {
@@ -1367,6 +1441,9 @@ def reassign_driver_ride(request):
             "newDriverName": new_drv["full_name"],
             "newVehicleRegistration": new_reg,
             "reassignedCount": count,
+            "remainingCount": remaining_count,
+            "markFailed": mark_failed,
+            "newDriverNotified": True,
         },
     })
 

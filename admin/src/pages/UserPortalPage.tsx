@@ -148,7 +148,14 @@ export const UserPortalPage: React.FC = () => {
   useEffect(() => {
     if (!token) return;
     loadData(token);
-    const s = io('/', { auth: { token } });
+    const s = io('/', {
+      auth: { token },
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
+    });
     setLiveSocket(s);
     s.on('dispatch:updated', () => {
       loadData(token);
@@ -157,9 +164,21 @@ export const UserPortalPage: React.FC = () => {
     s.on('notification:new', () => {
       window.dispatchEvent(new Event('fp:dispatch-updated'));
     });
+    // Reconnect promptly when returning from lock screen / switching apps on iPhone Chrome
+    const wakeSocket = () => {
+      if (document.visibilityState === 'visible' && !s.connected) {
+        s.connect();
+      }
+    };
+    document.addEventListener('visibilitychange', wakeSocket);
+    window.addEventListener('pageshow', wakeSocket);
+    window.addEventListener('focus', wakeSocket);
     const id = setInterval(() => loadData(token), 6000);
     return () => {
       clearInterval(id);
+      document.removeEventListener('visibilitychange', wakeSocket);
+      window.removeEventListener('pageshow', wakeSocket);
+      window.removeEventListener('focus', wakeSocket);
       setLiveSocket(null);
       s.disconnect();
     };

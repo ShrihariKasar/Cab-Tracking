@@ -257,6 +257,10 @@ def update_driver_profile(request, driver_id: str):
     user = request.auth_user
     body = json_body(request)
     if user.get("role") == "ADMIN":
+        avail_in = (body.get("availabilityStatus") or "").strip().upper()
+        if avail_in in ("AVAILABLE", "UNAVAILABLE", "ON_RIDE") and len([k for k in body.keys() if k != "availabilityStatus"]) == 0:
+            execute("UPDATE drivers SET availability_status = %s WHERE id = %s", [avail_in, driver_id])
+            return JsonResponse({"success": True, "data": {"id": driver_id, "availabilityStatus": avail_in}})
         pw = body.get("password")
         profile_keys = (
             "fullName",

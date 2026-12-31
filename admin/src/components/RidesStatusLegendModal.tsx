@@ -5,10 +5,7 @@ import {
   Clock,
   Info,
   RefreshCw,
-  Shield,
-  ShieldCheck,
   Smartphone,
-  User,
   X,
 } from 'lucide-react';
 
@@ -22,6 +19,236 @@ export interface EmployeeAvatarProps {
   size?: number;
   title?: string;
 }
+
+const SKIN_TONES = ['#F2C9A0', '#E0AC69', '#C68642', '#F5D0B5'];
+const MALE_HAIR = ['#1E293B', '#3B2F2F', '#2C221E', '#0F172A'];
+const FEMALE_HAIR = ['#1F2937', '#3E2723', '#2B1B17', '#4A2C2A'];
+
+function hashName(name: string): number {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) {
+    h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  }
+  return h;
+}
+
+const CharacterSvg: React.FC<{
+  variant: 'male' | 'female' | 'driver' | 'guard';
+  seed: number;
+  shirtColor: string;
+  collarColor: string;
+  capColor?: string;
+  badgeColor?: string;
+  muted?: boolean;
+}> = ({ variant, seed, shirtColor, collarColor, capColor, badgeColor, muted = false }) => {
+  const skin = SKIN_TONES[seed % SKIN_TONES.length];
+  const hair = variant === 'female' ? FEMALE_HAIR[seed % FEMALE_HAIR.length] : MALE_HAIR[seed % MALE_HAIR.length];
+  const op = muted ? 0.62 : 1;
+
+  if (variant === 'female') {
+    return (
+      <svg viewBox="0 0 64 64" width="100%" height="100%" style={{ display: 'block', opacity: op }}>
+        {/* Back Hair */}
+        <path d="M16 30c0-11 7-18 16-18s16 7 16 18v11c0 2-2 4-4 4H20c-2 0-4-2-4-4V30z" fill={hair} />
+        {/* Shoulders / Top */}
+        <path d="M10 64c2-11 11-17 22-17s20 6 22 17H10z" fill={shirtColor} />
+        {/* Neckline / Collar */}
+        <path d="M24 47c2 4 5 6 8 6s6-2 8-6c-2-1-5-1.5-8-1.5s-6 .5-8 1.5z" fill={collarColor} />
+        {/* Neck */}
+        <rect x="27.5" y="38" width="9" height="10" rx="4" fill={skin} />
+        {/* Face */}
+        <ellipse cx="32" cy="29.5" rx="11.5" ry="12.5" fill={skin} />
+        {/* Front Hair Bangs */}
+        <path d="M20.5 27c1-8 5.5-12 11.5-12 6.2 0 10.6 4.2 11.5 12-2.6-4.2-6.2-6.4-10.2-6.4-4.2 0-8.2 2.2-12.8 6.4z" fill={hair} />
+        {/* Side hair strands */}
+        <path d="M19.5 29c0 6-1 11-2 14 2.5-.5 4.2-2.2 4.6-6.2-.7-2.6-1.8-5.4-2.6-7.8z" fill={hair} />
+        <path d="M44.5 29c0 6 1 11 2 14-2.5-.5-4.2-2.2-4.6-6.2.7-2.6 1.8-5.4 2.6-7.8z" fill={hair} />
+        {/* Eyes & Smile */}
+        <circle cx="27.5" cy="30" r="1.4" fill="#1E293B" />
+        <circle cx="36.5" cy="30" r="1.4" fill="#1E293B" />
+        <path d="M28.5 35.2c1.2 1.4 5.8 1.4 7 0" fill="none" stroke="#9A3412" strokeWidth="1.5" strokeLinecap="round" opacity="0.7" />
+      </svg>
+    );
+  }
+
+  if (variant === 'driver' || variant === 'guard') {
+    const cap = capColor || (variant === 'guard' ? '#334155' : '#0F172A');
+    const emblem = badgeColor || (variant === 'guard' ? '#F59E0B' : '#10B981');
+    return (
+      <svg viewBox="0 0 64 64" width="100%" height="100%" style={{ display: 'block', opacity: op }}>
+        {/* Uniform Shirt */}
+        <path d="M8 64c2-12 12-18 24-18s22 6 24 18H8z" fill={shirtColor} />
+        {/* Shoulder Epaulettes for Guard */}
+        {variant === 'guard' && (
+          <>
+            <rect x="13" y="48.5" width="9" height="3.2" rx="1.5" fill={emblem} />
+            <rect x="42" y="48.5" width="9" height="3.2" rx="1.5" fill={emblem} />
+          </>
+        )}
+        {/* Collar V + Tie */}
+        <polygon points="24,46 32,56 40,46" fill={collarColor} />
+        <polygon points="32,48 29.5,57 32,62 34.5,57" fill="#0F172A" />
+        {/* Neck */}
+        <rect x="27" y="38" width="10" height="10" rx="4" fill={skin} />
+        {/* Face */}
+        <ellipse cx="32" cy="30.5" rx="11.5" ry="12" fill={skin} />
+        {/* Ears */}
+        <circle cx="20.5" cy="31" r="2.6" fill={skin} />
+        <circle cx="43.5" cy="31" r="2.6" fill={skin} />
+        {/* Uniform Cap */}
+        <path d="M19 23c1.5-8 6.5-12 13-12s11.5 4 13 12H19z" fill={cap} />
+        <path d="M17.5 22.5h29c.5 1.8-.8 3.2-2.6 3.2H20.1c-1.8 0-3.1-1.4-2.6-3.2z" fill="#1E293B" />
+        <rect x="29.5" y="15.5" width="5" height="3.2" rx="1" fill={emblem} />
+        {/* Eyes & Smile */}
+        <circle cx="27.5" cy="30.5" r="1.4" fill="#1E293B" />
+        <circle cx="36.5" cy="30.5" r="1.4" fill="#1E293B" />
+        <path d="M28.5 35.8c1.5 1.3 5.5 1.3 7 0" fill="none" stroke="#7C2D12" strokeWidth="1.5" strokeLinecap="round" opacity="0.7" />
+      </svg>
+    );
+  }
+
+  // Male character avatar
+  return (
+    <svg viewBox="0 0 64 64" width="100%" height="100%" style={{ display: 'block', opacity: op }}>
+      {/* Shoulders / Shirt */}
+      <path d="M9 64c2-11.5 11.5-17.5 23-17.5s21 6 23 17.5H9z" fill={shirtColor} />
+      {/* Collar */}
+      <path d="M24.5 46.5L32 54l7.5-7.5c-2.2-1-4.8-1.5-7.5-1.5s-5.3.5-7.5 1.5z" fill={collarColor} />
+      {/* Neck */}
+      <rect x="27" y="38" width="10" height="10" rx="4" fill={skin} />
+      {/* Ears */}
+      <circle cx="20.2" cy="30.5" r="2.6" fill={skin} />
+      <circle cx="43.8" cy="30.5" r="2.6" fill={skin} />
+      {/* Face */}
+      <ellipse cx="32" cy="29.5" rx="11.5" ry="12.5" fill={skin} />
+      {/* Short Hair */}
+      <path d="M20 27c.5-9 5.5-14 12-14 6.8 0 11.8 4.8 12 14-1.5-3.8-4.8-6.4-9.8-6.8-4.2-.3-8.6 1.2-14.2 6.8z" fill={hair} />
+      <path d="M20 25c0-2 1-4 2.5-5.5 0 2.5 1 4.5 1.8 6L20 27v-2z" fill={hair} />
+      <path d="M44 25c0-2-1-4-2.5-5.5 0 2.5-1 4.5-1.8 6L44 27v-2z" fill={hair} />
+      {/* Eyes & Smile */}
+      <circle cx="27.5" cy="30" r="1.4" fill="#1E293B" />
+      <circle cx="36.5" cy="30" r="1.4" fill="#1E293B" />
+      <path d="M28.5 35.3c1.4 1.3 5.6 1.3 7 0" fill="none" stroke="#7C2D12" strokeWidth="1.5" strokeLinecap="round" opacity="0.7" />
+    </svg>
+  );
+};
+
+export const GuardAvatar: React.FC<{
+  status?: 'NONE' | 'CHECKED_IN' | 'PENDING';
+  size?: number;
+  title?: string;
+}> = ({ status = 'NONE', size = 34, title }) => {
+  const isChecked = status === 'CHECKED_IN';
+  const isPending = status === 'PENDING';
+  const bg = isChecked ? '#DCFCE7' : isPending ? '#FEF3C7' : '#F1F5F9';
+  const ring = isChecked ? '#10B981' : isPending ? '#F59E0B' : '#94A3B8';
+  const shirt = isChecked ? '#059669' : isPending ? '#D97706' : '#64748B';
+  const cap = isChecked ? '#065F46' : isPending ? '#92400E' : '#475569';
+  const badgeColor = isChecked ? '#34D399' : isPending ? '#FBBF24' : '#CBD5E1';
+  const badgeSize = Math.max(12, Math.round(size * 0.42));
+  const tip =
+    title ||
+    (isChecked
+      ? 'Night Shift Guard Checked In'
+      : isPending
+      ? 'Night Shift Guard Required (Pending)'
+      : 'Guard Not Required');
+
+  return (
+    <div
+      title={tip}
+      style={{
+        position: 'relative',
+        width: size,
+        height: size,
+        borderRadius: 999,
+        display: 'inline-flex',
+        flexShrink: 0,
+      }}
+    >
+      <div
+        style={{
+          width: size,
+          height: size,
+          borderRadius: 999,
+          overflow: 'hidden',
+          background: bg,
+          border: `2px solid ${ring}`,
+          boxSizing: 'border-box',
+        }}
+      >
+        <CharacterSvg
+          variant="guard"
+          seed={status === 'CHECKED_IN' ? 1 : status === 'PENDING' ? 2 : 0}
+          shirtColor={shirt}
+          collarColor="#FFFFFF"
+          capColor={cap}
+          badgeColor={badgeColor}
+          muted={status === 'NONE'}
+        />
+      </div>
+      {isChecked ? (
+        <span
+          style={{
+            position: 'absolute',
+            right: -3,
+            bottom: -3,
+            width: badgeSize,
+            height: badgeSize,
+            borderRadius: 999,
+            background: '#10B981',
+            color: '#FFFFFF',
+            border: '2px solid #FFFFFF',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Check size={Math.max(8, badgeSize - 6)} strokeWidth={3.2} />
+        </span>
+      ) : isPending ? (
+        <span
+          style={{
+            position: 'absolute',
+            right: -2,
+            bottom: -2,
+            width: Math.max(9, Math.round(size * 0.3)),
+            height: Math.max(9, Math.round(size * 0.3)),
+            borderRadius: 999,
+            background: '#F59E0B',
+            border: '2px solid #FFFFFF',
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+export const DriverAvatar: React.FC<{
+  name?: string;
+  photoUrl?: string | null;
+  size?: number;
+}> = ({ name = 'Driver', photoUrl, size = 44 }) => (
+  <div
+    title={name}
+    style={{
+      width: size,
+      height: size,
+      borderRadius: 999,
+      overflow: 'hidden',
+      background: '#DCFCE7',
+      border: '2px solid #10B981',
+      flexShrink: 0,
+      boxShadow: '0 2px 8px rgba(16,185,129,0.2)',
+    }}
+  >
+    {photoUrl ? (
+      <img src={photoUrl} alt={name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+    ) : (
+      <CharacterSvg variant="driver" seed={hashName(name)} shirtColor="#1E293B" collarColor="#FFFFFF" />
+    )}
+  </div>
+);
 
 export const EmployeeAvatar: React.FC<EmployeeAvatarProps> = ({
   name = 'Employee',
@@ -41,19 +268,15 @@ export const EmployeeAvatar: React.FC<EmployeeAvatarProps> = ({
 
   const bg = isCancel
     ? '#FEE2E2'
+    : isDone
+    ? delayed
+      ? '#FEF3C7'
+      : '#DCFCE7'
+    : isBoarded
+    ? '#DBEAFE'
     : isFemale
     ? '#FCE7F3'
-    : isDone
-    ? '#DCFCE7'
-    : '#DBEAFE';
-
-  const fg = isCancel
-    ? '#DC2626'
-    : isFemale
-    ? '#DB2777'
-    : isDone
-    ? '#15803D'
-    : '#1D4ED8';
+    : '#E0F2FE';
 
   const ring = isCancel
     ? '#EF4444'
@@ -64,9 +287,22 @@ export const EmployeeAvatar: React.FC<EmployeeAvatarProps> = ({
     : isBoarded
     ? '#2563EB'
     : isFemale
-    ? '#F472B6'
-    : '#60A5FA';
+    ? '#EC4899'
+    : '#3B82F6';
 
+  const shirtColor = isCancel
+    ? '#DC2626'
+    : isDone
+    ? delayed
+      ? '#D97706'
+      : '#059669'
+    : isBoarded
+    ? '#2563EB'
+    : isFemale
+    ? '#DB2777'
+    : '#0284C7';
+
+  const collarColor = isCancel ? '#FECACA' : '#FFFFFF';
   const badgeSize = Math.max(13, Math.round(size * 0.42));
   const statusLabel = isCancel
     ? st === 'CANCELLED'
@@ -92,32 +328,45 @@ export const EmployeeAvatar: React.FC<EmployeeAvatarProps> = ({
         width: size,
         height: size,
         borderRadius: 999,
-        background: bg,
-        border: `2px solid ${ring}`,
         display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
         flexShrink: 0,
-        boxShadow: isCancel
-          ? '0 0 0 2px rgba(239,68,68,0.18)'
-          : '0 2px 6px rgba(15,23,42,0.08)',
       }}
     >
-      {photoUrl ? (
-        <img
-          src={photoUrl}
-          alt={name}
-          style={{
-            width: '100%',
-            height: '100%',
-            borderRadius: 999,
-            objectFit: 'cover',
-            opacity: isCancel ? 0.55 : 1,
-          }}
-        />
-      ) : (
-        <User size={Math.round(size * 0.54)} color={fg} strokeWidth={2.2} />
-      )}
+      <div
+        style={{
+          width: size,
+          height: size,
+          borderRadius: 999,
+          overflow: 'hidden',
+          background: bg,
+          border: `2px solid ${ring}`,
+          boxSizing: 'border-box',
+          boxShadow: isCancel
+            ? '0 0 0 2px rgba(239,68,68,0.22)'
+            : '0 2px 6px rgba(15,23,42,0.10)',
+        }}
+      >
+        {photoUrl ? (
+          <img
+            src={photoUrl}
+            alt={name}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              opacity: isCancel ? 0.55 : 1,
+            }}
+          />
+        ) : (
+          <CharacterSvg
+            variant={isFemale ? 'female' : 'male'}
+            seed={hashName(name)}
+            shirtColor={shirtColor}
+            collarColor={collarColor}
+            muted={isCancel}
+          />
+        )}
+      </div>
 
       {isCancel ? (
         <span
@@ -201,7 +450,7 @@ export const RidesStatusLegendModal: React.FC<{ open: boolean; onClose: () => vo
 
   const itemGrid: React.CSSProperties = {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
     gap: 12,
     alignItems: 'center',
   };
@@ -308,7 +557,7 @@ export const RidesStatusLegendModal: React.FC<{ open: boolean; onClose: () => vo
                 Rides &amp; Status Legend
               </h3>
               <div style={{ fontSize: 12.5, color: 'var(--fp-muted, #64748B)', marginTop: 1 }}>
-                Quick reference for trip states, live tracking indicators, guard safety, and employee avatars.
+                Quick reference for trip states, live tracking indicators, guard safety, and character avatars.
               </div>
             </div>
           </div>
@@ -366,60 +615,101 @@ export const RidesStatusLegendModal: React.FC<{ open: boolean; onClose: () => vo
           </div>
         </div>
 
+        {/* 2b. Map Car Marker Colors (WAQT) */}
+        <div style={sectionCard}>
+          <div style={sectionTitle}>Map Car Colors (Hover pin for WAQT number)</div>
+          <div style={itemGrid}>
+            {[
+              { color: '#059669', code: 'WAQT1004', text: 'Available — Free seats, ready to assign' },
+              { color: '#2563EB', code: 'WAQT1002', text: 'On Ride — Active trip with free seats' },
+              { color: '#D97706', code: 'WAQT1006', text: 'Full — 0 seats remaining' },
+              { color: '#DC2626', code: 'WAQT1008', text: 'Failed / Offline — Vehicle breakdown or disconnected' },
+              { color: '#64748B', code: 'WAQT1005', text: 'No GPS / Unassigned — Location unavailable' },
+            ].map((item) => (
+              <div key={item.code} style={legendRow}>
+                <span
+                  title={item.code}
+                  style={{
+                    width: 30,
+                    height: 30,
+                    borderRadius: 999,
+                    background: item.color,
+                    color: '#FFFFFF',
+                    fontSize: 14,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    border: '2px solid #FFFFFF',
+                    boxShadow: '0 2px 6px rgba(15,23,42,0.22)',
+                    flexShrink: 0,
+                  }}
+                >
+                  🚕
+                </span>
+                <span>{item.text}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
         {/* 3. Guard Status */}
         <div style={sectionCard}>
           <div style={sectionTitle}>Night Shift Guard Status</div>
           <div style={itemGrid}>
-            <div style={legendRow}><Shield size={18} color="#94A3B8" /><span>Guard Not Required</span></div>
-            <div style={legendRow}><ShieldCheck size={18} color="#10B981" /><span>Guard Checked In</span></div>
-            <div style={legendRow}><Shield size={18} color="#F59E0B" /><span>Guard Required (Pending)</span></div>
+            <div style={legendRow}><GuardAvatar status="NONE" size={36} /><span>Guard Not Required</span></div>
+            <div style={legendRow}><GuardAvatar status="CHECKED_IN" size={36} /><span>Guard Checked In</span></div>
+            <div style={legendRow}><GuardAvatar status="PENDING" size={36} /><span>Guard Required (Pending)</span></div>
             <div style={legendRow}><Clock size={18} color="#7C3AED" /><span>7 PM – 7 AM Female Safety</span></div>
           </div>
         </div>
 
-        {/* 4. Employee Status (Actual Person Avatars) */}
+        {/* 4. Employee & Driver Character Avatars */}
         <div style={sectionCard}>
-          <div style={sectionTitle}>Employee Avatar Status</div>
+          <div style={sectionTitle}>Character Avatar Status</div>
           <div style={itemGrid}>
             <div style={legendRow}>
-              <EmployeeAvatar name="Female Employee" gender="Female" status="ASSIGNED" size={30} />
+              <EmployeeAvatar name="Priya" gender="Female" status="ASSIGNED" size={38} />
               <span>Female Employee (Scheduled)</span>
             </div>
             <div style={legendRow}>
-              <EmployeeAvatar name="Female Boarded" gender="Female" status="IN_PROGRESS" size={30} />
+              <EmployeeAvatar name="Sneha" gender="Female" status="IN_PROGRESS" size={38} />
               <span>Female Checked In</span>
             </div>
             <div style={legendRow}>
-              <EmployeeAvatar name="Female On-Time" gender="Female" status="COMPLETED" size={30} />
+              <EmployeeAvatar name="Neha" gender="Female" status="COMPLETED" size={38} />
               <span>Female Dropped (On-Time)</span>
             </div>
             <div style={legendRow}>
-              <EmployeeAvatar name="Female Delayed" gender="Female" status="COMPLETED" delayed size={30} />
+              <EmployeeAvatar name="Tanvi" gender="Female" status="COMPLETED" delayed size={38} />
               <span>Female Dropped (Delayed)</span>
             </div>
             <div style={legendRow}>
-              <EmployeeAvatar name="Female Cancelled" gender="Female" status="CANCELLED" size={30} />
+              <EmployeeAvatar name="Pooja" gender="Female" status="CANCELLED" size={38} />
               <span>Female Cancelled / No Show</span>
             </div>
             <div style={legendRow}>
-              <EmployeeAvatar name="Male Employee" gender="Male" status="ASSIGNED" size={30} />
+              <EmployeeAvatar name="Aarav" gender="Male" status="ASSIGNED" size={38} />
               <span>Male Employee (Scheduled)</span>
             </div>
             <div style={legendRow}>
-              <EmployeeAvatar name="Male Boarded" gender="Male" status="IN_PROGRESS" size={30} />
+              <EmployeeAvatar name="Rohan" gender="Male" status="IN_PROGRESS" size={38} />
               <span>Male Checked In</span>
             </div>
             <div style={legendRow}>
-              <EmployeeAvatar name="Male On-Time" gender="Male" status="COMPLETED" size={30} />
+              <EmployeeAvatar name="Omkar" gender="Male" status="COMPLETED" size={38} />
               <span>Male Dropped (On-Time)</span>
             </div>
             <div style={legendRow}>
-              <EmployeeAvatar name="Male Delayed" gender="Male" status="COMPLETED" delayed size={30} />
+              <EmployeeAvatar name="Kunal" gender="Male" status="COMPLETED" delayed size={38} />
               <span>Male Dropped (Delayed)</span>
             </div>
             <div style={legendRow}>
-              <EmployeeAvatar name="Male Cancelled" gender="Male" status="CANCELLED" size={30} />
+              <EmployeeAvatar name="Siddharth" gender="Male" status="CANCELLED" size={38} />
               <span>Male Cancelled / No Show</span>
+            </div>
+            <div style={legendRow}>
+              <DriverAvatar name="Rajesh" size={38} />
+              <span>Cab Driver</span>
             </div>
           </div>
         </div>

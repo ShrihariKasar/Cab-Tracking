@@ -185,9 +185,12 @@ export const PlaceAutocompleteInput: React.FC<Props> = ({
               }}
             >
               {item.displayName}
-              {typeof item.distanceKm === 'number' ? ` (${item.distanceKm.toFixed(1)} km)` : ''}
+              {typeof item.distanceKm === 'number' && item.distanceKm > 0 ? ` (${item.distanceKm.toFixed(1)} km)` : ''}
             </button>
           ))}
+          <div style={{ padding: '6px 12px', fontSize: 10.5, color: '#64748b', background: '#f8fafc', borderTop: '1px solid #e2e8f0' }}>
+            Tip: For unlisted private offices, paste a Google Maps link or lat, lng directly.
+          </div>
         </div>
       )}
     </div>

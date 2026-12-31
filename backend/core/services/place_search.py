@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import unquote
 import requests
 from django.conf import settings
+from .pune_places import search_pune_curated
 
 PUNE_DEFAULT = {"latitude": 18.5204, "longitude": 73.8567}
 _CACHE: dict[str, tuple[float, list[dict]]] = {}
@@ -260,6 +261,7 @@ def compute_route(points: list[tuple[float, float]]) -> dict | None:
 
 
 def search_maharashtra_places(query: str, near: dict | None = None) -> list[dict]:
+    """Search every place, landmark, society, city, village, and PIN code across India."""
     trimmed = (query or "").strip()
     if len(trimmed) < 2:
         return []
@@ -273,118 +275,198 @@ def search_maharashtra_places(query: str, near: dict | None = None) -> list[dict
             return [{"placeId": f"pin-{lat:.5f}-{lon:.5f}", "displayName": name, "category": "pin", "latitude": lat, "longitude": lon, "distanceKm": 0}]
 
     origin = near or PUNE_DEFAULT
-    key = f"{trimmed.lower()}|{origin['latitude']:.2f},{origin['longitude']:.2f}"
+    is_pincode = bool(re.fullmatch(r"\d{6}", trimmed))
+    key = f"in|{trimmed.lower()}|{origin['latitude']:.2f},{origin['longitude']:.2f}"
     cached = _CACHE.get(key)
     if cached and (time.time() - cached[0]) < _CACHE_TTL:
         return cached[1]
 
     lat0, lon0 = origin["latitude"], origin["longitude"]
     ola_key = _ola_api_key()
-    ola_res = None
-    if ola_key:
-        ola_url = (
-            f"https://api.olamaps.io/places/v1/autocomplete"
-            f"?input={requests.utils.quote(trimmed)}&location={lat0},{lon0}&api_key={requests.utils.quote(ola_key)}"
-        )
-        ola_res = _get_json(ola_url, timeout=3.5, extra_headers={"X-Request-Id": str(uuid.uuid4())})
-
-    # If Ola Maps returned rich results, use them directly (saving fallback calls); otherwise fallback to free stack
-    ola_preds = (ola_res.get("predictions") or []) if isinstance(ola_res, dict) else []
-    if ola_preds:
-        candidates = []
-        seen = set()
-        for idx, pr in enumerate(ola_preds[:12]):
-            loc = (pr.get("geometry") or {}).get("location") or {}
-            lat = loc.get("lat")
-            lng = loc.get("lng")
-            lbl = (pr.get("description") or (pr.get("structured_formatting") or {}).get("main_text") or "").strip()
-            if not lbl or lat is None or lng is None:
-                continue
-            k = f"{float(lat):.4f},{float(lng):.4f}"
-            if k in seen:
-                continue
-            seen.add(k)
-            dist = _haversine_km(lat0, lon0, float(lat), float(lng))
-            candidates.append({
-                "placeId": f"ola-{pr.get('place_id') or idx}",
-                "displayName": lbl,
-                "category": (pr.get("types") or [None])[0],
-                "latitude": float(lat),
-                "longitude": float(lng),
-                "distanceKm": round(dist, 1),
-            })
-        if candidates:
-            _CACHE[key] = (time.time(), candidates)
-            return candidates
-
-    photon_url = f"https://photon.komoot.io/api/?q={requests.utils.quote(trimmed)}&limit=12&lat={lat0}&lon={lon0}&location_bias_scale=0.6"
-    nom_url = f"https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&addressdetails=1&limit=12&q={requests.utils.quote(trimmed)}"
-    arc_q = trimmed if "maharashtra" in trimmed.lower() else f"{trimmed}, Maharashtra"
-    arc_url = f"https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&SingleLine={requests.utils.quote(arc_q)}&location={lon0},{lat0}&countryCode=IND&outFields=PlaceName,Place_addr,City,Region,Type&maxLocations=12"
-
-    urls = [photon_url, nom_url, arc_url]
-    if getattr(settings, "GOOGLE_MAPS_API_KEY", ""):
-        urls.append(
-            f"https://maps.googleapis.com/maps/api/place/textsearch/json?query={requests.utils.quote(trimmed)}&location={lat0},{lon0}&radius=50000&region=in&key={requests.utils.quote(settings.GOOGLE_MAPS_API_KEY)}"
-        )
-
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        res_list = list(ex.map(_get_json, urls))
-
-    photon_res = res_list[0]
-    nom_res = res_list[1]
-    arc_res = res_list[2]
-    google_res = res_list[3] if len(res_list) > 3 else None
-
-    candidates = []
-    seen = set()
+    q_enc = requests.utils.quote(trimmed)
     q_low = trimmed.lower()
 
-    def add_cand(pid, label, lat, lon, cat=None, broad=False):
+    # Keep only a gentle location bias so local areas rank first without hiding other Indian states/cities
+    other_india_hints = (
+        "mumbai", "navi mumbai", "thane", "delhi", "new delhi", "noida", "gurgaon", "gurugram",
+        "ghaziabad", "faridabad", "bengaluru", "bangalore", "hyderabad", "secunderabad", "chennai",
+        "kolkata", "howrah", "ahmedabad", "surat", "vadodara", "rajkot", "jaipur", "udaipur",
+        "jodhpur", "lucknow", "kanpur", "varanasi", "agra", "indore", "bhopal", "nagpur", "nashik",
+        "aurangabad", "chhatrapati sambhajinagar", "kolhapur", "solapur", "satara", "sangli",
+        "goa", "panaji", "kochi", "cochin", "thiruvananthapuram", "trivandrum", "coimbatore",
+        "madurai", "mysuru", "mysore", "mangaluru", "mangalore", "visakhapatnam", "vizag",
+        "vijayawada", "patna", "ranchi", "bhubaneswar", "guwahati", "chandigarh", "amritsar",
+        "ludhiana", "dehradun", "shimla", "srinagar", "jammu", "raipur", "kerala", "tamil nadu",
+        "karnataka", "telangana", "andhra", "gujarat", "rajasthan", "uttar pradesh", "bihar",
+        "west bengal", "odisha", "assam", "punjab", "haryana", "himachal", "uttarakhand",
+        "madhya pradesh", "jharkhand", "chhattisgarh", "j&k", "india",
+    )
+    has_other_city_hint = is_pincode or any(h in q_low for h in other_india_hints)
+
+    candidates: list[dict] = []
+    seen: set[str] = set()
+
+    def add_cand(pid, label, lat, lon, cat=None, broad=False, boost=0.0):
         if not label or lat is None or lon is None:
             return
-        k = f"{lat:.4f},{lon:.4f}"
+        try:
+            flat = float(lat)
+            flon = float(lon)
+        except Exception:
+            return
+        if not (-90.0 <= flat <= 90.0 and -180.0 <= flon <= 180.0):
+            return
+        k = f"{flat:.4f},{flon:.4f}"
         if k in seen:
             return
         seen.add(k)
-        dist = _haversine_km(lat0, lon0, lat, lon)
+        dist = _haversine_km(lat0, lon0, flat, flon)
         l_low = label.lower()
         first = l_low.split(",")[0].strip()
-        score = 130 if first == q_low else (90 if first.startswith(q_low) else (40 if q_low in l_low else 0))
+        if first == q_low:
+            score = 140.0
+        elif first.startswith(q_low):
+            score = 100.0
+        elif q_low in l_low:
+            score = 55.0
+        else:
+            tokens = [t for t in re.split(r"[\s,]+", q_low) if len(t) >= 2]
+            matched_toks = sum(1 for t in tokens if t in l_low)
+            score = (matched_toks / len(tokens)) * 45.0 if tokens else 0.0
         if broad:
-            score -= 45
-        score -= min(dist, 600) * 0.25
-        candidates.append({"placeId": pid, "displayName": label, "category": cat, "latitude": lat, "longitude": lon, "distanceKm": round(dist, 1), "_score": score})
+            score -= 22.0
+        if not has_other_city_hint:
+            score -= min(dist, 500.0) * 0.08
+        score += boost
+        candidates.append({
+            "placeId": pid,
+            "displayName": label,
+            "category": cat,
+            "latitude": flat,
+            "longitude": flon,
+            "distanceKm": round(dist, 1),
+            "_score": score,
+        })
 
-    if isinstance(photon_res, dict):
-        for f in photon_res.get("features") or []:
-            c = (f.get("geometry") or {}).get("coordinates") or []
-            p = f.get("properties") or {}
-            if len(c) >= 2:
-                lbl = ", ".join(dict.fromkeys([x for x in [p.get("name"), p.get("street"), p.get("suburb") or p.get("village"), p.get("city") or p.get("county"), p.get("state")] if x]))
-                add_cand(f"ph-{p.get('osm_id', c[1])}", lbl, c[1], c[0], p.get("osm_value"), p.get("osm_key") == "boundary")
+    # 0) Instant curated Pune & PCMC directory (covers every Pune area, IT park, station, & office hubs)
+    curated_hits = search_pune_curated(trimmed)
+    for ch in curated_hits:
+        add_cand(
+            ch["placeId"],
+            ch["displayName"],
+            ch["latitude"],
+            ch["longitude"],
+            ch.get("category"),
+            boost=45.0,
+        )
 
-    if isinstance(nom_res, list):
-        for n in nom_res:
-            add_cand(f"nom-{n.get('place_id')}", n.get("display_name"), float(n["lat"]), float(n["lon"]), n.get("type"), n.get("class") == "boundary")
+    # 1) Primary: Ola Maps Autocomplete (India-first, dropped dead textsearch endpoint to double speed!)
+    ola_count = 0
+    if ola_key and not is_pincode:
+        loc_param = "" if has_other_city_hint else f"&location={lat0},{lon0}&radius=50000"
+        ola_auto_url = f"https://api.olamaps.io/places/v1/autocomplete?input={q_enc}{loc_param}&api_key={requests.utils.quote(ola_key)}"
+        ola_auto = _get_json(ola_auto_url, 3.5, {"X-Request-Id": str(uuid.uuid4())})
 
-    if isinstance(arc_res, dict):
-        for c in arc_res.get("candidates") or []:
-            loc = c.get("location") or {}
-            attr = c.get("attributes") or {}
-            if loc.get("y") is None or loc.get("x") is None or (c.get("score") is not None and c["score"] < 60):
-                continue
-            lbl = attr.get("Place_addr") or c.get("address") or ""
-            add_cand(f"arc-{loc['y']:.4f}-{loc['x']:.4f}", lbl, loc["y"], loc["x"], attr.get("Type"), attr.get("Type") in ("City", "State", "Region"))
+        for idx, pr in enumerate(((ola_auto or {}).get("predictions") or [])[:12]):
+            loc = (pr.get("geometry") or {}).get("location") or {}
+            lbl = (pr.get("description") or (pr.get("structured_formatting") or {}).get("main_text") or "").strip()
+            before = len(candidates)
+            add_cand(
+                f"ola-{pr.get('place_id') or idx}",
+                lbl,
+                loc.get("lat"),
+                loc.get("lng"),
+                (pr.get("types") or [None])[0],
+                boost=18.0,
+            )
+            if len(candidates) > before:
+                ola_count += 1
 
-    if isinstance(google_res, dict):
-        for g in google_res.get("results") or []:
-            loc = (g.get("geometry") or {}).get("location") or {}
-            if loc.get("lat") is not None and loc.get("lng") is not None:
-                lbl = ", ".join([x for x in [g.get("name"), g.get("formatted_address")] if x])
-                add_cand(f"g-{g.get('place_id', loc['lat'])}", lbl, loc["lat"], loc["lng"])
+    # 2) For PIN codes, try Ola Geocode directly first alongside Nominatim postal search
+    if is_pincode and ola_key:
+        ola_lat, ola_lng = ola_geocode(f"{trimmed}, India")
+        if ola_lat is not None and ola_lng is not None:
+            add_cand(f"olapin-{trimmed}", f"PIN {trimmed}, India", ola_lat, ola_lng, "postcode", boost=20.0)
+
+    # 3) Pan-India parallel fallback/enrichment (Photon + Nominatim India + ArcGIS India + optional Google)
+    if ola_count < 6 or is_pincode or has_other_city_hint:
+        if is_pincode:
+            nom_url = f"https://nominatim.openstreetmap.org/search?format=json&country=India&postalcode={q_enc}&addressdetails=1&limit=10"
+        else:
+            nom_url = f"https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&addressdetails=1&limit=15&q={q_enc}"
+        photon_bias = "" if has_other_city_hint else f"&lat={lat0}&lon={lon0}&location_bias_scale=0.25"
+        photon_url = f"https://photon.komoot.io/api/?q={q_enc}&limit=15{photon_bias}"
+        arc_loc = "" if has_other_city_hint else f"&location={lon0},{lat0}"
+        arc_url = (
+            f"https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates"
+            f"?f=json&SingleLine={q_enc}{arc_loc}&countryCode=IND&outFields=PlaceName,Place_addr,City,Region,Type&maxLocations=15"
+        )
+
+        urls = [photon_url, nom_url, arc_url]
+        if getattr(settings, "GOOGLE_MAPS_API_KEY", ""):
+            urls.append(
+                f"https://maps.googleapis.com/maps/api/place/textsearch/json?query={q_enc}&region=in&key={requests.utils.quote(settings.GOOGLE_MAPS_API_KEY)}"
+            )
+
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            res_list = list(ex.map(_get_json, urls))
+
+        photon_res = res_list[0]
+        nom_res = res_list[1]
+        arc_res = res_list[2]
+        google_res = res_list[3] if len(res_list) > 3 else None
+
+        if isinstance(photon_res, dict):
+            for f in photon_res.get("features") or []:
+                c = (f.get("geometry") or {}).get("coordinates") or []
+                p = f.get("properties") or {}
+                cc = (p.get("countrycode") or "").upper()
+                # Filter Photon to India when countrycode is present so unrelated foreign places don't pollute results
+                if cc and cc != "IN":
+                    continue
+                if len(c) >= 2:
+                    lbl = ", ".join(dict.fromkeys([
+                        x for x in [
+                            p.get("name"),
+                            p.get("street"),
+                            p.get("suburb") or p.get("village") or p.get("locality"),
+                            p.get("city") or p.get("county"),
+                            p.get("state"),
+                            p.get("postcode"),
+                        ] if x
+                    ]))
+                    add_cand(f"ph-{p.get('osm_id', c[1])}", lbl, c[1], c[0], p.get("osm_value"), p.get("osm_key") == "boundary")
+
+        if isinstance(nom_res, list):
+            for n in nom_res:
+                add_cand(f"nom-{n.get('place_id')}", n.get("display_name"), n.get("lat"), n.get("lon"), n.get("type"), n.get("class") == "boundary")
+
+        if isinstance(arc_res, dict):
+            for c in arc_res.get("candidates") or []:
+                loc = c.get("location") or {}
+                attr = c.get("attributes") or {}
+                if loc.get("y") is None or loc.get("x") is None or (c.get("score") is not None and c["score"] < 55):
+                    continue
+                lbl = attr.get("Place_addr") or c.get("address") or ""
+                if attr.get("PlaceName") and lbl and attr["PlaceName"].lower() not in lbl.lower():
+                    lbl = f"{attr['PlaceName']}, {lbl}"
+                add_cand(
+                    f"arc-{loc['y']:.4f}-{loc['x']:.4f}",
+                    lbl,
+                    loc["y"],
+                    loc["x"],
+                    attr.get("Type"),
+                    attr.get("Type") in ("City", "State", "Region"),
+                )
+
+        if isinstance(google_res, dict):
+            for g in google_res.get("results") or []:
+                loc = (g.get("geometry") or {}).get("location") or {}
+                if loc.get("lat") is not None and loc.get("lng") is not None:
+                    lbl = ", ".join([x for x in [g.get("name"), g.get("formatted_address")] if x])
+                    add_cand(f"g-{g.get('place_id', loc['lat'])}", lbl, loc["lat"], loc["lng"], boost=12.0)
 
     candidates.sort(key=lambda x: x["_score"], reverse=True)
-    out = [{k: v for k, v in item.items() if k != "_score"} for item in candidates[:15]]
+    out = [{k: v for k, v in item.items() if k != "_score"} for item in candidates[:18]]
     _CACHE[key] = (time.time(), out)
     return out

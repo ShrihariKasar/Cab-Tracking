@@ -2,6 +2,92 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { ShieldCheck } from 'lucide-react';
 
+export function formatWaqtCode(reg?: string | null, fallback = ''): string {
+  const raw = (reg || '').trim();
+  if (!raw) return fallback;
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length >= 4) return `WAQT${digits.slice(-4)}`;
+  const alnum = raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  if (alnum.length >= 4) return `WAQT${alnum.slice(-4)}`;
+  return `WAQT${digits || alnum}`;
+}
+
+export interface CarStatusMeta {
+  key: 'FAILED' | 'AVAILABLE' | 'ON_RIDE' | 'FULL' | 'OFFLINE' | 'NO_GPS';
+  label: string;
+  color: string;
+  bg: string;
+  text: string;
+  border: string;
+}
+
+export function getCarStatusMeta(opts: {
+  isFailed?: boolean;
+  isBusy?: boolean;
+  freeSeats?: number;
+  isOffline?: boolean;
+  hasGps?: boolean;
+}): CarStatusMeta {
+  if (opts.isFailed) {
+    return {
+      key: 'FAILED',
+      label: 'Failed',
+      color: '#DC2626',
+      bg: '#FEE2E2',
+      text: '#B91C1C',
+      border: '#FCA5A5',
+    };
+  }
+  if (opts.hasGps === false) {
+    return {
+      key: 'NO_GPS',
+      label: 'No GPS',
+      color: '#64748B',
+      bg: '#F1F5F9',
+      text: '#475569',
+      border: '#CBD5E1',
+    };
+  }
+  if (opts.isOffline) {
+    return {
+      key: 'OFFLINE',
+      label: 'Offline',
+      color: '#DC2626',
+      bg: '#FEE2E2',
+      text: '#B91C1C',
+      border: '#FCA5A5',
+    };
+  }
+  if (typeof opts.freeSeats === 'number' && opts.freeSeats <= 0) {
+    return {
+      key: 'FULL',
+      label: 'Full',
+      color: '#D97706',
+      bg: '#FEF3C7',
+      text: '#B45309',
+      border: '#FCD34D',
+    };
+  }
+  if (opts.isBusy) {
+    return {
+      key: 'ON_RIDE',
+      label: 'On Ride',
+      color: '#2563EB',
+      bg: '#DBEAFE',
+      text: '#1D4ED8',
+      border: '#93C5FD',
+    };
+  }
+  return {
+    key: 'AVAILABLE',
+    label: 'Available',
+    color: '#059669',
+    bg: '#DCFCE7',
+    text: '#047857',
+    border: '#6EE7B7',
+  };
+}
+
 export function calcRouteEst(
   lat1?: number | null,
   lng1?: number | null,

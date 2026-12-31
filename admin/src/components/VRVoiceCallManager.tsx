@@ -173,6 +173,7 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
         pcRef.current.onicecandidate = null;
         pcRef.current.ontrack = null;
         pcRef.current.onconnectionstatechange = null;
+        pcRef.current.oniceconnectionstatechange = null;
         pcRef.current.close();
       }
     } catch {
@@ -296,8 +297,30 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
         toast('You are already on a VR call', 'error');
         return;
       }
+      // Unlock audio playback & request mic immediately inside the user tap gesture (required by iPhone Chrome/Safari!)
+      try {
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = audioCtxRef.current || new AudioCtx();
+          audioCtxRef.current = ctx;
+          ctx.resume?.().catch(() => {});
+        }
+      } catch {
+        // ignore
+      }
+      if (remoteAudioRef.current) {
+        remoteAudioRef.current.muted = false;
+        remoteAudioRef.current.play().catch(() => {});
+      }
+      try {
+        await acquireMic();
+      } catch (err: any) {
+        toast(err?.message || 'Microphone permission is required for free VR Voice Calls', 'error');
+        return;
+      }
       const s = socketRef.current;
       if (!s) {
+        cleanupPeer();
         toast('Live call server is connecting. Please try again in a moment.', 'error');
         return;
       }
@@ -306,7 +329,7 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
           const t = setTimeout(() => {
             s.off('connect', onC);
             resolve(s.connected);
-          }, 4000);
+          }, 5000);
           const onC = () => {
             clearTimeout(t);
             resolve(true);
@@ -315,15 +338,10 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
           s.connect();
         });
         if (!connected) {
+          cleanupPeer();
           toast('Live call server is connecting. Please try again in a moment.', 'error');
           return;
         }
-      }
-      try {
-        await acquireMic();
-      } catch (err: any) {
-        toast(err?.message || 'Microphone permission is required for free VR Voice Calls', 'error');
-        return;
       }
       outgoingTargetRef.current = {
         targetRole: detail.targetRole,
@@ -525,6 +543,11 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
     const cur = callRef.current;
     if (!cur || !socketRef.current) return;
     stopRingTone();
+    // Unlock iOS WebKit audio immediately inside the Accept tap gesture
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.muted = false;
+      remoteAudioRef.current.play().catch(() => {});
+    }
     try {
       await acquireMic();
     } catch (err: any) {
@@ -532,9 +555,6 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
       socketRef.current.emit('call:reject', { callId: cur.callId, reason: 'MIC_DENIED' });
       resetCall();
       return;
-    }
-    if (remoteAudioRef.current) {
-      remoteAudioRef.current.play().catch(() => {});
     }
     setCallSync((prev) => (prev ? { ...prev, phase: 'CONNECTING' } : prev));
     startConnectingWatchdog(cur.callId);
@@ -750,7 +770,13 @@ export const VRVoiceCallHost: React.FC<{ socket: Socket | null }> = ({ socket })
 
   return (
     <>
-      <audio ref={remoteAudioRef} autoPlay playsInline style={{ display: 'none' }} />
+      <audio
+        ref={remoteAudioRef}
+        autoPlay
+        playsInline
+        controls={false}
+        style={{ position: 'fixed', width: 1, height: 1, opacity: 0.001, left: -10, top: -10, pointerEvents: 'none' }}
+      />
       {overlay ? createPortal(overlay, document.body) : null}
     </>
   );
