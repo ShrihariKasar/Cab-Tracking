@@ -11,6 +11,7 @@ export interface LeafletMapProps {
   routeCoords?: LatLngPoint[];
   active?: boolean;
   offline?: boolean;
+  carType?: string;
   recenterSignal?: number;
   heading?: number | null;
   navigationMode?: boolean;
@@ -24,6 +25,7 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
   routeCoords = [],
   active = false,
   offline = false,
+  carType = 'Sedan',
   recenterSignal = 0,
   heading = null,
   navigationMode = false,
@@ -130,14 +132,32 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
       syncRoute(pendingRoute);
     });
 
-    function renderCabHtml(isActive, isOffline, navMode, headingDeg) {
+    function buildTopDownCar(carType, fill, hdg) {
+      const ct = String(carType || 'Sedan').toLowerCase();
+      const rot = (typeof hdg === 'number' && isFinite(hdg)) ? hdg : 0;
+      let inner = '';
+      if (ct.includes('bus') || ct.includes('shuttle') || ct.includes('tempo')) {
+        inner = '<svg width="26" height="46" viewBox="0 0 36 64" fill="none"><rect x="4.5" y="2.5" width="27" height="59" rx="6" fill="' + fill + '" stroke="#fff" stroke-width="2"/><path d="M7.5 11.5C7.5 8 10 6.5 18 6.5C26 6.5 28.5 8 28.5 11.5L27.5 15.5C24.5 14.3 11.5 14.3 8.5 15.5L7.5 11.5Z" fill="#0F172A"/><rect x="11.5" y="20" width="13" height="10" rx="2.5" fill="#0F172A" fill-opacity="0.25"/><rect x="12" y="35" width="12" height="8" rx="2" fill="#0F172A" fill-opacity="0.2"/><rect x="8.5" y="56.5" width="19" height="2.8" rx="1.2" fill="#0F172A"/><rect x="7" y="3.2" width="5.5" height="2" rx="1" fill="#FEF9C3"/><rect x="23.5" y="3.2" width="5.5" height="2" rx="1" fill="#FEF9C3"/><rect x="7" y="59.4" width="5.5" height="1.8" rx="0.9" fill="#FCA5A5"/><rect x="23.5" y="59.4" width="5.5" height="1.8" rx="0.9" fill="#FCA5A5"/></svg>';
+      } else if (ct.includes('7') || ct.includes('mpv') || ct.includes('innova') || ct.includes('ertiga')) {
+        inner = '<svg width="26" height="44" viewBox="0 0 36 62" fill="none"><path d="M8.5 5C10.2 3 13.5 2.4 18 2.4C22.5 2.4 25.8 3 27.5 5C29.4 7.3 30.8 11.2 30.8 17V50C30.8 55 29.2 58.6 26.8 59.3C24 60 12 60 9.2 59.3C6.8 58.6 5.2 55 5.2 50V17C5.2 11.2 6.6 7.3 8.5 5Z" fill="' + fill + '" stroke="#fff" stroke-width="2"/><path d="M8.5 17.8C9.8 15 13 14.3 18 14.3C23 14.3 26.2 15 27.5 17.8L26.2 22.8C22.8 21.8 13.2 21.8 9.8 22.8L8.5 17.8Z" fill="#0F172A"/><rect x="9.6" y="23.8" width="16.8" height="27.2" rx="3" fill="#0F172A" fill-opacity="0.16"/><line x1="11.2" y1="25" x2="11.2" y2="50" stroke="#fff" stroke-opacity="0.6" stroke-width="1.2"/><line x1="24.8" y1="25" x2="24.8" y2="50" stroke="#fff" stroke-opacity="0.6" stroke-width="1.2"/><path d="M9.6 52H26.4L27.4 55.8C24.2 56.8 11.8 56.8 8.6 55.8L9.6 52Z" fill="#0F172A"/><rect x="8.2" y="57.4" width="5.2" height="1.7" rx="0.8" fill="#FCA5A5"/><rect x="22.6" y="57.4" width="5.2" height="1.7" rx="0.8" fill="#FCA5A5"/></svg>';
+      } else if (ct.includes('suv')) {
+        inner = '<svg width="26" height="42" viewBox="0 0 36 58" fill="none"><path d="M8.5 4.8C10.5 3.1 13.5 2.5 18 2.5C22.5 2.5 25.5 3.1 27.5 4.8C29.8 6.8 31 10 31 15V47.5C31 52.5 29.2 55 26.2 55.4H9.8C6.8 55 5 52.5 5 47.5V15C5 10 6.2 6.8 8.5 4.8Z" fill="' + fill + '" stroke="#fff" stroke-width="2"/><path d="M8.4 17C9.8 14.4 13 13.8 18 13.8C23 13.8 26.2 14.4 27.6 17L26.2 22.4C22.8 21.5 13.2 21.5 9.8 22.4L8.4 17Z" fill="#0F172A"/><rect x="9.8" y="23.4" width="16.4" height="22.8" rx="3" fill="#0F172A" fill-opacity="0.16"/><line x1="11.6" y1="25" x2="11.6" y2="44.8" stroke="#fff" stroke-opacity="0.7" stroke-width="1.4"/><line x1="24.4" y1="25" x2="24.4" y2="44.8" stroke="#fff" stroke-opacity="0.7" stroke-width="1.4"/><path d="M9.6 47.2H26.4L27.2 51.4C24.2 52.3 11.8 52.3 8.8 51.4L9.6 47.2Z" fill="#0F172A"/><rect x="8" y="53.1" width="5.5" height="1.7" rx="0.8" fill="#FCA5A5"/><rect x="22.5" y="53.1" width="5.5" height="1.7" rx="0.8" fill="#FCA5A5"/></svg>';
+      } else if (ct.includes('hatch')) {
+        inner = '<svg width="24" height="36" viewBox="0 0 34 50" fill="none"><path d="M8.8 5.2C10.8 3.2 13.8 2.6 17 2.6C20.2 2.6 23.2 3.2 25.2 5.2C27.2 7.2 28.4 10.6 28.4 15.2V38.2C28.4 43.2 26 47 22.5 47.4H11.5C8 47 5.6 43.2 5.6 38.2V15.2C5.6 10.6 6.8 7.2 8.8 5.2Z" fill="' + fill + '" stroke="#fff" stroke-width="2"/><path d="M8.8 15.6C10.2 12.8 13.2 12.2 17 12.2C20.8 12.2 23.8 12.8 25.2 15.6L23.8 20.6C20.8 19.8 13.2 19.8 10.2 20.6L8.8 15.6Z" fill="#0F172A"/><rect x="10.2" y="21.6" width="13.6" height="16.2" rx="3.2" fill="#0F172A" fill-opacity="0.16"/><path d="M10.2 38.8H23.8L25 43C22 44.2 12 44.2 9 43L10.2 38.8Z" fill="#0F172A"/><rect x="8.8" y="44.8" width="4.5" height="1.5" rx="0.7" fill="#FCA5A5"/><rect x="20.7" y="44.8" width="4.5" height="1.5" rx="0.7" fill="#FCA5A5"/></svg>';
+      } else {
+        inner = '<svg width="24" height="42" viewBox="0 0 34 58" fill="none"><path d="M8.5 5.4C10.5 3.2 13.6 2.5 17 2.5C20.4 2.5 23.5 3.2 25.5 5.4C27.5 7.6 28.6 11.4 28.6 16.5V43C28.6 48.8 27.2 53.6 24.4 54.8C22 55.6 12 55.6 9.6 54.8C6.8 53.6 5.4 48.8 5.4 43V16.5C5.4 11.4 6.5 7.6 8.5 5.4Z" fill="' + fill + '" stroke="#fff" stroke-width="2"/><path d="M8.6 17.6C10 14.8 13.2 14.2 17 14.2C20.8 14.2 24 14.8 25.4 17.6L24 22.8C20.8 21.8 13.2 21.8 10 22.8L8.6 17.6Z" fill="#0F172A"/><rect x="9.8" y="23.8" width="14.4" height="17" rx="3" fill="#0F172A" fill-opacity="0.16"/><path d="M9.8 41.8H24.2L25.4 46.8C22.2 47.9 11.8 47.9 8.6 46.8L9.8 41.8Z" fill="#0F172A"/><rect x="8.2" y="52.6" width="5" height="1.6" rx="0.8" fill="#FCA5A5"/><rect x="20.8" y="52.6" width="5" height="1.6" rx="0.8" fill="#FCA5A5"/></svg>';
+      }
+      return '<div style="transform:rotate(' + rot.toFixed(1) + 'deg);transition:transform 0.3s ease;filter:drop-shadow(0 3px 6px rgba(15,23,42,0.42));display:flex;align-items:center;justify-content:center;">' + inner + '</div>';
+    }
+
+    function renderCabHtml(isActive, isOffline, navMode, headingDeg, carType) {
       if (navMode) {
         const cls = isOffline ? 'nav-arrow offline' : 'nav-arrow';
         const rot = 0; // map rotates in navigation mode so arrow points up along heading
         return '<div class="' + cls + '" style="transform:rotate(' + rot + 'deg)"><svg viewBox="0 0 24 24" fill="none"><path d="M12 2L4.5 20.5L12 16.5L19.5 20.5L12 2Z" fill="' + (isOffline ? '#ef4444' : '#2563EB') + '"/></svg></div>';
       }
-      const cls = isOffline ? 'cab-dot offline' : (isActive ? 'cab-dot active' : 'cab-dot');
-      return '<div class="' + cls + '">🚕</div>';
+      const fill = isOffline ? '#DC2626' : (isActive ? '#2563EB' : '#059669');
+      return buildTopDownCar(carType, fill, headingDeg);
     }
 
     window.updateMapState = function(payload) {
@@ -147,11 +167,11 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
       const hdg = typeof payload.heading === 'number' && isFinite(payload.heading) ? payload.heading : 0;
 
       if (cabMarker && cabEl) {
-        cabEl.innerHTML = renderCabHtml(payload.active, payload.offline, navMode, hdg);
+        cabEl.innerHTML = renderCabHtml(payload.active, payload.offline, navMode, hdg, payload.carType);
         cabMarker.setLngLat([v.longitude, v.latitude]);
       } else {
         cabEl = document.createElement('div');
-        cabEl.innerHTML = renderCabHtml(payload.active, payload.offline, navMode, hdg);
+        cabEl.innerHTML = renderCabHtml(payload.active, payload.offline, navMode, hdg, payload.carType);
         cabMarker = new maplibregl.Marker({ element: cabEl, rotationAlignment: 'viewport' }).setLngLat([v.longitude, v.latitude]).addTo(map);
       }
 
@@ -236,6 +256,7 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
       route: routeCoords,
       active,
       offline,
+      carType,
       heading: heading != null && Number.isFinite(heading) ? heading : 0,
       navigationMode,
     });
@@ -255,6 +276,7 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
     routeCoords,
     active,
     offline,
+    carType,
     heading,
     navigationMode,
   ]);

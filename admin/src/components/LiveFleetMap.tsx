@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { formatWaqtCode, getCarStatusMeta } from './MobilityUI';
 import { RidesStatusLegendModal } from './RidesStatusLegendModal';
+import { computeBearingDeg, getTopDownCarSvgHtml, TopDownCarSvg } from './VehicleSvg';
 
 interface DriverItem {
   id: string;
@@ -229,6 +230,8 @@ export const LiveFleetMap: React.FC<{
   const mapRef = useRef<any>(null);
   const styleReadyRef = useRef(false);
   const markersRef = useRef<Record<string, any>>({});
+  const prevPositionsRef = useRef<Record<string, [number, number]>>({});
+  const headingsRef = useRef<Record<string, number>>({});
   const stopMarkersRef = useRef<any[]>([]);
   const searchMarkerRef = useRef<any>(null);
   const pendingLineRef = useRef<[number, number][]>([]);
@@ -498,11 +501,24 @@ export const LiveFleetMap: React.FC<{
       });
       const waqt = formatWaqtCode(d.vehicleRegistration, 'CAB');
       const isSelected = d.id === selectedDriverId;
+      const latNum = Number(d.latitude);
+      const lngNum = Number(d.longitude);
+      const prevPos = prevPositionsRef.current[d.id];
+      if (prevPos) {
+        const b = computeBearingDeg(prevPos[0], prevPos[1], latNum, lngNum);
+        if (b !== null) headingsRef.current[d.id] = b;
+      }
+      prevPositionsRef.current[d.id] = [latNum, lngNum];
+      const headingDeg = headingsRef.current[d.id] ?? 0;
+
       const label = `<div style="font-size:12px;line-height:1.45"><b>${waqt} · ${d.fullName}</b><br/><span style="color:${stMeta.color};font-weight:700">${stMeta.label}</span> · ${d.vehicleRegistration || ''} (${
         d.carType || 'Sedan'
       })<br/>Updated: ${d.capturedAt ? new Date(d.capturedAt).toLocaleTimeString() : 'Live'}</div>`;
-      const ring = isSelected ? `box-shadow:0 0 0 5px rgba(37,99,235,0.34),0 4px 14px rgba(0,0,0,0.38);transform:scale(1.16);` : `box-shadow:0 3px 10px rgba(0,0,0,0.35);`;
-      const markerHtml = `<div style="position:relative;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;"><div style="background:${stMeta.color};color:#fff;width:32px;height:32px;border-radius:999px;border:2.5px solid #fff;display:flex;align-items:center;justify-content:center;font-size:15px;transition:transform 0.15s ease;${ring}">🚕</div><div data-waqt="1" style="position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%) translateY(4px);padding:2px 7px;border-radius:6px;background:${stMeta.color};color:#fff;font-family:monospace;font-size:10.5px;font-weight:800;white-space:nowrap;border:1.5px solid #fff;box-shadow:0 4px 12px rgba(15,23,42,0.28);opacity:0;pointer-events:none;transition:opacity 0.14s ease,transform 0.14s ease;">${waqt}</div></div>`;
+      const haloHtml = isSelected
+        ? `<span style="position:absolute;inset:-4px;border-radius:999px;border:2.5px solid ${stMeta.color};background:${stMeta.color}22;pointer-events:none;"></span>`
+        : '';
+      const carSvg = getTopDownCarSvgHtml(d.carType || 'Sedan', stMeta.color, isSelected ? 46 : 40, headingDeg);
+      const markerHtml = `<div style="position:relative;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;">${haloHtml}<div style="position:relative;z-index:1;display:flex;align-items:center;justify-content:center;transition:transform 0.16s ease;${isSelected ? 'transform:scale(1.08);' : ''}">${carSvg}</div><div data-waqt="1" style="position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%) translateY(4px);padding:2px 7px;border-radius:6px;background:${stMeta.color};color:#fff;font-family:monospace;font-size:10.5px;font-weight:800;white-space:nowrap;border:1.5px solid #fff;box-shadow:0 4px 12px rgba(15,23,42,0.28);opacity:0;pointer-events:none;transition:opacity 0.14s ease,transform 0.14s ease;z-index:60;">${waqt} · ${d.carType || 'Sedan'}</div></div>`;
       const attachHover = (container: HTMLElement | null) => {
         if (!container || container.dataset.hoverBound === '1') return;
         container.dataset.hoverBound = '1';
@@ -593,7 +609,7 @@ export const LiveFleetMap: React.FC<{
         rawWaypoints.push({ lat: driverStart[0], lng: driverStart[1] });
         markerBoundsPts.push([driverStart[1], driverStart[0]]);
         coordUsage[`${driverStart[0].toFixed(3)},${driverStart[1].toFixed(3)}`] = 1;
-        seqLabels.push('🚕');
+        seqLabels.push(formatWaqtCode(sel?.vehicleRegistration, 'CAB'));
       }
 
       let pickupIdx = 0;
@@ -997,7 +1013,7 @@ export const LiveFleetMap: React.FC<{
                       boxShadow: '0 4px 12px rgba(15,23,42,0.16)',
                     }}
                   >
-                    <span style={{ width: 8, height: 8, borderRadius: 999, background: stMeta.color }} />
+                    <TopDownCarSvg carType={d.carType || 'Sedan'} color={stMeta.color} size={18} />
                     <span style={{ fontFamily: 'monospace' }}>{waqt}</span>
                     <span style={{ fontWeight: 600, opacity: 0.85 }}>{d.fullName.split(' ')[0]}</span>
                   </button>

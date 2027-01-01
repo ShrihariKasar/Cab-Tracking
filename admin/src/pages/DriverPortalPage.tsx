@@ -299,7 +299,16 @@ export const DriverPortalPage: React.FC = () => {
       lng: cs.lng,
       sublabel: `${cs.customerName} (${(cs.seats || []).join(', ')})`,
     })),
-    ...(gpsCoords ? [{ label: `${driverInfo?.fullName || 'Driver'} (Live)`, kind: 'DRIVER' as const, lat: gpsCoords.lat, lng: gpsCoords.lng }] : []),
+    ...(gpsCoords
+      ? [{
+          label: `${driverInfo?.fullName || 'Driver'} (Live)`,
+          kind: 'DRIVER' as const,
+          lat: gpsCoords.lat,
+          lng: gpsCoords.lng,
+          carType: driverInfo?.carType || 'Sedan',
+          markerColor: '#2563EB',
+        }]
+      : []),
   ];
 
   return (

@@ -49,7 +49,7 @@ import { DateInputDMY } from '../components/DateInputDMY';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { NotificationBell, EnableWebAlertsBanner } from '../components/NotificationBell';
 import { VehicleSvg } from '../components/VehicleSvg';
-import { GuardBadge, StatusBadge, calcRouteEst, formatWaqtCode, needsNightGuard } from '../components/MobilityUI';
+import { GuardBadge, StatusBadge, calcRouteEst, formatWaqtCode, getCarStatusMeta, needsNightGuard } from '../components/MobilityUI';
 import { EmployeeAvatar, GuardAvatar, RidesStatusLegendModal } from '../components/RidesStatusLegendModal';
 import { UberTripDetailsModal } from '../components/UberTripDetailsModal';
 import { ClubPreviewData, ClubRoutePreviewModal } from '../components/ClubRoutePreviewModal';
@@ -4781,11 +4781,19 @@ export const MonitorConsolePage: React.FC = () => {
                       </button>
                     );
                   };
+                  const vDriver = v.driverId ? drivers.find((d) => d.id === v.driverId) : null;
+                  const vMeta = getCarStatusMeta({
+                    isFailed: String(vDriver?.availabilityStatus || '').toUpperCase() === 'UNAVAILABLE',
+                    isBusy: vDriver?.rideStatus === 'RIDE_STARTED',
+                    freeSeats: freeS,
+                    isOffline: vDriver ? vDriver.internetConnected === false : false,
+                    hasGps: Boolean(vDriver && vDriver.latitude != null && vDriver.longitude != null),
+                  });
                   return (
                     <div key={v.id} style={s.panelBox}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 10 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                          <VehicleSvg carType={v.carType} size={42} />
+                          <VehicleSvg carType={v.carType} size={42} color={vMeta.color} />
                           <div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                               <strong style={{ fontSize: 15 }}>{v.model}</strong>

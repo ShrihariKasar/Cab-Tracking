@@ -100,6 +100,7 @@ export const FixedRouteMapModal: React.FC<FixedRouteMapModalProps> = ({
         ownerName: driver.fullName || route?.driverName || 'Driver',
         badge: waqt,
         markerColor: carMeta.color,
+        carType: route?.carType || driver?.carType || 'Sedan',
         kind: 'DRIVER',
         lat: Number(driver.latitude),
         lng: Number(driver.longitude),

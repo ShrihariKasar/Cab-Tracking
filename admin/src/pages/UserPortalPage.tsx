@@ -1094,7 +1094,14 @@ export const UserPortalPage: React.FC = () => {
                         sublabel: `${cs.customerName} (${(cs.seats || []).join(', ')})`,
                       })),
                       ...(r.driverLat != null && r.driverLng != null
-                        ? [{ label: `${r.driverName} (${r.vehicleRegistration || r.carType})`, kind: 'DRIVER' as const, lat: r.driverLat, lng: r.driverLng }]
+                        ? [{
+                            label: `${r.driverName} (${r.vehicleRegistration || r.carType})`,
+                            kind: 'DRIVER' as const,
+                            lat: r.driverLat,
+                            lng: r.driverLng,
+                            carType: r.carType || 'Sedan',
+                            markerColor: r.status === 'IN_PROGRESS' ? '#2563EB' : '#059669',
+                          }]
                         : []),
                     ];
                     return (

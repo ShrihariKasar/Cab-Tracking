@@ -223,6 +223,7 @@ export const ClubRoutePreviewModal: React.FC<ClubRoutePreviewModalProps> = ({
           ownerName: c.driverName,
           badge: c.waqt,
           markerColor: c.statusMeta.color,
+          carType: c.carType || c.vehicleModel || 'Sedan',
           kind: 'DRIVER',
           lat: c.lat,
           lng: c.lng,

@@ -8,6 +8,7 @@ import {
   Smartphone,
   X,
 } from 'lucide-react';
+import { TopDownCarSvg } from './VehicleSvg';
 
 export interface EmployeeAvatarProps {
   name?: string;
@@ -615,36 +616,30 @@ export const RidesStatusLegendModal: React.FC<{ open: boolean; onClose: () => vo
           </div>
         </div>
 
-        {/* 2b. Map Car Marker Colors (WAQT) */}
+        {/* 2b. Map Car Marker Colors & Top-Down Models (WAQT) */}
         <div style={sectionCard}>
-          <div style={sectionTitle}>Map Car Colors (Hover pin for WAQT number)</div>
+          <div style={sectionTitle}>Map Car Colors &amp; Top-Down Models (Hover car for WAQT number)</div>
           <div style={itemGrid}>
             {[
-              { color: '#059669', code: 'WAQT1004', text: 'Available — Free seats, ready to assign' },
-              { color: '#2563EB', code: 'WAQT1002', text: 'On Ride — Active trip with free seats' },
-              { color: '#D97706', code: 'WAQT1006', text: 'Full — 0 seats remaining' },
-              { color: '#DC2626', code: 'WAQT1008', text: 'Failed / Offline — Vehicle breakdown or disconnected' },
-              { color: '#64748B', code: 'WAQT1005', text: 'No GPS / Unassigned — Location unavailable' },
+              { color: '#059669', carType: 'Sedan', code: 'WAQT1004', text: 'Available — Free seats, ready to assign (Sedan)' },
+              { color: '#2563EB', carType: 'SUV', code: 'WAQT1002', text: 'On Ride — Active trip with free seats (SUV)' },
+              { color: '#D97706', carType: '7 Seater', code: 'WAQT1006', text: 'Full — 0 seats remaining (7 Seater / MPV)' },
+              { color: '#DC2626', carType: 'Hatchback', code: 'WAQT1008', text: 'Failed / Offline — Breakdown or disconnected (Hatchback)' },
+              { color: '#64748B', carType: 'Bus', code: 'WAQT1005', text: 'No GPS / Unassigned — Location unavailable (Bus / Shuttle)' },
             ].map((item) => (
               <div key={item.code} style={legendRow}>
                 <span
                   title={item.code}
                   style={{
-                    width: 30,
-                    height: 30,
-                    borderRadius: 999,
-                    background: item.color,
-                    color: '#FFFFFF',
-                    fontSize: 14,
+                    width: 34,
+                    height: 36,
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    border: '2px solid #FFFFFF',
-                    boxShadow: '0 2px 6px rgba(15,23,42,0.22)',
                     flexShrink: 0,
                   }}
                 >
-                  🚕
+                  <TopDownCarSvg carType={item.carType} color={item.color} size={30} />
                 </span>
                 <span>{item.text}</span>
               </div>

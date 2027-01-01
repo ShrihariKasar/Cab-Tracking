@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { calcRouteEst } from './MobilityUI';
+import { getTopDownCarSvgHtml } from './VehicleSvg';
 
 export interface RouteMapStop {
   id?: string;
@@ -12,6 +13,8 @@ export interface RouteMapStop {
   ownerName?: string;
   badge?: string;
   markerColor?: string;
+  carType?: string;
+  headingDeg?: number;
   etaText?: string;
   timeText?: string;
 }
@@ -227,15 +230,15 @@ export const RouteStopsMap: React.FC<{
           const pillBg = pt.markerColor || '#059669';
           el.style.cssText = 'position:relative;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;';
           const inner = document.createElement('div');
-          inner.style.cssText = `width:30px;height:30px;border-radius:999px;background:${pillBg};color:#fff;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center;border:2.5px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,0.34);cursor:pointer;transition:transform 0.16s ease, opacity 0.16s ease, box-shadow 0.16s ease;`;
-          inner.textContent = '🚕';
+          inner.style.cssText = 'display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform 0.16s ease, opacity 0.16s ease;';
+          inner.innerHTML = getTopDownCarSvgHtml(pt.carType || 'Sedan', pillBg, 40, pt.headingDeg ?? 0);
           el.appendChild(inner);
 
           let tip: HTMLDivElement | null = null;
           if (pt.badge) {
             tip = document.createElement('div');
-            tip.textContent = pt.badge;
-            tip.style.cssText = `position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%) translateY(4px);padding:2px 7px;border-radius:6px;background:${pillBg};color:#fff;font-family:monospace;font-size:10.5px;font-weight:800;letter-spacing:0.02em;white-space:nowrap;border:1.5px solid #fff;box-shadow:0 4px 12px rgba(15,23,42,0.28);opacity:0;pointer-events:none;transition:opacity 0.14s ease, transform 0.14s ease;z-index:60;`;
+            tip.textContent = `${pt.badge} · ${pt.carType || 'Sedan'}`;
+            tip.style.cssText = `position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%) translateY(4px);padding:2px 7px;border-radius:6px;background:${pillBg};color:#fff;font-family:monospace;font-size:10.5px;font-weight:800;letter-spacing:0.02em;white-space:nowrap;border:1.5px solid #fff;box-shadow:0 4px 12px rgba(15,23,42,0.28);opacity:0;pointer-events:none;transition:opacity 0.14s ease, transform 0.14s ease;z-index:60;`;
             el.appendChild(tip);
           }
 
