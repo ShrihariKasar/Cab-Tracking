@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   Car,
   Clock,
+  GripVertical,
   Info,
   MapPin,
   Navigation,
@@ -94,11 +97,60 @@ export const ClubRoutePreviewModal: React.FC<ClubRoutePreviewModalProps> = ({
   const [showCars, setShowCars] = useState(true);
   const [showLegend, setShowLegend] = useState(false);
   const [routeMetrics, setRouteMetrics] = useState<RouteTripMetrics | null>(null);
+  const [orderedIds, setOrderedIds] = useState<string[]>(() => club.requests.map((r) => r.id));
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+
+  const defaultIds = useMemo(() => club.requests.map((r) => r.id), [club.requests]);
+  const defaultIdsKey = defaultIds.join('|');
 
   useEffect(() => {
     setSelectedReqId(initialReqId);
     setHoveredOwnerId(null);
-  }, [club.key, initialReqId]);
+    setOrderedIds(defaultIds);
+    setDragId(null);
+    setDragOverId(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [club.key, initialReqId, defaultIdsKey]);
+
+  const orderedRequests = useMemo(() => {
+    const byId = new Map(club.requests.map((r) => [r.id, r]));
+    const list: any[] = [];
+    orderedIds.forEach((id) => {
+      const r = byId.get(id);
+      if (r) {
+        list.push(r);
+        byId.delete(id);
+      }
+    });
+    byId.forEach((r) => list.push(r));
+    return list;
+  }, [club.requests, orderedIds]);
+
+  const isCustomOrder = useMemo(() => {
+    if (orderedRequests.length !== club.requests.length) return false;
+    return orderedRequests.some((r, i) => r.id !== club.requests[i]?.id);
+  }, [orderedRequests, club.requests]);
+
+  const movePerson = (idx: number, delta: -1 | 1) => {
+    const nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= orderedRequests.length) return;
+    const ids = orderedRequests.map((r) => r.id);
+    const [moved] = ids.splice(idx, 1);
+    ids.splice(nextIdx, 0, moved);
+    setOrderedIds(ids);
+  };
+
+  const dropPersonOn = (sourceId: string, targetId: string) => {
+    if (!sourceId || !targetId || sourceId === targetId) return;
+    const ids = orderedRequests.map((r) => r.id);
+    const fromIdx = ids.indexOf(sourceId);
+    const toIdx = ids.indexOf(targetId);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const [moved] = ids.splice(fromIdx, 1);
+    ids.splice(toIdx, 0, moved);
+    setOrderedIds(ids);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -144,7 +196,7 @@ export const ClubRoutePreviewModal: React.FC<ClubRoutePreviewModalProps> = ({
   }, [cars, anchorLat, anchorLng]);
 
   const enrichedPersons = useMemo(() => {
-    return club.requests.map((r, idx) => {
+    return orderedRequests.map((r, idx) => {
       const est = calcRouteEst(r.pickupLat, r.pickupLng, r.dropLat, r.dropLng);
       const sched = getScheduleParts(
         r.requestType === 'SCHEDULED' ? r.scheduledAt : r.scheduledAt || r.createdAt,
@@ -161,7 +213,7 @@ export const ClubRoutePreviewModal: React.FC<ClubRoutePreviewModalProps> = ({
         seats,
       };
     });
-  }, [club.requests]);
+  }, [orderedRequests]);
 
   const activeCar = useMemo(
     () => (activeOwnerId?.startsWith('car:') ? enrichedCars.find((c) => c.ownerId === activeOwnerId) || null : null),
@@ -389,30 +441,51 @@ export const ClubRoutePreviewModal: React.FC<ClubRoutePreviewModalProps> = ({
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <Users size={14} color="#2563EB" />
-              Hover any person or map pin to see ETA &amp; route
+              Drag or use ↑↓ to reorder stops
             </span>
-            {selectedReqId && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedReqId(null);
-                  setHoveredOwnerId(null);
-                }}
-                style={{
-                  border: 'none',
-                  background: '#0F172A',
-                  color: '#FFFFFF',
-                  borderRadius: 999,
-                  padding: '3px 9px',
-                  fontSize: 10.5,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                Show All
-              </button>
-            )}
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              {isCustomOrder && (
+                <button
+                  type="button"
+                  onClick={() => setOrderedIds(defaultIds)}
+                  style={{
+                    border: '1px solid #CBD5E1',
+                    background: '#FFFFFF',
+                    color: '#334155',
+                    borderRadius: 999,
+                    padding: '3px 9px',
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  Reset Order
+                </button>
+              )}
+              {selectedReqId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedReqId(null);
+                    setHoveredOwnerId(null);
+                  }}
+                  style={{
+                    border: 'none',
+                    background: '#0F172A',
+                    color: '#FFFFFF',
+                    borderRadius: 999,
+                    padding: '3px 9px',
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  Show All
+                </button>
+              )}
+            </div>
           </div>
 
           {/* All Persons List */}
@@ -422,12 +495,45 @@ export const ClubRoutePreviewModal: React.FC<ClubRoutePreviewModalProps> = ({
                 No employees in this club yet.
               </div>
             ) : (
-              enrichedPersons.map(({ req: r, stopNum, est, sched, isNightFemale, seats }) => {
+              enrichedPersons.map(({ req: r, stopNum, est, sched, isNightFemale, seats }, idx) => {
                 const isActive = activeOwnerId === r.id;
                 const isLocked = selectedReqId === r.id;
+                const isDragging = dragId === r.id;
+                const isDragOver = dragOverId === r.id && dragId !== r.id;
+                const canMoveUp = idx > 0;
+                const canMoveDown = idx < enrichedPersons.length - 1;
                 return (
                   <div
                     key={r.id}
+                    draggable={enrichedPersons.length > 1}
+                    onDragStart={(e) => {
+                      setDragId(r.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      try {
+                        e.dataTransfer.setData('text/plain', r.id);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragOverId !== r.id) setDragOverId(r.id);
+                    }}
+                    onDragLeave={() => {
+                      setDragOverId((curr) => (curr === r.id ? null : curr));
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const src = dragId || e.dataTransfer.getData('text/plain');
+                      dropPersonOn(src, r.id);
+                      setDragId(null);
+                      setDragOverId(null);
+                    }}
+                    onDragEnd={() => {
+                      setDragId(null);
+                      setDragOverId(null);
+                    }}
                     onMouseEnter={() => setHoveredOwnerId(r.id)}
                     onMouseLeave={() => setHoveredOwnerId((curr) => (curr === r.id ? null : curr))}
                     onClick={() => setSelectedReqId((curr) => (curr === r.id ? null : r.id))}
@@ -435,16 +541,41 @@ export const ClubRoutePreviewModal: React.FC<ClubRoutePreviewModalProps> = ({
                       position: 'relative',
                       padding: '12px 13px',
                       borderRadius: 16,
-                      border: isActive ? '1.5px solid #2563EB' : '1px solid var(--fp-border, #E2E8F0)',
-                      background: isActive ? '#EFF6FF' : 'var(--fp-surface, #FFFFFF)',
+                      border: isDragOver
+                        ? '2px dashed #2563EB'
+                        : isActive
+                        ? '1.5px solid #2563EB'
+                        : '1px solid var(--fp-border, #E2E8F0)',
+                      background: isDragOver
+                        ? '#DBEAFE'
+                        : isActive
+                        ? '#EFF6FF'
+                        : 'var(--fp-surface, #FFFFFF)',
                       boxShadow: isActive ? '0 8px 22px rgba(37,99,235,0.14)' : '0 1px 3px rgba(15,23,42,0.04)',
+                      opacity: isDragging ? 0.55 : 1,
                       cursor: 'pointer',
                       transition: 'all 0.15s ease',
                     }}
                   >
-                    {/* Top Row: Avatar + Name + Badges + ETA Pill */}
+                    {/* Top Row: Drag Handle + Avatar + Name + Badges + Reorder & Call */}
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
+                        {enrichedPersons.length > 1 && (
+                          <span
+                            title="Drag to reorder stop"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              color: '#94A3B8',
+                              cursor: 'grab',
+                              flexShrink: 0,
+                              marginLeft: -4,
+                            }}
+                          >
+                            <GripVertical size={15} />
+                          </span>
+                        )}
                         <EmployeeAvatar
                           name={r.customerName || 'Employee'}
                           gender={r.customerGender}
@@ -496,17 +627,66 @@ export const ClubRoutePreviewModal: React.FC<ClubRoutePreviewModalProps> = ({
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                        {r.customerId && (
-                          <div onClick={(e) => e.stopPropagation()}>
-                            <VRCallButton
-                              tokenKey="fp_admin_token"
-                              targetRole="CUSTOMER"
-                              targetId={r.customerId}
-                              targetName={r.customerName || 'Employee'}
-                              size={26}
-                            />
+                      <div
+                        style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {enrichedPersons.length > 1 && (
+                          <div style={{ display: 'inline-flex', flexDirection: 'column', gap: 2 }}>
+                            <button
+                              type="button"
+                              disabled={!canMoveUp}
+                              onClick={() => movePerson(idx, -1)}
+                              title="Move up"
+                              aria-label="Move employee up"
+                              style={{
+                                width: 22,
+                                height: 18,
+                                borderRadius: 5,
+                                border: '1px solid #CBD5E1',
+                                background: canMoveUp ? '#FFFFFF' : '#F1F5F9',
+                                color: canMoveUp ? '#0F172A' : '#CBD5E1',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: canMoveUp ? 'pointer' : 'not-allowed',
+                                padding: 0,
+                              }}
+                            >
+                              <ArrowUp size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!canMoveDown}
+                              onClick={() => movePerson(idx, 1)}
+                              title="Move down"
+                              aria-label="Move employee down"
+                              style={{
+                                width: 22,
+                                height: 18,
+                                borderRadius: 5,
+                                border: '1px solid #CBD5E1',
+                                background: canMoveDown ? '#FFFFFF' : '#F1F5F9',
+                                color: canMoveDown ? '#0F172A' : '#CBD5E1',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: canMoveDown ? 'pointer' : 'not-allowed',
+                                padding: 0,
+                              }}
+                            >
+                              <ArrowDown size={11} />
+                            </button>
                           </div>
+                        )}
+                        {r.customerId && (
+                          <VRCallButton
+                            tokenKey="fp_admin_token"
+                            targetRole="CUSTOMER"
+                            targetId={r.customerId}
+                            targetName={r.customerName || 'Employee'}
+                            size={26}
+                          />
                         )}
                       </div>
                     </div>

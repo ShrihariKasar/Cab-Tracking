@@ -379,11 +379,17 @@ export const RouteStopsMap: React.FC<{
 
     markersRef.current.forEach(({ el, tip, ownerId, mk }) => {
       if (!ownerId) return;
+      const isCarPin = ownerId.startsWith('car:');
       const wrapper = mk.getElement?.();
       if (!activeId) {
         el.style.opacity = '1';
         el.style.transform = 'scale(1)';
-        el.style.boxShadow = '0 3px 10px rgba(0,0,0,0.32)';
+        if (isCarPin) {
+          el.style.boxShadow = 'none';
+          el.style.filter = 'none';
+        } else {
+          el.style.boxShadow = '0 3px 10px rgba(0,0,0,0.32)';
+        }
         if (tip) {
           tip.style.opacity = '0';
           tip.style.transform = 'translateX(-50%) translateY(4px)';
@@ -392,7 +398,12 @@ export const RouteStopsMap: React.FC<{
       } else if (ownerId === activeId) {
         el.style.opacity = '1';
         el.style.transform = 'scale(1.24)';
-        el.style.boxShadow = '0 0 0 5px rgba(37,99,235,0.34), 0 6px 18px rgba(0,0,0,0.38)';
+        if (isCarPin) {
+          el.style.boxShadow = 'none';
+          el.style.filter = 'drop-shadow(0 0 6px rgba(37,99,235,0.65))';
+        } else {
+          el.style.boxShadow = '0 0 0 5px rgba(37,99,235,0.34), 0 6px 18px rgba(0,0,0,0.38)';
+        }
         if (tip) {
           tip.style.opacity = '1';
           tip.style.transform = 'translateX(-50%) translateY(0)';
@@ -401,7 +412,12 @@ export const RouteStopsMap: React.FC<{
       } else {
         el.style.opacity = '0.32';
         el.style.transform = 'scale(0.9)';
-        el.style.boxShadow = '0 2px 6px rgba(0,0,0,0.18)';
+        if (isCarPin) {
+          el.style.boxShadow = 'none';
+          el.style.filter = 'none';
+        } else {
+          el.style.boxShadow = '0 2px 6px rgba(0,0,0,0.18)';
+        }
         if (tip) {
           tip.style.opacity = '0';
           tip.style.transform = 'translateX(-50%) translateY(4px)';
