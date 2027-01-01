@@ -15,6 +15,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   GripVertical,
   Info,
   LayoutDashboard,
@@ -333,6 +334,39 @@ export const MonitorConsolePage: React.FC = () => {
     toast(`Exported ${customers.length} user(s) with all fields to CSV`);
   };
 
+  const downloadUsersImportFormat = () => {
+    const rows = [
+      [
+        'Full Name',
+        'Mobile Number',
+        'Email',
+        'Gender',
+        'Password',
+        'Date of Birth',
+        'Preferred Pickup',
+        'Preferred Drop',
+        'Preferred Pickup Time',
+        'Preferred Drop Time',
+        'Preferred Car Type',
+      ],
+      [
+        'Your Full Name',
+        'Your Mobile Number',
+        'Your Email (Optional)',
+        'Male / Female / Other',
+        'Password (Min 6 chars)',
+        'YYYY-MM-DD',
+        'Your Pickup Location',
+        'Your Drop Location',
+        'HH:MM',
+        'HH:MM',
+        'Sedan / Hatchback / SUV / 7 Seater / Bus',
+      ],
+    ];
+    triggerCsvDownload('waqt-ride-users-import-format.csv', rows);
+    toast('Downloaded user import CSV format');
+  };
+
   const importUsersCsv = async (file: File) => {
     setImportingCsv(true);
     try {
@@ -460,6 +494,31 @@ export const MonitorConsolePage: React.FC = () => {
     ];
     triggerCsvDownload('fleetpulse-drivers.csv', rows);
     toast(`Exported ${drivers.length} driver(s) with all fields to CSV`);
+  };
+
+  const downloadDriversImportFormat = () => {
+    const rows = [
+      [
+        'Full Name',
+        'Mobile Number',
+        'Email',
+        'Password',
+        'Date of Birth',
+        'Home Address',
+        'Office Address',
+      ],
+      [
+        'Your Full Name',
+        'Your Mobile Number',
+        'Your Email (Optional)',
+        'Password (Min 6 chars)',
+        'YYYY-MM-DD',
+        'Your Home Address',
+        'Your Office Address',
+      ],
+    ];
+    triggerCsvDownload('waqt-ride-drivers-import-format.csv', rows);
+    toast('Downloaded driver import CSV format');
   };
 
   const importDriversCsv = async (file: File) => {
@@ -4258,6 +4317,16 @@ export const MonitorConsolePage: React.FC = () => {
                   {!isMaster && (
                     <button
                       type="button"
+                      onClick={downloadUsersImportFormat}
+                      title="Download CSV template for importing employees"
+                      style={{ ...s.btnLight, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 13px', fontSize: 13 }}
+                    >
+                      <FileSpreadsheet size={14} /> Download Format
+                    </button>
+                  )}
+                  {!isMaster && (
+                    <button
+                      type="button"
                       disabled={importingCsv}
                       onClick={() => userImportRef.current?.click()}
                       style={{ ...s.btnLight, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 13px', fontSize: 13 }}
@@ -4431,6 +4500,16 @@ export const MonitorConsolePage: React.FC = () => {
                       e.target.value = '';
                     }}
                   />
+                  {!isMaster && (
+                    <button
+                      type="button"
+                      onClick={downloadDriversImportFormat}
+                      title="Download CSV template for importing drivers"
+                      style={{ ...s.btnLight, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 13px', fontSize: 13 }}
+                    >
+                      <FileSpreadsheet size={14} /> Download Format
+                    </button>
+                  )}
                   {!isMaster && (
                     <button
                       type="button"
